@@ -8,8 +8,9 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
+import { onboardingHandleFields } from "@/lib/key/approval";
 import { getKeyUser, INVITE_COOKIE } from "@/lib/key/session";
-import { activeMemberCount, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel } from "@/lib/key/service";
+import { activeMemberCount, applicationForInvite, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel } from "@/lib/key/service";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { changeWordAction, finishOnboardingAction, onboardGiftBoxAction, onboardHandlesAction } from "../actions";
 
@@ -27,9 +28,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   if (!user) redirect("/key/sign-in");
   const member = await getMemberByClerkId(user.userId);
   if (member && member.status !== "onboarding") redirect("/key");
+  let inviteToken: string | null = null;
   if (!member) {
     const token = (await cookies()).get(INVITE_COOKIE)?.value;
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");
+    inviteToken = token;
   }
   const maxStep = Math.min(member?.onboardingStep ?? 1, 3);
   const step = Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep);
@@ -262,6 +265,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
 
   /* ------------------------------------------- step 1 · Create Your Profile */
   const display = member?.name ?? user.name;
+  // Came in through a waitlist approval? What they typed when they applied is already here.
+  const applied = await (member ? applicationForInvite({ inviteId: member.inviteId }) : inviteToken ? applicationForInvite({ token: inviteToken, mustBeOpen: true }) : null);
+  const boxes = onboardingHandleFields(member, applied);
+  const recognised = boxes.tiktok.fromApplication || boxes.instagram.fromApplication;
   return (
     <KeyShell nav={false}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
@@ -274,19 +281,28 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
             Create Your Profile
           </h1>
-          <p style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>Add your handles. We read the rest. This is how you get on the PR list.</p>
+          <p style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>{recognised ? "We kept the handle from your application. Add the other one if you have it." : "Add your handles. We read the rest."} This is how you get on the PR list.</p>
         </div>
         {err && <Notice tone="warn">{err}</Notice>}
         <form action={onboardHandlesAction} className="flex flex-1 flex-col" style={{ gap: 16 }}>
           <div className="flex flex-col" style={{ gap: 10 }}>
-            <label className="k-cap k-label">
-              TikTok
-              <input className="k-input" type="text" name="tiktok" placeholder="@yourhandle" defaultValue={member?.tiktokHandle ? `@${member.tiktokHandle}` : ""} autoCapitalize="none" autoCorrect="off" />
-            </label>
-            <label className="k-cap k-label">
-              Instagram
-              <input className="k-input" type="text" name="instagram" placeholder="@yourhandle" defaultValue={member?.igHandle ? `@${member.igHandle}` : ""} autoCapitalize="none" autoCorrect="off" />
-            </label>
+            {(
+              [
+                ["tiktok", "TikTok", boxes.tiktok],
+                ["instagram", "Instagram", boxes.instagram],
+              ] as const
+            ).map(([name, label, box]) => (
+              <label key={name} className="k-cap k-label">
+                {label}
+                {box.optional ? " (optional)" : ""}
+                <input className="k-input" type="text" name={name} placeholder="@yourhandle" defaultValue={box.value} autoCapitalize="none" autoCorrect="off" />
+                {box.fromApplication && (
+                  <span style={{ color: "#8a6420" }}>
+                    <span aria-hidden="true">✓ </span>From your application
+                  </span>
+                )}
+              </label>
+            ))}
           </div>
           <div className="flex flex-col" style={{ background: "#ece6dc", borderRadius: 20, padding: 18, gap: 14 }}>
             <div className="flex items-center" style={{ gap: 12 }}>
