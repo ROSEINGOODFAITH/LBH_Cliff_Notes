@@ -66,7 +66,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
           {rows.map(({ r, handle, reasons }) => {
             const ocr = (r.ocr ?? {}) as { provider?: string; confidence?: number; lbhItems?: Array<{ description: string; quantity: number }> };
             return (
-              <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px" }}>
+              <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", overflowWrap: "anywhere" }}>
                 <div className="flex flex-col" style={{ gap: 6, flex: "1 1 260px", minWidth: 0 }}>
                   <b style={{ fontSize: 15 }}>For {handle}</b>
                   <span className="a-mute" style={{ fontSize: 13 }}>

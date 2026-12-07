@@ -34,9 +34,11 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
               {rows.map((w) => (
                 <tr key={w.id}>
                   <td>
-                    {w.tiktokHandle && <a href={`https://www.tiktok.com/@${w.tiktokHandle}`} target="_blank" rel="noreferrer">TikTok @{w.tiktokHandle}</a>}
-                    {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
-                    {!w.tiktokHandle && !w.igHandle && "—"}
+                    <div className="flex flex-wrap" style={{ gap: "2px 14px" }}>
+                      {w.tiktokHandle && <a href={`https://www.tiktok.com/@${w.tiktokHandle}`} target="_blank" rel="noreferrer">TikTok @{w.tiktokHandle}</a>}
+                      {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
+                      {!w.tiktokHandle && !w.igHandle && "—"}
+                    </div>
                   </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>

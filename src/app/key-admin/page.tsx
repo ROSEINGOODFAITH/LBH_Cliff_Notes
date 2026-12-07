@@ -19,7 +19,14 @@ function Spark({ data }: { data: Array<{ day: string; bottles: number }> }) {
   const max = Math.max(1, ...data.map((d) => d.bottles));
   const pts = data.map((d, i) => `${(i / (data.length - 1)) * 600},${70 - (d.bottles / max) * 60}`).join(" ");
   return (
-    <svg viewBox="0 0 600 76" preserveAspectRatio="none" role="img" aria-label="Bottles Sold per day this month" style={{ width: "100%", maxWidth: 720, height: 76 }}>
+    <svg viewBox="0 0 600 76" preserveAspectRatio="none" role="img" aria-label="Bottles Sold per day this month" style={{ display: "block", width: "100%", height: 120 }}>
+      <defs>
+        <linearGradient id="cc-spark" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e6c780" stopOpacity=".28" />
+          <stop offset="1" stopColor="#e6c780" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,76 ${pts} 600,76`} fill="url(#cc-spark)" />
       <polyline points={pts} fill="none" stroke="#e6c780" strokeWidth="2" vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -106,7 +113,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
               ))}
             </div>
           </div>
-          <div className="grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, auto))", gap: 28, flex: "3 1 520px" }}>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "18px 28px", flex: "3 1 520px", minWidth: 0 }}>
             <div>
               <div className="a-mute" style={{ fontSize: 12 }}>Pool amount</div>
               <div className="k-ser k-goldt" style={{ fontSize: 30, lineHeight: "34px" }}>{bonus.amountCents == null ? "Not set" : formatMoney(bonus.amountCents, { whole: true })}</div>
