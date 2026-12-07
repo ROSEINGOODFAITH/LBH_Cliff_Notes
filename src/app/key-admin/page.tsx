@@ -1,121 +1,331 @@
+import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
+import { daysLeftInQuarter, parseQuarter, previousQuarter, quarterOf, shortDate } from "@/lib/key/bonus";
+import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
-import { bigWinHeadline, bigWinStatus, parseQuarter, pctLabel, quarterOf } from "@/lib/key/pools";
-import { adminStats, armyQuarterPreview, bigWinLedger, listPoolSnapshots } from "@/lib/key/service";
-import { approveQuarterAction, snapshotQuarterAction } from "./actions";
-import { KeyAdminShell, Stat } from "./admin-shell";
+import { adapterStatus } from "@/lib/key/adapters";
+import { giftBoxCount } from "@/lib/key/service";
+import { bigWinAdmin, bonusPreview, commandCenter, topSellers } from "@/lib/key/payout-service";
+import { loungeStats, pinnedPost } from "@/lib/key/lounge-service";
+import { approveBonusAction, approvePayAllAction, setBonusAction } from "./actions";
+import { Card, H2, KeyAdminShell, Stat, no4 } from "./admin-shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function KeyAdminHome({ searchParams }: { searchParams: Promise<{ period?: string; msg?: string }> }) {
+function Spark({ data }: { data: Array<{ day: string; bottles: number }> }) {
+  if (data.length < 2) return null;
+  const max = Math.max(1, ...data.map((d) => d.bottles));
+  const pts = data.map((d, i) => `${(i / (data.length - 1)) * 600},${70 - (d.bottles / max) * 60}`).join(" ");
+  return (
+    <svg viewBox="0 0 600 76" preserveAspectRatio="none" role="img" aria-label="Bottles Sold per day this month" style={{ width: "100%", maxWidth: 720, height: 76 }}>
+      <polyline points={pts} fill="none" stroke="#e6c780" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+const Live = ({ on, label }: { on: boolean; label: string }) => (
+  <span style={{ fontSize: 12, color: on ? "#e6c780" : "#8f8576" }}>
+    {label}: {on ? "live" : "mock"}
+  </span>
+);
+
+/** Command Center: army stats, held sales, receipts, payouts, the quarterly bonus panel and the Big Win ledger. */
+export default async function CommandCenterPage({ searchParams }: { searchParams: Promise<{ period?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const q = parseQuarter(sp.period ?? "") ?? quarterOf(new Date());
-  const [stats, preview, ledger, snaps] = await Promise.all([adminStats(), armyQuarterPreview(q), bigWinLedger(), listPoolSnapshots()]);
-  const big = bigWinStatus(ledger.totalBottles);
-  const snap = snaps.find((s) => s.kind === "army_quarter" && s.period === q.label);
-  const handleFor = new Map(ledger.rows.map((r) => [r.memberId, r.handle]));
+  const now = new Date();
+  const q = parseQuarter(sp.period ?? "") ?? quarterOf(now);
+  const cur = quarterOf(now);
+  const prev = previousQuarter(now);
+  const shell = { active: "/key-admin", eyebrow: "Command Center", msg: sp.msg } as const;
+  return (
+    <KeyAdminShell {...shell} title={<>Command <span className="k-it">Center.</span></>} aside={<span className="a-mute" style={{ fontSize: 13 }}>{now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</span>}>
+      <Body q={q} cur={cur.label} prev={prev.label} />
+    </KeyAdminShell>
+  );
+}
+
+async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: string; prev: string }) {
+  const now = new Date();
+  const [cc, bonus, bw, top, lounge, pinned, boxes] = await Promise.all([commandCenter(now), bonusPreview(q, now), bigWinAdmin(), topSellers(quarterOf(now)), loungeStats(now), pinnedPost(), giftBoxCount()]);
+  const live = adapterStatus();
+  const month = now.toLocaleDateString("en-US", { month: "long" });
+  const approved = bonus.pool?.status === "approved";
+  const canApprove = !approved && bonus.amountCents != null && bonus.timing.quarterOver;
+  const flags = cc.held + cc.pendingReceipts + lounge.flagged;
+  const topN = KEY_CONFIG.quarterlyBonus.topN;
+  const s = bw.status;
 
   return (
-    <KeyAdminShell active="/key-admin" msg={sp.msg}>
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Active members" value={stats.all.members.toLocaleString()} sub={`${stats.waitlist} on waitlist`} />
-        <Stat label={`${KEY_CONFIG.terms.metric} · month`} value={stats.month.bottles.toLocaleString()} sub={`${formatMoney(stats.month.netCents, { whole: true })} net`} />
-        <Stat label={`${KEY_CONFIG.terms.metric} · lifetime`} value={stats.all.bottles.toLocaleString()} sub={`${formatMoney(stats.all.netCents, { whole: true })} net`} />
-        <Stat label="Commission owed (lifetime)" value={formatMoney(stats.all.commissionCents + stats.all.kickerCents, { whole: true })} sub={`incl. ${formatMoney(stats.all.kickerCents, { whole: true })} invite kickers`} />
-        <Stat label="Receipts to review" value={String(stats.pendingReceipts)} />
-        <Stat label="Posts to review" value={String(stats.pendingPosts)} />
-        <Stat label={`${KEY_CONFIG.terms.armyPool} · ${stats.q.label}`} value={formatMoney(Math.round(stats.quarter.netCents * KEY_CONFIG.armyPool.rate), { whole: true })} sub={`${pctLabel(KEY_CONFIG.armyPool.rate)} of ${formatMoney(stats.quarter.netCents, { whole: true })}`} />
-        <Stat label={KEY_CONFIG.terms.bigWinPool} value={big.locked ? "Locked" : pctLabel(big.pct)} sub={bigWinHeadline(big)} />
+    <>
+      <section className="flex flex-col" style={{ gap: 8 }}>
+        <span className="a-mute" style={{ fontSize: 14 }}>
+          {KEY_CONFIG.terms.metric} · {month}
+        </span>
+        <div className="k-ser" style={{ fontSize: "clamp(56px, 7vw, 96px)", lineHeight: 1 }}>
+          {cc.month.bottles.toLocaleString("en-US")}
+        </div>
+        <span style={{ fontSize: 14, color: "#d8c08a" }}>
+          +{cc.week.bottles.toLocaleString("en-US")} this week · {cc.month.receiptBottles.toLocaleString("en-US")} Ulta receipts · {cc.month.linkBottles.toLocaleString("en-US")} link orders
+        </span>
+        <Spark data={cc.daily} />
       </section>
 
-      <Card>
-        <CardContent className="space-y-4 p-5">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold">Quarterly pool calculator · {KEY_CONFIG.terms.armyPool}</h2>
-              <p className="text-xs text-muted-foreground">
-                {pctLabel(KEY_CONFIG.armyPool.rate)} of army net sales, split by share of {KEY_CONFIG.terms.metric} (Ulta 2×). Pays ~{q.paysOn.toISOString().slice(0, 10)} after you approve.
-              </p>
-            </div>
-            <form className="flex items-center gap-2" action="/key-admin">
-              <input name="period" defaultValue={q.label} className="h-8 w-28 rounded-ctrl border border-border bg-background px-2 text-xs" aria-label="Quarter (e.g. 2026-Q4)" />
-              <Button size="sm" variant="secondary" type="submit">
-                Load
-              </Button>
-            </form>
-          </div>
-          <div className="grid grid-cols-3 gap-3 text-sm">
-            <div>Army net: <b className="tnum">{formatMoney(preview.armyNetCents)}</b></div>
-            <div>Pool: <b className="tnum">{formatMoney(preview.poolCents)}</b></div>
-            <div>{KEY_CONFIG.terms.metric}: <b className="tnum">{preview.totalBottles.toLocaleString()}</b></div>
-          </div>
-          <table className="w-full text-sm">
-            <thead className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="p-2">Member</th><th className="p-2">Bottles</th><th className="p-2">Share</th><th className="p-2">Payout</th></tr>
-            </thead>
-            <tbody>
-              {preview.shares.sort((a, b) => b.cents - a.cents).slice(0, 50).map((s) => (
-                <tr key={s.memberId} className="border-b border-border/50">
-                  <td className="p-2">{handleFor.get(s.memberId) ?? s.memberId.slice(0, 8)}</td>
-                  <td className="tnum p-2">{s.bottles}</td>
-                  <td className="tnum p-2">{pctLabel(s.share, 2)}</td>
-                  <td className="tnum p-2">{formatMoney(s.cents)}</td>
-                </tr>
+      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24 }}>
+        <Stat label="Members" value={cc.members.toLocaleString("en-US")} sub={`+${cc.joinedWeek} this week · ${cc.waiting.toLocaleString("en-US")} waiting`} />
+        <Stat label="Ulta receipts" value={cc.month.receiptBottles.toLocaleString("en-US")} sub={`${cc.month.bottles ? Math.round((cc.month.receiptBottles / cc.month.bottles) * 100) : 0}% of ${KEY_CONFIG.terms.metric} · one receipt bottle = one bottle`} />
+        <Stat label="Pay waiting on you" value={formatMoney(cc.payWaitingCents, { whole: true })} sub={`${cc.payWaitingMembers} ${cc.payWaitingMembers === 1 ? "member" : "members"} · nothing sends without you`} />
+        <Stat
+          label="Flags"
+          value={flags}
+          sub={
+            <>
+              <Link href="/key-admin/held">{cc.held} held sales</Link> · <Link href="/key-admin/receipts">{cc.pendingReceipts} receipts</Link> · <Link href="/key-admin/lounge?filter=flagged">{lounge.flagged} Lounge</Link>
+            </>
+          }
+        />
+      </section>
+
+      {/* ---------------------------------------------- quarterly bonus panel */}
+      <section aria-label={`Quarterly bonus pool, ${q.label}`} className="a-card flex flex-col" style={{ gap: 18, padding: "20px 22px" }}>
+        <div className="flex flex-wrap items-center" style={{ gap: "20px 32px" }}>
+          <div className="flex flex-col" style={{ gap: 4, flex: "1 1 220px" }}>
+            <h2 className="k-ser k-goldt" style={{ fontSize: 30 }}>
+              Quarterly bonus pool · {q.label.replace("-", " ")}
+            </h2>
+            <span className="a-mute" style={{ fontSize: 12 }}>
+              Company funded: you set the amount each quarter. Split among the top {topN} sellers by {KEY_CONFIG.terms.metric} · paid {KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends, only after you approve.
+            </span>
+            <div className="flex flex-wrap" style={{ gap: 6, paddingTop: 6 }}>
+              {[prev, cur].map((p) => (
+                <Link key={p} href={`/key-admin?period=${p}`} className="a-chip" aria-current={q.label === p ? "true" : undefined} style={{ height: 30 }}>
+                  {p.replace("-", " ")}
+                </Link>
               ))}
-              {!preview.shares.length && <tr><td className="p-2 text-xs text-muted-foreground" colSpan={4}>No sales in {q.label}.</td></tr>}
-            </tbody>
-          </table>
-          <div className="flex flex-wrap items-center gap-2">
-            <form action={snapshotQuarterAction}>
+            </div>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, auto))", gap: 28, flex: "3 1 520px" }}>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Pool amount</div>
+              <div className="k-ser k-goldt" style={{ fontSize: 30, lineHeight: "34px" }}>{bonus.amountCents == null ? "Not set" : formatMoney(bonus.amountCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked" : "what creators see"}</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Suggested</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.suggestedCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>
+                {pctLabel(KEY_CONFIG.quarterlyBonus.suggestedRateOfArmyNet)} of {formatMoney(bonus.armyNetCents, { whole: true })} army sales · admin only
+              </div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Payout date</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{shortDate(q.paysOn)}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>{bonus.timing.quarterOver ? "quarter is over" : `quarter ends in ${daysLeftInQuarter(now)} days`}</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Sellers paid</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{Math.min(topN, bonus.allocations.length)}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>top {topN} by {KEY_CONFIG.terms.metric}</div>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end a-line" style={{ gap: 12, paddingTop: 16 }}>
+          {!approved && (
+            <form action={setBonusAction} className="flex flex-wrap items-end" style={{ gap: 10 }}>
               <input type="hidden" name="period" value={q.label} />
-              <Button size="sm" variant="outline" type="submit" disabled={snap?.status === "approved"}>
-                Save preview snapshot
-              </Button>
+              <label className="a-label">
+                Set the pool amount ($)
+                <input className="a-input a-input-sm" style={{ width: 180 }} name="amount" inputMode="decimal" placeholder={(bonus.suggestedCents / 100).toFixed(0)} defaultValue={bonus.amountCents != null ? (bonus.amountCents / 100).toFixed(0) : ""} required />
+              </label>
+              <button type="submit" className="a-btn a-btn-gold a-btn-lg">
+                Set amount
+              </button>
             </form>
-            <form action={approveQuarterAction}>
-              <input type="hidden" name="period" value={q.label} />
-              <Button size="sm" type="submit" disabled={!snap || snap.status !== "preview" || q.end > new Date()}>
-                Approve {q.label} pool
-              </Button>
-            </form>
-            <span className="text-xs text-muted-foreground">
-              Snapshot: {snap ? `${snap.status} · ${formatMoney(snap.poolCents)}${snap.approvedBy ? ` · by ${snap.approvedBy}` : ""}` : "none"}
-              {q.end > new Date() ? " · quarter still open — approve after it ends" : ""}
+          )}
+          <form action={approveBonusAction} style={{ marginLeft: "auto" }}>
+            <input type="hidden" name="period" value={q.label} />
+            <button type="submit" className="k-gold" disabled={!canApprove} style={{ height: 48, padding: "0 22px", border: 0, borderRadius: 9999, fontSize: 14, fontWeight: 600, cursor: canApprove ? "pointer" : "not-allowed", opacity: canApprove ? 1 : 0.45 }}>
+              {approved ? "Approved" : "Approve payout"}
+            </button>
+          </form>
+        </div>
+        <span className="a-dim" style={{ fontSize: 12 }}>
+          {approved
+            ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${shortDate(q.paysOn)} and still wait for "Approve & pay all".`
+            : bonus.amountCents == null
+              ? "Set an amount to show it to creators. Until then they see “Announced soon”."
+              : bonus.timing.quarterOver
+                ? "Approving freezes the split below and queues the bonus payouts."
+                : "You can approve once the quarter is over. The split below is the live standing."}
+        </span>
+        {bonus.allocations.length > 0 && (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ minWidth: 520 }}>
+              <caption className="k-sr">Top {topN} split for {q.label}</caption>
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Member</th>
+                  <th className="a-num">Bottles</th>
+                  <th className="a-num">Share of top {topN}</th>
+                  <th className="a-num">Bonus</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bonus.allocations.map((a) => (
+                  <tr key={a.memberId}>
+                    <td style={{ width: 60, lineHeight: 0, verticalAlign: "middle" }}><RankMark rank={a.rank} dark /></td>
+                    <td>{no4(a.memberNo)} · {a.handle}</td>
+                    <td className="a-num">{a.bottles.toLocaleString("en-US")}</td>
+                    <td className="a-num a-gold">{pctLabel(a.share, 1)}</td>
+                    <td className="a-num">{bonus.amountCents == null ? "—" : formatMoney(a.cents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <div className="flex flex-wrap" style={{ gap: 24 }}>
+        {/* ------------------------------------------------ Big Win ledger */}
+        <Card title="The Big Win" sub={`${s.unlocked ? "Unlocked" : "Locked"} · unlocks at ${s.unlockBottles.toLocaleString("en-US")} army bottles · cap ${pctLabel(KEY_CONFIG.bigWin.hardCapPct)} [placeholder]`} style={{ flex: "999 1 480px" }}>
+          <div className="grid a-line" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, paddingTop: 12 }}>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Army bottles · lifetime</div>
+              <div className="k-ser" style={{ fontSize: 30 }}>{bw.totalBottles.toLocaleString("en-US")}</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Members sharing</div>
+              <div className="k-ser" style={{ fontSize: 30 }}>{bw.membersSharing.toLocaleString("en-US")}</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Army share of a sale · now</div>
+              <div className="k-ser" style={{ fontSize: 30 }}>{s.unlocked ? pctLabel(s.armySharePct) : "0%"}</div>
+            </div>
+          </div>
+          <div role="progressbar" aria-label="Army bottles toward unlocking The Big Win" aria-valuemin={0} aria-valuemax={s.unlockBottles} aria-valuenow={Math.min(bw.totalBottles, s.unlockBottles)} style={{ height: 8, borderRadius: 9999, background: "#2a2622", overflow: "hidden" }}>
+            <div className="k-gold" style={{ width: `${(s.progress * 100).toFixed(1)}%`, height: "100%", borderRadius: 9999 }} />
+          </div>
+          <div className="flex flex-wrap justify-between" style={{ fontSize: 13, gap: 8 }}>
+            <span className="k-goldt" style={{ fontWeight: 600 }}>{s.unlocked ? "Unlocked" : `Locked · ${s.bottlesToUnlock.toLocaleString("en-US")} to unlock`}</span>
+            <span className="a-mute">
+              Ladder: {KEY_CONFIG.bigWin.ladder.map((r) => `${(r.bottles / 1000).toLocaleString("en-US")}k → ${pctLabel(r.pct)}`).join(" · ")}
+              {s.next && s.bottlesToNext ? ` · next rung in ${s.bottlesToNext.toLocaleString("en-US")}` : ""}
             </span>
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-3 p-5">
-          <h2 className="text-sm font-semibold">{KEY_CONFIG.terms.bigWinPool} ledger (display only — never pays automatically)</h2>
-          <p className="text-xs text-muted-foreground">
-            Army lifetime {KEY_CONFIG.terms.metric}: <b>{ledger.totalBottles.toLocaleString()}</b> · {big.locked ? "locked" : `unlocked at ${pctLabel(big.pct)}`} · {bigWinHeadline(big)} · ladder{" "}
-            {KEY_CONFIG.bigWinPool.ladder.map((r) => `${r.bottles.toLocaleString()}→${pctLabel(r.pct)}`).join(", ")} (cap {pctLabel(KEY_CONFIG.bigWinPool.hardCapPct)})
-          </p>
-          <table className="w-full text-sm">
-            <thead className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="p-2">#</th><th className="p-2">Member</th><th className="p-2">Lifetime bottles</th><th className="p-2">Share of pool</th><th className="p-2">Effective %</th></tr>
-            </thead>
+          <table>
+            <caption className="a-mute" style={{ textAlign: "left", fontSize: 12, paddingBottom: 6 }}>Ledger · lifetime {KEY_CONFIG.terms.metric} · share of army bottles</caption>
             <tbody>
-              {ledger.rows.slice(0, 100).map((r) => (
-                <tr key={r.memberId} className="border-b border-border/50">
-                  <td className="tnum p-2">{String(r.memberNo).padStart(4, "0")}</td>
-                  <td className="p-2">{r.handle}</td>
-                  <td className="tnum p-2">{r.bottles.toLocaleString()}</td>
-                  <td className="tnum p-2">{pctLabel(r.share, 2)}</td>
-                  <td className="tnum p-2">{pctLabel(r.share * big.pct, 3)}</td>
+              {bw.rows.slice(0, 12).map((r) => (
+                <tr key={r.memberId}>
+                  <td>{no4(r.memberNo)} · {r.handle}</td>
+                  <td className="a-num">{r.bottles.toLocaleString("en-US")}</td>
+                  <td className="a-num a-gold" style={{ fontSize: 12 }}>{pctLabel(r.share, 1)}</td>
                 </tr>
               ))}
-              {!ledger.rows.length && <tr><td className="p-2 text-xs text-muted-foreground" colSpan={5}>No sales yet.</td></tr>}
+              {!bw.rows.length && (
+                <tr><td className="a-mute">No bottles yet.</td></tr>
+              )}
             </tbody>
           </table>
-        </CardContent>
-      </Card>
-    </KeyAdminShell>
+          <div className="a-dim" style={{ fontSize: 11 }}>
+            Display and ledger only — nothing here ever pays automatically. Not stock. Pays in cash only if Laurel Bath House is sold, in whole or in part. The army&apos;s share grows as the army sells, never more than {pctLabel(KEY_CONFIG.bigWin.hardCapPct)} of the sale. Split by each member&apos;s share of army {KEY_CONFIG.terms.metric}. Creators never see these percentages.
+          </div>
+        </Card>
+
+        <div className="flex flex-col" style={{ flex: "1 1 320px", gap: 24, minWidth: 0 }}>
+          <Card>
+            <div className="flex items-baseline justify-between">
+              <span className="a-mute" style={{ fontSize: 13 }}>The Lounge · this week</span>
+              <Link href="/key-admin/lounge" style={{ fontSize: 13 }}>Open →</Link>
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
+              {[[lounge.postsWeek, "posts"], [lounge.activeWeek, "active members"], [lounge.photosWeek, "photos"]].map(([v, l]) => (
+                <div key={String(l)}>
+                  <div className="k-ser" style={{ fontSize: 32 }}>{Number(v).toLocaleString("en-US")}</div>
+                  <div className="a-mute" style={{ fontSize: 12 }}>{l}</div>
+                </div>
+              ))}
+            </div>
+            <div className="a-line" style={{ paddingTop: 10, fontSize: 13, lineHeight: "19px", color: "#cfc5b4" }}>
+              Pinned: <b style={{ color: "#f2e8d5" }}>{pinned ? pinned.body.slice(0, 80) : "nothing pinned"}</b>
+            </div>
+            <Link href="/key-admin/lounge" className="a-btn a-btn-lg" style={{ alignSelf: "flex-start", color: "#f2e8d5", borderColor: "#5a5148" }}>Post to the army</Link>
+          </Card>
+          <Card>
+            <div className="flex items-baseline justify-between">
+              <span className="a-mute" style={{ fontSize: 13 }}>Top 5 · this quarter</span>
+              <Link href="/key/army" style={{ fontSize: 13 }}>Full board →</Link>
+            </div>
+            <table>
+              <caption className="k-sr">Top 5 members by Bottles Sold this quarter</caption>
+              <tbody>
+                {top.map((r) => (
+                  <tr key={r.memberId}>
+                    <td style={{ width: 50, lineHeight: 0, verticalAlign: "middle" }}><RankMark rank={r.rank} dark /></td>
+                    <td>{r.handle}</td>
+                    <td className="a-num">{r.bottles.toLocaleString("en-US")}</td>
+                  </tr>
+                ))}
+                {!top.length && <tr><td className="a-mute">No sales yet this quarter.</td></tr>}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      </div>
+
+      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24 }}>
+        {[
+          ["/key-admin/held", "Held sales", cc.held, "Code-only orders flagged as a possible leak"],
+          ["/key-admin/receipts", "Receipts to review", cc.pendingReceipts, "Ulta receipts waiting on you"],
+          ["/key-admin/gift-boxes", "Gift boxes to send", boxes, KEY_CONFIG.giftBox.productTitle],
+          ["/key-admin/waitlist", "Waitlist", cc.waiting, "Creators asking for a Key"],
+        ].map(([href, label, v, sub]) => (
+          <Link key={String(href)} href={String(href)} className="a-card k-plain flex flex-col" style={{ gap: 4, color: "#f2e8d5" }}>
+            <span className="a-mute" style={{ fontSize: 13 }}>{label}</span>
+            <span className="k-ser" style={{ fontSize: 40, lineHeight: "40px" }}>{Number(v).toLocaleString("en-US")}</span>
+            <span className="a-dim" style={{ fontSize: 12 }}>{sub}</span>
+          </Link>
+        ))}
+      </section>
+
+      <section className="a-card flex flex-wrap items-center justify-between" style={{ gap: 16, padding: "20px 22px" }}>
+        <div className="flex flex-col" style={{ gap: 4 }}>
+          <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
+          <span style={{ fontSize: 18 }}>
+            <b>
+              {cc.payWaitingMembers} {cc.payWaitingMembers === 1 ? "member" : "members"} · {formatMoney(cc.payWaitingCents)}
+            </b>{" "}
+            · {cc.preview.filter((r) => r.method !== "store_credit").length} cash, {cc.preview.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)}) · {cc.held} held
+          </span>
+          <span className="a-dim" style={{ fontSize: 12 }}>
+            {live.payouts ? "Live payouts are ON: approving sends money through PayPal / Shopify." : "Live payouts are off: approving records every item as “ready — pay by hand”."}
+          </span>
+        </div>
+        <div className="flex flex-wrap" style={{ gap: 10 }}>
+          <Link href="/key-admin/payouts" className="a-btn" style={{ height: 52, padding: "0 22px", fontSize: 14, color: "#f2e8d5", borderColor: "#5a5148" }}>Review the batch</Link>
+          <form action={approvePayAllAction}>
+            <button type="submit" className="k-pill k-gold k-pill-gold" style={{ padding: "0 28px", width: "auto" }} disabled={!cc.payWaitingMembers}>Approve &amp; pay all</button>
+          </form>
+        </div>
+      </section>
+
+      <section className="flex flex-col" style={{ gap: 8 }}>
+        <H2 sub="Set env vars to switch an adapter from mock to live — see KEY_SETUP.md">What&apos;s <span className="k-it">live</span></H2>
+        <div className="flex flex-wrap" style={{ gap: "6px 20px" }}>
+          <Live on={live.webhook} label="Shopify webhook" />
+          <Live on={live.shopify} label="Shopify codes / draft orders / store credit" />
+          <Live on={live.payouts} label="PayPal + Venmo payouts" />
+          <Live on={live.ocr} label="Receipt reader" />
+          <Live on={live.tiktokAdCheck} label="TikTok #ad check" />
+          <Live on={live.instagramAdCheck} label="Instagram #ad check" />
+          <Live on={live.storage} label="Photo storage" />
+        </div>
+        <span className="a-dim" style={{ fontSize: 12 }}>Every number on creator screens comes from src/lib/key/config.ts and is a placeholder until you sign off.</span>
+      </section>
+    </>
   );
 }

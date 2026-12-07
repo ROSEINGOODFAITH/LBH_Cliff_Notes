@@ -1,83 +1,175 @@
 # The Key — setup
 
-Starter build of the creator army app inside CLIFF NOTES. Creator screens live at `/key`,
-your admin at `/key-admin` (team allowlist only). Every program number is a placeholder in
-`src/lib/key/config.ts`.
+The creator army app, inside CLIFF NOTES. Creator screens live at `/key`, your Back Room at
+`/key-admin` (team allowlist only), the shopper Receipt Drop at `/r/[word]`.
+
+Every program number is a placeholder in **`src/lib/key/config.ts`**. Change it there and
+every screen, calculator and ledger follows.
+
+## The program, in two parts
+
+**Part 1 · The Creator Army**
+- Creators earn 15% of every attributed sale's net value. Their audience gets 10% off.
+- Bottles Sold = bottles on attributed orders + approved Ulta receipts. Every bottle counts once.
+- LBH Funded Quarterly Bonus: you set the dollar amount each quarter. The top 10 sellers of
+  that quarter split it, in proportion to their bottles within the top 10. It pays 3 days
+  after the quarter ends, and only after you approve it.
+- Payout: PayPal, Venmo, or store credit (+25%).
+
+**Part 2 · The Big Win**
+- If Laurel Bath House is sold, in whole or in part, the army gets a share, split by each
+  member's share of army lifetime Bottles Sold.
+- Display and ledger only. Nothing in this app ever pays it.
+- Admin only: unlocks at 15,000 army bottles; the army's share grows with sales, capped at 5%.
+
+Creators never see percentages or formulas, except on "The details" (`/key/details`), the
+"10% off" line on the code screen, and "+25%" on My Card.
 
 ## Heads-up before you push
 
-`vercel.json` runs `npm run db:migrate && npm run build` on every deploy. Pushing this
-branch **will apply migration `drizzle/0009_the_key.sql` to whatever database Vercel points
-at.** It only creates new `key_*` tables — it doesn't change or drop anything that exists.
+1. `vercel.json` runs `npm run db:migrate && npm run build` on every deploy. Pushing this
+   branch **applies `drizzle/0009_the_key.sql` and `drizzle/0010_the_key_v2.sql`** to
+   whatever database Vercel points at. 0009 only creates `key_*` tables. 0010 only touches
+   `key_*` tables (adds tables and columns, drops the old 2×/kicker columns and the old pool
+   table). Nothing outside `key_*` changes.
+2. **Shopify and the receipt reader go live on deploy if their keys are already set.**
+   CLIFF NOTES already uses `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN` and
+   `ANTHROPIC_API_KEY`. With those present, The Key will create real discount codes when a
+   member gets their code or a post link, and will read receipt photos with Claude.
+   To keep everything on mocks until you're ready, set **`KEY_MOCK=1`**.
+3. Payouts never send on their own. See "Payouts" below.
 
-## 1. Env vars (Vercel → Settings → Environment Variables)
+## 1. What is live vs mock
 
-| Var | Needed for | If missing |
+Each integration has a real version (used only when its env vars are set) and a mock (the
+default, and always in tests). The Command Center shows which is which at the bottom.
+
+| Integration | Live when | Until then (mock) |
 |---|---|---|
-| `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify order/refund webhooks | Webhook returns 503, so no sales get attributed |
-| `BLOB_READ_WRITE_TOKEN` | Saving Ulta receipt photos (Vercel Blob) | Mock storage: the photo isn't kept, but the receipt row is |
-| `KEY_LOUNGE_URL` | The Lounge button on Home | Falls back to a placeholder URL |
-| `KEY_MOCK` | `1` forces every adapter into mock mode | Off |
-| `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | Already set. Webhooks go through Inngest when present | Webhooks are processed inline |
+| Shopify order + refund webhooks | `SHOPIFY_WEBHOOK_SECRET` | Webhook returns 503, so no sales are attributed |
+| Shopify discount codes (creator + per-post, 10% off; disable / rotate) | `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN` | Code is saved in the app only. Codes list says "mock" / "not yet" |
+| Gift-box draft order | same Shopify vars (+ optional `KEY_GIFT_BOX_VARIANT_ID`) | No draft order. Ship from the Gift boxes list and mark sent |
+| Store credit payouts | same Shopify vars **and** live payouts on | Item is "ready — pay by hand" |
+| PayPal + Venmo payouts | `KEY_PAYOUTS_LIVE=true` + `PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET` | Every item is "ready — pay by hand" |
+| Receipt reader | `ANTHROPIC_API_KEY` | Shopper types the receipt details. Incomplete ones go to review |
+| #ad check, TikTok | on by default (public, no key). `KEY_AD_CHECK=off` turns it off | You mark #ad by hand in Posts |
+| #ad check, Instagram | `KEY_INSTAGRAM_OEMBED_TOKEN` | You mark #ad by hand in Posts |
+| Photo storage (receipts, Lounge) | `BLOB_READ_WRITE_TOKEN` | Photo isn't kept. The row still saves |
+| Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
 
-## 2. Migrations
+`KEY_MOCK=1` forces every row above to mock.
 
-- New: `drizzle/0009_the_key.sql` (`key_members`, `key_invites`, `key_waitlist`, `key_links`,
-  `key_posts`, `key_drops`, `key_attributed_orders`, `key_receipts`, `key_payouts`,
-  `key_payout_batches`, `key_pool_snapshots`).
-- Apply with `npm run db:migrate`, or let the Vercel build do it (see heads-up above).
-- Note: `drizzle/meta` has no snapshot for 0007, so drizzle-kit re-emitted the 0007
-  `flow_*` statements. I removed them from 0009 by hand. The 0009 snapshot is correct, and
-  future `db:generate` runs come out clean.
+## 2. Env vars (Vercel → Settings → Environment Variables)
 
-## 3. Shopify webhooks (Settings → Notifications → Webhooks, JSON)
+| Var | For |
+|---|---|
+| `KEY_MOCK` | `1` = everything stays a mock |
+| `KEY_APP_URL` | Public URL of this app, used in invite links. Optional (falls back to the request host) |
+| `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
+| `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
+| `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
+| `KEY_PAYOUTS_LIVE` | Must be exactly `true` for money to move |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | PayPal app with **Payouts** enabled (covers PayPal and Venmo) |
+| `PAYPAL_ENV` | `sandbox` to test. Anything else = live |
+| `ANTHROPIC_API_KEY` | Already set. Receipt reader |
+| `KEY_OCR_MODEL` | Optional model override for the receipt reader |
+| `KEY_INSTAGRAM_OEMBED_TOKEN` | Meta app token with oEmbed Read. Optional |
+| `KEY_AD_CHECK` | `off` to disable the automatic #ad check |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob, for receipt and Lounge photos |
+
+## 3. Migrations
+
+- `drizzle/0009_the_key.sql` — first Key tables.
+- `drizzle/0010_the_key_v2.sql` — the simplified program: held sales, code expiry / disable /
+  rotate, gift box requests, The Lounge (posts, replies, reactions, flags, scheduled),
+  quarterly bonus pools with your amount and the top-10 split. Drops the 2× and kicker
+  columns and `key_pool_snapshots`.
+- Apply with `npm run db:migrate`, or let the Vercel build do it.
+- `drizzle/meta` still has no snapshot for 0007. The 0009 and 0010 snapshots are correct, so
+  future `npm run db:generate` runs come out clean.
+
+## 4. Shopify webhooks (Settings → Notifications → Webhooks, JSON)
 
 - **Order payment** (`orders/paid`) → `https://<your-domain>/api/webhooks/shopify/key`
 - **Refund create** (`refunds/create`) → same URL
 - Copy the signing secret into `SHOPIFY_WEBHOOK_SECRET`.
-- Matching order: discount code first (`JULES`, `JULES3`, or an existing CRM affiliate code
-  that's linked to a member), then the vanity cookie. The storefront has to write the visited
-  link into a cart attribute, `lbh_key` = `jules` or `jules/3`, or add `?ref=jules` to the
-  landing URL.
 
-## 4. Clerk
+### How a sale gets credited — "the code gives the discount, the link gives the credit"
+
+1. The order carries the creator's **link** (the `lbh_key` cart attribute) → credited automatically.
+2. **Code only**, no link → credited, unless it looks like a leak. Then it is **held**:
+   - the shopper came from a coupon site (Honey, RetailMeNot, Capital One Shopping, Coupert,
+     Rakuten, Slickdeals and more — the list is in config), or
+   - the code's code-only uses today are over 3× its 14-day daily average (never under 5 a day).
+3. Held sales wait in **Back Room → Held sales**. Approve → credit. Reject → no credit. Nothing
+   held counts toward bottles, earnings, the leaderboard or the bonus.
+
+Codes: per-post codes (JULES3) stop 30 days after they're made. In **Back Room → Codes** you
+can disable any code (no credit from that moment) or rotate it (old code off, new code on the
+same link). Tap a code to see its daily use and where a spike starts.
+
+Refunds: a refund takes back the commission and the bottles. If the sale was already paid,
+it comes out of the creator's next earnings. If the sale was held, the refund is held with it.
+
+## 5. Clerk
 
 Creators sign up at `/key/sign-up`. Turn sign-ups on in Clerk, and remove the Clerk-level
 allowlist if one is set. The CRM is still team-only: middleware checks
 `brand.config.ts → teamEmails` on every non-`/key` page and every API route. A creator login
 that hits the CRM is sent to `/key`, or gets a 403 on API calls.
 
-## 5. Storefront (Hydrogen) — not in this repo
+## 6. Storefront (Hydrogen) — NOT in this repo, still to do
 
-- `laurelbathhouse.com/[word]` and `/[word]/[n]` need to apply the code (e.g. redirect to
-  `/discount/JULES3?redirect=/`) and set the `lbh_key` cart attribute.
-- Create the Shopify discount codes (10% shopper discount) for each member/post code.
-  **Not automated yet.** The app never writes to Shopify.
+`laurelbathhouse.com/[word]` and `/[word]/[n]` must do two things:
 
-## What's stubbed or mocked
+1. **Apply the code** (for example redirect through `/discount/<CODE>?redirect=/`).
+2. **Set the `lbh_key` cart attribute** to `jules` or `jules/3`. This is what gives the
+   creator the credit. Without it every sale is "code only".
 
-- **Payouts**: "Approve & pay all" creates the batch and payout records and marks those sales
-  paid. The PayPal/Venmo/store-credit send is a stub (`src/lib/key/adapters.ts`). Every item
-  is marked `skipped` with a note, so you pay by hand.
-- **Receipt OCR**: stub that returns nothing, so the shopper's typed fields are used. Receipts
-  missing details go to review.
-- **Receipt storage**: Vercel Blob when the token is set, otherwise an in-memory mock.
-- **#ad check**: set by hand in the admin post queue (no auto-detection).
-- **Verified chips** on My Card: email is verified. TikTok/IG verification isn't built yet.
-- **Shopify discount-code creation** for vanity/post codes: not built.
-- **Big Win Pool**: display and ledger only. It never pays.
+To find the right code for a link, the storefront can call this app:
 
-## Rules (all in `src/lib/key/config.ts`, all placeholders)
+```
+GET https://<this-app>/api/key/resolve?slug=jules      → { ok, slug, code: "JULES", active }
+GET https://<this-app>/api/key/resolve?slug=jules/3    → { ok, slug, code: "JULES3", active, expiresAt }
+```
 
-15% commission on net sales. Ulta receipts pay 1× cash and count 2× Bottles Sold. 10%
-shopper discount. Army Bonus Pool is 5% of quarterly army net, split by Bottles Sold share,
-and pays about 15 days after quarter end once you approve it. Big Win ladder: 15k→1%,
-40k→2%, 75k→3%, 125k→4%, 200k→5% (cap 5%). Each member gets 3 Keys. Invite links are single
-use and expire in 7 days. Inviter kicker is 10% for 90 days, capped at $250 per invite, one
-level only. 3 fresh Keys at 40 Bottles Sold. Store credit pays +25%. Receipts auto-approve
-at or under $60. 3-day pending hold.
+It follows rotations (returns the new code) and reports an expired per-post code as
+`active: false` — then set the cart attribute but skip the discount.
+
+## 7. Payouts
+
+- Nothing sends without you pressing **Approve & pay all**.
+- Even then, money only moves when `KEY_PAYOUTS_LIVE=true` and the PayPal keys are set.
+  Otherwise each item is recorded as "ready — pay by hand", and you tick "I paid this".
+- Live: PayPal goes to the member's PayPal email; Venmo goes to their phone or @handle
+  (PayPal Payouts with the Venmo wallet); store credit is issued in Shopify. A member with
+  nothing on file stays "pay by hand". Each batch uses one fixed id with PayPal, so a retry
+  can't pay twice. "Refresh PayPal status" pulls the per-person result.
+- Quarterly bonus: set the amount on the Command Center → approve after the quarter ends →
+  the top-10 payouts join the batch from quarter end + 3 days.
+
+## 8. The Lounge
+
+Built into the app as a feed (not live chat): posts with optional photo and Drop, key
+reactions, replies one level deep, one pinned post, automatic posts (rank moves into the top
+10, army milestones), and "Report", which pulls a post aside until you decide. A new Drop is
+pinned automatically and lights the badge. "Send as alert" lights the badge and the Home
+card — it does not send a push, text or email. Run it from **Back Room → The Lounge**.
+
+## 9. Not built / good to know
+
+- Drop page: "Ulta doors near you" (distance, stock) from the design needs store data we
+  don't have. Left out.
+- Drop Builder: "Budget cap", "Keys to release" and "Release near" are saved as notes. They
+  don't cap payouts or send Keys. Commission and the store-credit bonus are program-wide.
+- Onboarding: the "audience read" score and follower counts in the design are not built
+  (no data source). The W-9 row on My Card is a reminder only.
+- Waitlist invites: the app makes the link; you send it.
+- The Shopify and PayPal calls are covered by tests on what we send and how we read the
+  reply, never against the real services. Do one small real run of each before relying on
+  it (PayPal has a sandbox: `PAYPAL_ENV=sandbox`).
 
 ## Checks
 
-`npm run typecheck` · `npm test` (151 passing) · `npm run build` (needs a Clerk publishable
-key at build time, as before)
+`npm run typecheck` · `npm test` · `npm run build` (the build needs a Clerk publishable
+key, as before).

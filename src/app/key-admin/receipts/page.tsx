@@ -1,54 +1,117 @@
-import { requireTeamMember } from "@/lib/auth";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
-import { listReceipts } from "@/lib/key/service";
-import { reviewReceiptAction } from "../actions";
-import { KeyAdminShell } from "../admin-shell";
+import { REVIEW_REASON_LABEL } from "@/lib/key/receipts";
+import { isRenderableImage } from "@/lib/key/adapters";
+import { listReceipts, miniBudgetNow, minisToShip } from "@/lib/key/sales-service";
+import { miniShippedAction, reviewReceiptAction } from "../actions";
+import { Empty, KeyAdminShell, Stat, day } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
-const TABS = ["pending", "approved", "rejected", "duplicate"] as const;
 
-export default async function ReceiptQueuePage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+const TABS = ["pending", "minis", "approved", "rejected", "duplicate"] as const;
+const addr = (s: Record<string, string | null> | null) => (s ? [s.name, s.address1, s.address2, `${s.city ?? ""}, ${s.province ?? ""} ${s.zip ?? ""}`].filter(Boolean).join(" · ") : "—");
+
+/** Ulta receipts: review queue, and the minis to ship. */
+export default async function ReceiptsPage({ searchParams }: { searchParams: Promise<{ tab?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const status = (TABS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "pending";
-  const rows = await listReceipts(status);
+  const tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as (typeof TABS)[number]) : "pending";
+  const [budget, rows, minis] = await Promise.all([miniBudgetNow(), tab === "minis" ? Promise.resolve([]) : listReceipts(tab), tab === "minis" ? minisToShip() : Promise.resolve([])]);
   return (
-    <KeyAdminShell active="/key-admin/receipts">
-      <Card>
-        <CardContent className="space-y-3 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Receipt review · {status}</h2>
-            <div className="flex gap-1">
-              {TABS.map((t) => (
-                <Link key={t} href={`/key-admin/receipts?status=${t}`} className={`rounded-full px-3 py-1 text-xs ${t === status ? "bg-secondary" : "text-muted-foreground"}`}>{t}</Link>
-              ))}
-            </div>
+    <KeyAdminShell active="/key-admin/receipts" eyebrow="Ulta receipts" msg={sp.msg} title={<>Receipt <span className="k-it">Drops.</span></>}>
+      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24 }}>
+        <Stat label="Mini budget · this month" value={budget.capCents ? formatMoney(budget.leftCents, { whole: true }) : "No cap"} sub={budget.capCents ? `left of ${formatMoney(budget.capCents, { whole: true })} · ${formatMoney(KEY_CONFIG.receipts.miniCostCents)} per mini` : "set receipts.monthlyMiniBudgetCents"} />
+        <Stat label="Auto-approve" value={formatMoney(KEY_CONFIG.receipts.autoApproveMaxCents, { whole: true })} sub="complete receipts at or under this clear on their own" />
+        <Stat label="Rules" value="1 × 1 × 1" sub="one per receipt, one mini per person, one per address" />
+      </section>
+      <nav aria-label="Receipt lists" className="flex flex-wrap" style={{ gap: 6 }}>
+        {TABS.map((t) => (
+          <Link key={t} href={`/key-admin/receipts?tab=${t}`} className="a-chip" aria-current={tab === t ? "true" : undefined}>
+            {t === "pending" ? "To review" : t === "minis" ? "Minis to ship" : t[0].toUpperCase() + t.slice(1)}
+          </Link>
+        ))}
+      </nav>
+      {tab === "minis" ? (
+        !minis.length ? (
+          <Empty>No minis waiting to ship.</Empty>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ minWidth: 760 }}>
+              <thead><tr><th>Mini</th><th>Ship to</th><th>Email</th><th>Approved</th><th className="a-num">Action</th></tr></thead>
+              <tbody>
+                {minis.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.miniPick ?? "—"}</td>
+                    <td style={{ fontSize: 13 }}>{addr(r.shipTo as Record<string, string | null> | null)}</td>
+                    <td className="a-mute" style={{ fontSize: 13 }}>{r.shopperEmail}</td>
+                    <td className="a-mute" style={{ fontSize: 13 }}>{day(r.reviewedAt)}</td>
+                    <td className="a-num">
+                      <form action={miniShippedAction}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="a-btn a-btn-gold" type="submit">Mark shipped</button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Auto-approve: complete receipts at or under {formatMoney(KEY_CONFIG.receipts.autoApproveMaxCents)} that aren&apos;t duplicates (dedupe = receipt # + store + date). Approving credits 1× cash and {KEY_CONFIG.ultaBottleMultiplier}× {KEY_CONFIG.terms.metric}. OCR is a stub — read the photo.
-          </p>
-          {rows.map(({ r, vanity }) => (
-            <form key={r.id} action={reviewReceiptAction} className="flex flex-wrap items-center gap-3 border-b border-border/50 py-2 text-sm">
-              <input type="hidden" name="id" value={r.id} />
-              {r.imageUrl.startsWith("mock://") ? <span className="w-28 text-xs text-muted-foreground">mock image</span> : <a href={r.imageUrl} target="_blank" rel="noreferrer" className="w-28 text-xs underline">View photo</a>}
-              <span className="w-24 font-medium">/{vanity}</span>
-              <span className="flex-1 text-xs">#{r.receiptNumber ?? "?"} · store {r.storeNumber ?? "?"} · {r.purchaseDate ?? "no date"} · {r.totalCents != null ? formatMoney(r.totalCents) : "no total"} · {r.bottles} bottle(s) · mini {r.miniPick} · {r.shopperEmail}</span>
-              {r.autoApproved && <span className="text-xs text-muted-foreground">auto</span>}
-              {status === "pending" && (
-                <>
-                  <Button size="sm" name="decision" value="approve" type="submit">Approve</Button>
-                  <Button size="sm" variant="outline" name="decision" value="reject" type="submit">Reject</Button>
-                </>
-              )}
-            </form>
-          ))}
-          {!rows.length && <p className="text-xs text-muted-foreground">Nothing here.</p>}
-        </CardContent>
-      </Card>
+        )
+      ) : !rows.length ? (
+        <Empty>Nothing here.</Empty>
+      ) : (
+        <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 16 }}>
+          {rows.map(({ r, handle, reasons }) => {
+            const ocr = (r.ocr ?? {}) as { provider?: string; confidence?: number; lbhItems?: Array<{ description: string; quantity: number }> };
+            return (
+              <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px" }}>
+                <div className="flex flex-col" style={{ gap: 6, flex: "1 1 260px", minWidth: 0 }}>
+                  <b style={{ fontSize: 15 }}>For {handle}</b>
+                  <span className="a-mute" style={{ fontSize: 13 }}>
+                    Receipt {r.receiptNumber ?? "?"} · store {r.storeNumber ?? "?"} · {r.purchaseDate ?? "no date"}
+                  </span>
+                  <span style={{ fontSize: 14 }}>
+                    {r.bottles} {r.bottles === 1 ? "bottle" : "bottles"} · {r.totalCents != null ? formatMoney(r.totalCents) : "no price"}
+                  </span>
+                  <span className="a-dim" style={{ fontSize: 12 }}>
+                    Reader: {ocr.provider === "claude" ? `Claude, ${Math.round((ocr.confidence ?? 0) * 100)}% sure${ocr.lbhItems?.length ? ` · saw ${ocr.lbhItems.map((i) => `${i.quantity}× ${i.description}`).join(", ")}` : " · saw no LBH item"}` : "off — shopper typed these"}
+                  </span>
+                  {isRenderableImage(r.imageUrl) ? (
+                    <a href={r.imageUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>Open the photo →</a>
+                  ) : (
+                    <span className="a-dim" style={{ fontSize: 12 }}>Photo not stored (mock storage)</span>
+                  )}
+                </div>
+                <div className="flex flex-col" style={{ gap: 6, flex: "1 1 260px", minWidth: 0 }}>
+                  <span style={{ fontSize: 13 }}>Mini: {r.miniPick ?? "—"} · {r.miniStatus === "to_ship" ? "will ship" : r.miniStatus === "shipped" ? "shipped" : "no mini"}</span>
+                  <span className="a-mute" style={{ fontSize: 13 }}>{addr(r.shipTo as Record<string, string | null> | null)}</span>
+                  <span className="a-mute" style={{ fontSize: 13 }}>{r.shopperEmail}</span>
+                  {reasons.map((x) => (
+                    <span key={x} className="a-warn" style={{ fontSize: 12 }}>Why it needs you: {REVIEW_REASON_LABEL[x] ?? x}</span>
+                  ))}
+                  {r.autoApproved && <span className="a-dim" style={{ fontSize: 12 }}>Auto-approved</span>}
+                </div>
+                {tab === "pending" && (
+                  <form action={reviewReceiptAction} className="flex flex-wrap items-center" style={{ gap: 8 }}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <label className="flex items-center a-mute" style={{ gap: 6, fontSize: 12 }}>
+                      Mini
+                      <select name="mini" className="a-input a-input-sm" style={{ width: 130 }} defaultValue={r.miniStatus === "to_ship" ? "ship" : "none"}>
+                        <option value="ship">Ship it</option>
+                        <option value="none">No mini</option>
+                      </select>
+                    </label>
+                    <button className="a-btn a-btn-gold" name="decision" value="approve" type="submit">Approve</button>
+                    <button className="a-btn a-btn-warn" name="decision" value="reject" type="submit">Reject</button>
+                  </form>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </KeyAdminShell>
   );
 }

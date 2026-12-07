@@ -1,42 +1,67 @@
 import { requireTeamMember } from "@/lib/auth";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import type { AdCheck } from "@/lib/key/adapters";
 import { listPostQueue } from "@/lib/key/service";
 import { reviewPostAction } from "../actions";
-import { KeyAdminShell } from "../admin-shell";
+import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function PostQueuePage() {
+/** Submitted posts with what the #ad check found. Mark #ad by hand where the check couldn't read the caption. */
+export default async function PostsPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
+  const sp = await searchParams;
   const rows = await listPostQueue();
   return (
-    <KeyAdminShell active="/key-admin/posts">
-      <Card>
-        <CardContent className="space-y-3 p-5">
-          <h2 className="text-sm font-semibold">Post queue · {rows.length} submitted</h2>
-          <p className="text-xs text-muted-foreground">Check the post, confirm the #ad disclosure, then approve. Sales attribute either way — approval is the compliance record.</p>
-          {rows.map(({ p, vanity, tt }) => (
-            <form key={p.id} action={reviewPostAction} className="flex flex-wrap items-center gap-3 border-b border-border/50 py-2 text-sm">
-              <input type="hidden" name="id" value={p.id} />
-              <span className="w-40 font-medium">@{tt ?? vanity} · post {p.postNumber}</span>
-              <span className="flex flex-1 flex-col text-xs">
-                {p.tiktokUrl && <a className="underline" href={p.tiktokUrl} target="_blank" rel="noreferrer">{p.tiktokUrl}</a>}
-                {p.igUrl && <a className="underline" href={p.igUrl} target="_blank" rel="noreferrer">{p.igUrl}</a>}
-              </span>
-              <select name="ad" defaultValue={p.adFlag === null ? "" : p.adFlag ? "yes" : "no"} className="h-8 rounded-ctrl border border-border bg-background px-2 text-xs" aria-label="#ad disclosure">
-                <option value="">#ad ?</option>
-                <option value="yes">#ad found</option>
-                <option value="no">#ad missing</option>
-              </select>
-              <input name="note" placeholder="Note" className="h-8 w-40 rounded-ctrl border border-border bg-background px-2 text-xs" />
-              <Button size="sm" name="decision" value="approve" type="submit">Approve</Button>
-              <Button size="sm" variant="outline" name="decision" value="reject" type="submit">Reject</Button>
-            </form>
-          ))}
-          {!rows.length && <p className="text-xs text-muted-foreground">Queue is empty.</p>}
-        </CardContent>
-      </Card>
+    <KeyAdminShell active="/key-admin/posts" eyebrow="Posts" msg={sp.msg} title={<>The <span className="k-it">Ledger.</span></>}>
+      <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
+        TikTok captions are read automatically and checked for #ad, #sponsored or #LBHpartner. Instagram is checked by hand unless a Meta token is set. Sales are credited either way — this is your disclosure check.
+      </p>
+      {!rows.length ? (
+        <Empty>No posts submitted yet.</Empty>
+      ) : (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ minWidth: 900 }}>
+            <thead><tr><th>Member</th><th>Post</th><th>Links</th><th>#ad</th><th>Status</th><th className="a-num">Review</th></tr></thead>
+            <tbody>
+              {rows.map(({ p, vanity, tt, ig, no, drop }) => {
+                const checks = (p.adCheck ?? {}) as Record<string, AdCheck>;
+                const caption = checks.tiktok?.caption ?? checks.instagram?.caption ?? null;
+                return (
+                  <tr key={p.id}>
+                    <td>{no4(no)} · @{tt ?? ig ?? vanity}</td>
+                    <td className="a-mute">
+                      {drop ?? "No Drop"} · post {p.postNumber}
+                      <div className="a-dim" style={{ fontSize: 12 }}>{day(p.submittedAt)}</div>
+                    </td>
+                    <td style={{ fontSize: 13 }}>
+                      {p.tiktokUrl && <div><a href={p.tiktokUrl} target="_blank" rel="noreferrer">TikTok →</a></div>}
+                      {p.igUrl && <div><a href={p.igUrl} target="_blank" rel="noreferrer">Instagram →</a></div>}
+                    </td>
+                    <td style={{ fontSize: 13, maxWidth: 280 }}>
+                      <span className={p.adFlag === true ? "a-gold" : p.adFlag === false ? "a-warn" : "a-mute"}>{p.adFlag === true ? "Found" : p.adFlag === false ? "Missing" : "Check by hand"}</span>
+                      {caption && <div className="a-dim" style={{ fontSize: 12, overflowWrap: "anywhere" }}>“{caption.slice(0, 120)}”</div>}
+                    </td>
+                    <td className={p.status === "approved" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{p.status}</td>
+                    <td className="a-num">
+                      <form action={reviewPostAction} className="flex flex-wrap justify-end" style={{ gap: 8 }}>
+                        <input type="hidden" name="id" value={p.id} />
+                        <label className="k-sr" htmlFor={`ad-${p.id}`}>#ad disclosure</label>
+                        <select id={`ad-${p.id}`} name="ad" className="a-input a-input-sm" style={{ width: 130 }} defaultValue={p.adFlag === true ? "yes" : p.adFlag === false ? "no" : ""}>
+                          <option value="">#ad: leave</option>
+                          <option value="yes">#ad: yes</option>
+                          <option value="no">#ad: no</option>
+                        </select>
+                        <button type="submit" name="decision" value="approve" className="a-btn a-btn-gold">Looks good</button>
+                        <button type="submit" name="decision" value="reject" className="a-btn a-btn-warn">Reject</button>
+                      </form>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </KeyAdminShell>
   );
 }
