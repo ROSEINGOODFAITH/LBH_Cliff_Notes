@@ -1,0 +1,83 @@
+/* THE KEY — Home dashboard only. Scoped under .key-app like the rest of the creator look.
+   Kept in its own file (imported by key/page.tsx) so globals.css stays untouched. */
+
+/* ---- the two big tiles (Bottles / Earned) + their shared breakdown panel ---- */
+.key-app .h-tile {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; min-height: 150px;
+  padding: 14px 14px 12px; border: 1px solid #3a2f1c; border-radius: 20px; background: #141210; color: var(--k-cream);
+  text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.key-app .h-tile-sm { min-height: 0; }
+.key-app .h-tile[aria-expanded="true"] { border-color: #c39a4c; box-shadow: 0 0 18px rgba(255,212,130,.22); }
+.key-app .h-tile .h-chev { position: absolute; top: 16px; right: 14px; }
+.key-app .h-num { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; margin-top: 8px; white-space: nowrap; }
+.key-app .h-what { font-size: 15px; font-weight: 600; }
+.key-app .h-when { margin-top: 3px; color: #b3a998; letter-spacing: .12em; }
+.key-app .h-way { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; margin-top: 8px; font-size: 12px; color: #e6c780; }
+.key-app .h-panel { padding: 2px 14px; border: 1px solid #3a2f1c; border-radius: 18px; background: #141210; color: var(--k-cream); }
+
+/* ---- one detail line: icon · label · value (used inside every opened card) ---- */
+.key-app .h-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; border-top: 1px solid #2a2622; }
+.key-app .h-row:first-child { border-top: 0; }
+.key-app .h-row > .h-val { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key-app .h-light .h-row { border-top-color: var(--k-line-2); }
+
+/* ---- round quick actions and the Start here steps ---- */
+.key-app .h-act {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 76px; min-height: 80px; padding: 0; border: 0; background: none;
+  color: var(--k-cream); font-size: 12px; font-weight: 500; line-height: 16px; text-align: center; text-decoration: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.key-app a.h-act, .key-app a.h-act:hover { color: var(--k-cream); text-decoration: none; }
+.key-app .h-orb {
+  position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 56px; height: 56px; border-radius: 9999px;
+  background: #141210; border: 1px solid #c39a4c; box-shadow: 0 0 14px rgba(255,212,130,.18);
+}
+.key-app .h-orb.k-gold {
+  border: 0; box-shadow: 0 0 16px rgba(255,212,130,.4); color: #2a1e08;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px), linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f);
+}
+.key-app .h-act:active .h-orb { transform: scale(.96); }
+.key-app .h-badge {
+  position: absolute; top: -4px; right: -6px; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 9999px;
+  background: #e6c780; color: #1a1206; font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.key-app .h-stepno {
+  position: absolute; top: -4px; left: -6px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px;
+  background: #0b0a09; border: 1px solid #6b5526; color: #e6c780; font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; font-weight: 500; line-height: 1;
+}
+.key-app .h-stepno.is-done { border: 0; background: linear-gradient(135deg, #9c7633, #f3dc9c 50%, #b48a3e); color: #2a1e08; }
+.key-app .h-steps { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.key-app .h-rail { position: absolute; top: 28px; height: 1px; background: #4a3d22; }
+.key-app .h-rail.is-done { background: #c39a4c; }
+
+/* ---- cards that open in place ---- */
+.key-app .h-d > summary { display: block; -webkit-tap-highlight-color: transparent; }
+.key-app .h-chev { transition: transform .15s ease; }
+.key-app .h-d[open] > summary .h-chev, .key-app .h-tile[aria-expanded="true"] .h-chev { transform: rotate(180deg); }
+.key-app .h-more { padding: 0 18px 12px; }
+.key-app .h-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 8px; border-radius: 9999px; background: rgba(230,199,128,.12);
+  color: #e6c780; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.key-app .h-chip-lg { height: 32px; padding: 0 12px 0 10px; font-size: 13px; gap: 6px; }
+.key-app .h-chip-in { background: linear-gradient(135deg, #9c7633, #f3dc9c 50%, #b48a3e); color: #2a1e08; }
+.key-app .h-go { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 600; }
+.key-app a.h-go, .key-app a.h-go:hover { text-decoration: none; }
+.key-app .k-dark a.h-go, .key-app .k-dark a.h-go:hover { color: #e6c780; }
+
+/* ---- ten bonus seats ---- */
+.key-app .h-seats { display: flex; align-items: center; gap: 5px; }
+.key-app .h-seat { flex: 1 1 0; max-width: 22px; aspect-ratio: 1; box-sizing: border-box; border-radius: 9999px; border: 1px dashed #5a4c33; }
+.key-app .h-seat.is-taken { border: 1px solid #6b5526; background: #3a2f1c; }
+.key-app .h-seat.is-you, .key-app .h-you {
+  border: 0; background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px), linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f);
+  box-shadow: 0 0 0 2px #0b0a09, 0 0 0 3px #e6c780, 0 0 12px rgba(255,212,130,.7);
+}
+.key-app .h-you { flex-shrink: 0; width: 16px; height: 16px; border-radius: 9999px; }
+.key-app .h-gap { flex: 1 1 0; min-width: 14px; height: 0; border-top: 1px dashed #6b5526; }
+
+@media (prefers-reduced-motion: reduce) {
+  .key-app .h-chev { transition: none; }
+  .key-app .h-act:active .h-orb { transform: none; }
+}

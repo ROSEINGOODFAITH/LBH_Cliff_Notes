@@ -39,7 +39,7 @@ const Live = ({ on, label }: { on: boolean; label: string }) => (
   </span>
 );
 
-/** Command Center: army stats, held sales, receipts, payouts, the quarterly bonus panel and the Big Win ledger. */
+/** Command Center: army stats, held sales, receipts, payouts, the quarterly bonus panel (the pot) and the Big Win ledger. */
 export default async function CommandCenterPage({ searchParams }: { searchParams: Promise<{ period?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
@@ -61,8 +61,10 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
   const live = adapterStatus();
   // The month total below is counted from the 1st in UTC (unchanged), so the label names that same month.
   const month = ruleMonth(monthStart(now));
-  const approved = bonus.pool?.status === "approved";
-  const canApprove = !approved && bonus.amountCents != null && bonus.timing.quarterOver;
+  const approved = bonus.locked;
+  const canApprove = !approved && bonus.timing.quarterOver;
+  const rate = pctLabel(bonus.rate);
+  const minBottles = KEY_CONFIG.quarterlyBonus.minBottlesToShare;
   const flags = cc.held + cc.pendingReceipts + lounge.flagged;
   const topN = KEY_CONFIG.quarterlyBonus.topN;
   const s = bw.status;
@@ -97,15 +99,15 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
         />
       </section>
 
-      {/* ---------------------------------------------- quarterly bonus panel */}
-      <section aria-label={`Quarterly bonus pool, ${q.label}`} className="a-card flex flex-col" style={{ gap: 18, padding: "20px 22px" }}>
+      {/* ---------------------------------------------- quarterly bonus panel (the pot) */}
+      <section aria-label={`The pot (quarterly bonus), ${q.label}`} className="a-card flex flex-col" style={{ gap: 18, padding: "20px 22px" }}>
         <div className="flex flex-wrap items-center" style={{ gap: "20px 32px" }}>
           <div className="flex flex-col" style={{ gap: 4, flex: "1 1 220px" }}>
             <h2 className="k-ser k-goldt" style={{ fontSize: 30 }}>
-              Quarterly bonus pool · {q.label.replace("-", " ")}
+              The pot · {q.label.replace("-", " ")}
             </h2>
             <span className="a-mute" style={{ fontSize: 12 }}>
-              Company funded: you set the amount each quarter. Split among the top {topN} sellers by {KEY_CONFIG.terms.metric} · paid {KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends, only after you approve.
+              {KEY_CONFIG.terms.quarterlyBonus}. It builds itself: {rate} of army sales, plus any top-up you add. Split among the top {topN} sellers by {KEY_CONFIG.terms.metric} (a member needs at least {minBottles} {minBottles === 1 ? "bottle" : "bottles"} sold in the quarter) · paid {KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends, only after you approve. Creators see dollars only, never the {rate}.
             </span>
             <div className="flex flex-wrap" style={{ gap: 6, paddingTop: 6 }}>
               {[prev, cur].map((p) => (
@@ -117,16 +119,24 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
           </div>
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "18px 28px", flex: "3 1 520px", minWidth: 0 }}>
             <div>
-              <div className="a-mute" style={{ fontSize: 12 }}>Pool amount</div>
-              <div className="k-ser k-goldt" style={{ fontSize: 30, lineHeight: "34px" }}>{bonus.amountCents == null ? "Not set" : formatMoney(bonus.amountCents, { whole: true })}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked" : "what creators see"}</div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Army sales · {approved ? "final" : bonus.timing.quarterOver ? "quarter total" : "this quarter"}</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.armyNetCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>credited sales, net of refunds · held sales not counted</div>
             </div>
             <div>
-              <div className="a-mute" style={{ fontSize: 12 }}>Suggested</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.suggestedCents, { whole: true })}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>
-                {pctLabel(KEY_CONFIG.quarterlyBonus.suggestedRateOfArmyNet)} of {formatMoney(bonus.armyNetCents, { whole: true })} army sales · admin only
-              </div>
+              <div className="a-mute" style={{ fontSize: 12 }}>From sales · {rate}</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.salesCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked at approval" : "grows with every sale"} · admin only</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Your top-up</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.topupCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>extra dollars you add · optional</div>
+            </div>
+            <div>
+              <div className="a-mute" style={{ fontSize: 12 }}>The pot</div>
+              <div className="k-ser k-goldt" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.potCents, { whole: true })}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked" : bonus.timing.quarterOver ? "final · what gets split" : "live · what creators see"}</div>
             </div>
             <div>
               <div className="a-mute" style={{ fontSize: 12 }}>Payout date</div>
@@ -134,9 +144,11 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
               <div className="a-dim" style={{ fontSize: 11 }}>{bonus.timing.quarterOver ? "quarter is over" : `quarter ends in ${daysLeftInQuarter(now)} days`}</div>
             </div>
             <div>
-              <div className="a-mute" style={{ fontSize: 12 }}>Sellers paid</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{Math.min(topN, bonus.allocations.length)}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>top {topN} by {KEY_CONFIG.terms.metric}</div>
+              <div className="a-mute" style={{ fontSize: 12 }}>Sellers sharing</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{bonus.allocations.length}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>
+                {approved ? `the top ${topN} who sold a bottle` : `top ${topN} of ${bonus.eligibleCount.toLocaleString("en-US")} who sold a bottle`}
+              </div>
             </div>
           </div>
         </div>
@@ -145,11 +157,11 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
             <form action={setBonusAction} className="flex flex-wrap items-end" style={{ gap: 10 }}>
               <input type="hidden" name="period" value={q.label} />
               <label className="a-label">
-                Set the pool amount ($)
-                <input className="a-input a-input-sm" style={{ width: 180 }} name="amount" inputMode="decimal" placeholder={(bonus.suggestedCents / 100).toFixed(0)} defaultValue={bonus.amountCents != null ? (bonus.amountCents / 100).toFixed(0) : ""} required />
+                Add a top-up ($) · optional
+                <input className="a-input a-input-sm" style={{ width: 180 }} name="amount" inputMode="decimal" placeholder="0" defaultValue={bonus.topupCents > 0 ? (bonus.topupCents / 100).toFixed(0) : ""} required />
               </label>
               <button type="submit" className="a-btn a-btn-gold a-btn-lg">
-                Set amount
+                Save top-up
               </button>
             </form>
           )}
@@ -162,24 +174,26 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
         </div>
         <span className="a-dim" style={{ fontSize: 12 }}>
           {approved
-            ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${ruleDay(q.paysOn)} and still wait for "Approve & pay all".`
-            : bonus.amountCents == null
-              ? "Set an amount to show it to creators. Until then they see “Announced soon”."
-              : bonus.timing.quarterOver
-                ? "Approving freezes the split below and queues the bonus payouts."
-                : "You can approve once the quarter is over. The split below is the live standing."}
+            ? bonus.allocations.length
+              ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The pot is locked at ${formatMoney(bonus.potCents)}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${ruleDay(q.paysOn)} and still wait for "Approve & pay all".`
+              : `Approved by ${bonus.pool?.approvedBy ?? "you"}. Nobody sold a bottle that quarter, so nothing is paid and the pot does not carry over.`
+            : bonus.timing.quarterOver
+              ? bonus.allocations.length
+                ? "The quarter is over. Approving locks the pot and the split below, and queues the bonus payouts. Nothing is sent until “Approve & pay all”."
+                : "The quarter is over and nobody sold a bottle. Approving closes it with nothing paid; the pot does not carry over."
+              : `The pot = ${rate} of ${formatMoney(bonus.armyNetCents)} (${formatMoney(bonus.salesCents)}) + top-up ${formatMoney(bonus.topupCents)} = ${formatMoney(bonus.potCents)}. You can approve once the quarter is over. The split below is the live standing.`}
         </span>
-        {bonus.allocations.length > 0 && (
+        {bonus.allocations.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ minWidth: 520 }}>
-              <caption className="k-sr">Top {topN} split for {q.label}</caption>
+              <caption className="k-sr">Who shares the pot for {q.label}: the top {topN} sellers with at least {minBottles} bottle sold</caption>
               <thead>
                 <tr>
                   <th>Rank</th>
                   <th>Member</th>
                   <th className="a-num">Bottles</th>
                   <th className="a-num">Share of top {topN}</th>
-                  <th className="a-num">Bonus</th>
+                  <th className="a-num">{approved ? "Bonus" : bonus.timing.quarterOver ? "Final share" : "Share today"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -189,12 +203,14 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
                     <td>{no4(a.memberNo)} · {a.handle}</td>
                     <td className="a-num">{a.bottles.toLocaleString("en-US")}</td>
                     <td className="a-num a-gold">{pctLabel(a.share, 1)}</td>
-                    <td className="a-num">{bonus.amountCents == null ? "—" : formatMoney(a.cents)}</td>
+                    <td className="a-num">{formatMoney(a.cents)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        ) : (
+          <span className="a-mute" style={{ fontSize: 13 }}>Nobody has sold a bottle {approved || bonus.timing.quarterOver ? "in this quarter" : "this quarter yet"}. Only members with a sale can share the pot.</span>
         )}
       </section>
 

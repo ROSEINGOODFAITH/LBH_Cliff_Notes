@@ -13,6 +13,8 @@
  *
  * CREATOR-FACING RULE: percentages/formulas appear only on /key/details, the
  * "10% off" line on the code screen, and store credit "+25%" on My Card.
+ * The pot's rate (quarterlyBonus.potRateOfArmySales) is on NO creator screen,
+ * not even /key/details: creators see the pot in dollars only.
  */
 export const KEY_CONFIG = {
   /**
@@ -41,17 +43,26 @@ export const KEY_CONFIG = {
   pendingHoldDays: 3, // PLACEHOLDER
 
   /**
-   * LBH Funded Quarterly Bonus: company funded. The admin sets the pool dollar
-   * amount each calendar quarter; it is split among the top sellers of that
-   * quarter, proportional to their Bottles Sold within that top group.
+   * LBH Funded Quarterly Bonus ("the pot"): brand funded. Every sale the army
+   * makes adds a slice to that calendar quarter's pot (it is no longer an
+   * amount typed in each quarter). The pot is split among the top sellers of
+   * the quarter, proportional to their Bottles Sold within that top group.
    */
   quarterlyBonus: {
-    /** How many top sellers split the pool. */
+    /**
+     * DAVID'S DECISION (Dec 6 2026): the pot is this share of the army's sales
+     * in the quarter, on the same base commission is paid on (credited sales,
+     * net of refunds). ADMIN-ONLY: creators see the pot in dollars, never this rate.
+     */
+    potRateOfArmySales: 0.05,
+    /** DAVID'S DECISION (Dec 6 2026): a member needs at least this many Bottles Sold in the quarter to share in the pot. */
+    minBottlesToShare: 1,
+    /** How many top sellers split the pot. */
     topN: 10, // PLACEHOLDER
     /** Pays this many days after the quarter ends (Dec 31 → Jan 3). Admin approval still required. */
     payDaysAfterQuarterEnd: 3, // PLACEHOLDER
-    /** ADMIN-ONLY hint: suggested pool = this share of army-driven net sales. Never shown to creators. */
-    suggestedRateOfArmyNet: 0.05, // PLACEHOLDER
+    /** Display only: the pot drawing looks fuller each time the pot passes one of these amounts (cents). */
+    potFillStepsCents: [1, 25_000, 100_000, 500_000], // PLACEHOLDER
   },
 
   payouts: {
