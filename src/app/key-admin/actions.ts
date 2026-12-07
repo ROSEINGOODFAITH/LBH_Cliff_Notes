@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeamMember } from "@/lib/auth";
 import { parseQuarter } from "@/lib/key/bonus";
+import { pacificTime } from "@/lib/key/lounge";
 import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, setMemberStatus } from "@/lib/key/service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
@@ -144,7 +145,7 @@ export async function createDropAction(fd: FormData) {
     keysToRelease: Number.isFinite(keys) && keys > 0 ? keys : null,
     releaseNear: s(fd, "releaseNear"),
     openTo: s(fd, "openTo"),
-    closesAt: close ? new Date(`${close}T23:59:59-08:00`) : null,
+    closesAt: close ? pacificTime(`${close}T23:59:59`) : null,
   });
   // A new Drop automatically becomes the pinned Lounge post and lights the alert badge.
   await announceDrop(drop);
@@ -166,9 +167,8 @@ export async function loungePostAction(fd: FormData) {
   const by = await who();
   const dropId = s(fd, "dropId");
   const drop = dropId ? await getDrop(dropId) : null;
-  const when = s(fd, "scheduledFor");
-  const at = when ? new Date(when.length <= 16 ? `${when}:00-08:00` : when) : null;
-  const res = await createLbhPost({ body: s(fd, "body"), pin: fd.get("pin") === "on", alert: fd.get("alert") === "on", dropId: drop?.id ?? null, scheduledFor: at && !Number.isNaN(at.getTime()) ? at : null, by, topic: s(fd, "topic") });
+  const at = pacificTime(s(fd, "scheduledFor"));
+  const res = await createLbhPost({ body: s(fd, "body"), pin: fd.get("pin") === "on", alert: fd.get("alert") === "on", dropId: drop?.id ?? null, scheduledFor: at, by, topic: s(fd, "topic") });
   revalidatePath("/key-admin/lounge");
   go("/key-admin/lounge", res.ok ? (res.scheduled ? "Scheduled." : "Posted to the army.") : res.reason);
 }
@@ -187,9 +187,8 @@ export async function loungeModerateAction(fd: FormData) {
     else if (op === "remove") await resolveFlagged(id, "remove", by);
     else if (op === "cancel") await cancelScheduled(id);
     else if (op === "reschedule") {
-      const when = s(fd, "scheduledFor");
-      const at = when ? new Date(when.length <= 16 ? `${when}:00-08:00` : when) : null;
-      if (at && !Number.isNaN(at.getTime())) await reschedule(id, at);
+      const at = pacificTime(s(fd, "scheduledFor"));
+      if (at) await reschedule(id, at);
     } else if (op === "reply") await createReply({ postId: id, member: null, body: s(fd, "body"), by });
   }
   revalidatePath("/key-admin/lounge");

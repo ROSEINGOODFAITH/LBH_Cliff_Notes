@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoFlagReason, canSee, initials, isDue, isTopic, milestonesCrossed, rankShoutout, systemKey, unreadCount, validateBody } from "../src/lib/key/lounge";
+import { autoFlagReason, canSee, initials, isDue, isTopic, milestonesCrossed, pacificTime, rankShoutout, systemKey, unreadCount, validateBody } from "../src/lib/key/lounge";
 
 test("post bodies are trimmed, capped, and may be empty only with a photo", () => {
   assert.deepEqual(validateBody("  hi\r\n\r\n\r\n\r\nthere  "), { ok: true, body: "hi\n\nthere" });
@@ -55,4 +55,13 @@ test("display helpers", () => {
   const t = (s: string) => new Date(s);
   assert.equal(unreadCount([t("2026-12-06T10:00:00Z"), t("2026-12-06T12:00:00Z")], t("2026-12-06T11:00:00Z")), 1);
   assert.equal(unreadCount([t("2026-12-06T10:00:00Z")], null), 1);
+});
+
+test("scheduling uses Pacific wall-clock time, daylight saving included", () => {
+  assert.equal(pacificTime("2027-01-03T09:00")?.toISOString(), "2027-01-03T17:00:00.000Z"); // PST
+  assert.equal(pacificTime("2026-07-01T09:00")?.toISOString(), "2026-07-01T16:00:00.000Z"); // PDT
+  assert.equal(pacificTime("2026-12-18T23:59:59")?.toISOString(), "2026-12-19T07:59:59.000Z");
+  assert.equal(pacificTime("2026-12-18")?.toISOString(), "2026-12-18T08:00:00.000Z");
+  assert.equal(pacificTime("tomorrow"), null);
+  assert.equal(pacificTime(null), null);
 });

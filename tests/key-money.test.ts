@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adjustmentStatus, bottlesSold, centsToDecimal, commissionCents, isPending, payableNow, refundReversal, storeCreditValue, summarizeEarnings } from "../src/lib/key/money";
+import { adjustmentStatus, bottlesSold, centsToDecimal, commissionCents, isPending, payableNow, refundReversal, settleMemberPayout, storeCreditValue, summarizeEarnings } from "../src/lib/key/money";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
 test("commission is 15% of net value, rounded to cents", () => {
@@ -82,7 +82,7 @@ test("earnings: pending inside the 3-day hold, payable after, held/rejected coun
 
 test("refund AFTER payout: the reversal comes out of future earnings", () => {
   const paidSale = { commissionCents: 915, orderedAt: daysAgo(30), status: "credited", paid: true };
-  const refund = { commissionCents: -915, orderedAt: daysAgo(0), status: "credited", paid: false };
+  const refund = { commissionCents: -915, orderedAt: daysAgo(30), status: "credited", paid: false }; // carries the sale's date
   // Nothing new earned yet → balance is negative, nothing goes out.
   const a = summarizeEarnings([paidSale, refund], now);
   assert.equal(a.payableCents, -915);
@@ -94,9 +94,18 @@ test("refund AFTER payout: the reversal comes out of future earnings", () => {
   assert.equal(payableNow(b.payableCents), 585);
 });
 
+test("refund of a sale still in its hold window shrinks what is pending — never a negative payable", () => {
+  const saleRow = { commissionCents: 915, orderedAt: daysAgo(1), status: "credited", paid: false };
+  const partial = { commissionCents: -458, orderedAt: daysAgo(1), status: "credited", paid: false };
+  assert.deepEqual(summarizeEarnings([saleRow, partial], now), { totalCents: 457, pendingCents: 457, payableCents: 0, paidCents: 0 });
+  // Three days on, the pair matures together.
+  const later = new Date(now.getTime() + 3 * 86_400_000);
+  assert.deepEqual(summarizeEarnings([saleRow, partial], later), { totalCents: 457, pendingCents: 0, payableCents: 457, paidCents: 0 });
+});
+
 test("refund of a HELD sale changes nothing until the sale is released", () => {
   const heldSale = { commissionCents: 915, orderedAt: daysAgo(5), status: "held", paid: false };
-  const heldRefund = { commissionCents: -458, orderedAt: daysAgo(1), status: adjustmentStatus("held"), paid: false };
+  const heldRefund = { commissionCents: -458, orderedAt: daysAgo(5), status: adjustmentStatus("held"), paid: false };
   assert.deepEqual(summarizeEarnings([heldSale, heldRefund], now), { totalCents: 0, pendingCents: 0, payableCents: 0, paidCents: 0 });
   // Admin approves → both rows flip to credited together → the member gets the net.
   const released = [heldSale, heldRefund].map((r) => ({ ...r, status: "credited" }));
@@ -110,4 +119,12 @@ test("balances under the minimum roll over", () => {
   assert.equal(payableNow(99), 0);
   assert.equal(payableNow(100), 100);
   assert.equal(payableNow(-50), 0);
+});
+
+test("in a batch, refunds on already-paid sales come out of the quarterly bonus first", () => {
+  assert.deepEqual(settleMemberPayout(1_500, [{ id: "q4", cents: 20_000 }]), { earningsCash: 1_500, bonus: [{ id: "q4", cents: 20_000 }] });
+  assert.deepEqual(settleMemberPayout(-915, [{ id: "q4", cents: 20_000 }]), { earningsCash: 0, bonus: [{ id: "q4", cents: 19_085 }] });
+  assert.deepEqual(settleMemberPayout(-25_000, [{ id: "q3", cents: 20_000 }, { id: "q4", cents: 10_000 }]), { earningsCash: 0, bonus: [{ id: "q3", cents: 0 }, { id: "q4", cents: 5_000 }] });
+  assert.deepEqual(settleMemberPayout(-50_000, [{ id: "q4", cents: 10_000 }]), { earningsCash: 0, bonus: [{ id: "q4", cents: 0 }] });
+  assert.deepEqual(settleMemberPayout(0, []), { earningsCash: 0, bonus: [] });
 });

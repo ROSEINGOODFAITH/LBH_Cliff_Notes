@@ -96,3 +96,25 @@ export function unreadCount(publishedAts: Date[], seenAt: Date | null): number {
   if (!seenAt) return publishedAts.length;
   return publishedAts.filter((d) => d.getTime() > seenAt.getTime()).length;
 }
+
+/**
+ * A wall-clock time in Los Angeles ("2027-01-03T09:00", from a
+ * datetime-local input) as a real instant, daylight saving included.
+ * Returns null for anything unparseable.
+ */
+export function pacificTime(local: string | null | undefined, timeZone = "America/Los_Angeles"): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec((local ?? "").trim());
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = [1, 2, 3, 4, 5, 6].map((i) => Number(m[i] ?? 0));
+  const want = Date.UTC(y, mo - 1, d, h, mi, sec);
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const wallAsUtc = (t: number) => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  };
+  // Two passes settle on the right offset on either side of a DST change.
+  let guess = want;
+  for (let i = 0; i < 2; i++) guess += want - wallAsUtc(guess);
+  const out = new Date(guess);
+  return Number.isNaN(out.getTime()) ? null : out;
+}

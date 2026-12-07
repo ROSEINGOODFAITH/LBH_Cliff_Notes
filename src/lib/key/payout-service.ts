@@ -10,7 +10,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyBonusPools, keyMembers, keyPayoutBatches, keyPayouts } from "@/db/schema";
 import { KEY_CONFIG, type PayoutMethod } from "./config";
-import { isPending, payableNow, storeCreditValue } from "./money";
+import { isPending, payableNow, settleMemberPayout, storeCreditValue } from "./money";
 import { bonusTiming, parseQuarter, quarterOf, rankSellers, splitTopSellers, suggestedPoolCents, type BonusAllocation, type Quarter } from "./bonus";
 import { bigWinLedger, bigWinStatus } from "./bigwin";
 import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
@@ -160,7 +160,7 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     return r;
   };
   for (const s of sales) {
-    if (s.commissionCents > 0 && isPending(s.orderedAt, now)) continue; // still being checked
+    if (isPending(s.orderedAt, now)) continue; // still being checked (a refund carries its sale's date, so the pair matures together)
     const r = get(s.memberId);
     r.commissionCents += s.commissionCents;
     r.salesNetCents += s.netCents;
@@ -206,32 +206,65 @@ export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolea
     .values({ approvedBy, itemCount: rows.length, live: adapter.live, totalCashCents: rows.reduce((s, r) => s + r.cashCents, 0), totalCreditCents: rows.reduce((s, r) => s + r.creditCents, 0) })
     .returning();
   const items: PayoutItem[] = [];
+  /**
+   * Claim ledger rows for a payout with a guarded UPDATE and pay only what was
+   * actually claimed — so two "Approve & pay all" presses at the same moment
+   * can never pay the same sale twice.
+   */
+  const claimSales = async (payoutId: string, ids: string[]): Promise<number> => {
+    if (!ids.length) return 0;
+    const claimed = await db
+      .update(keyAttributedOrders)
+      .set({ payoutId })
+      .where(and(inArray(keyAttributedOrders.id, ids), isNull(keyAttributedOrders.payoutId), eq(keyAttributedOrders.status, "credited")))
+      .returning({ cents: keyAttributedOrders.commissionCents });
+    return claimed.reduce((s, c) => s + c.cents, 0);
+  };
   for (const r of rows) {
     const credit = (cents: number) => (r.method === "store_credit" ? storeCreditValue(cents) : 0);
-    // Bonus payouts keep their own rows; a negative sales balance is taken out of the earnings row (or the bonus when there is no earnings row).
-    const earningsCash = r.commissionCents;
-    let bonusLeft = r.bonusCents;
-    if (earningsCash > 0 || (earningsCash !== 0 && !r.bonusItems.length)) {
-      const [p] = await db
-        .insert(keyPayouts)
-        .values({ batchId: batch.id, memberId: r.memberId, kind: "earnings", period: batch.id, method: r.method, handle: r.payoutHandle, cashCents: earningsCash, creditCents: credit(earningsCash), status: "approved" })
-        .returning({ id: keyPayouts.id });
-      if (r.orderIds.length) await db.update(keyAttributedOrders).set({ payoutId: p.id }).where(and(inArray(keyAttributedOrders.id, r.orderIds), isNull(keyAttributedOrders.payoutId)));
-      items.push({ payoutId: p.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, email: r.email, name: r.name, cents: earningsCash, creditCents: credit(earningsCash), note: "Laurel Bath House creator earnings" });
-    } else if (earningsCash < 0 && r.bonusItems.length) {
-      // Clawback absorbed by the bonus: settle the negative rows against the first bonus item.
-      const first = r.bonusItems[0];
-      if (r.orderIds.length) await db.update(keyAttributedOrders).set({ payoutId: first.id }).where(and(inArray(keyAttributedOrders.id, r.orderIds), isNull(keyAttributedOrders.payoutId)));
-      bonusLeft = r.bonusCents + earningsCash;
-    }
-    let remaining = bonusLeft;
+    // Bonus payouts keep their own rows. They are claimed first (guarded), then sales.
+    const bonusClaimed: Array<{ id: string; cents: number; period: string | null }> = [];
     for (const b of r.bonusItems) {
-      const cents = Math.max(0, Math.min(b.cents, remaining));
-      remaining -= cents;
-      await db.update(keyPayouts).set({ batchId: batch.id, status: "approved", method: r.method, handle: r.payoutHandle, cashCents: cents, creditCents: credit(cents) }).where(eq(keyPayouts.id, b.id));
-      if (cents > 0) items.push({ payoutId: b.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, email: r.email, name: r.name, cents, creditCents: credit(cents), note: `Laurel Bath House quarterly bonus ${b.period ?? ""}`.trim() });
+      const [mine] = await db
+        .update(keyPayouts)
+        .set({ batchId: batch.id, status: "approved", method: r.method, handle: r.payoutHandle })
+        .where(and(eq(keyPayouts.id, b.id), isNull(keyPayouts.batchId), eq(keyPayouts.status, "pending")))
+        .returning({ id: keyPayouts.id, cents: keyPayouts.cashCents });
+      if (mine) bonusClaimed.push({ id: mine.id, cents: mine.cents, period: b.period });
+    }
+    let salesCents = 0;
+    if (r.orderIds.length) {
+      const [earn] = await db
+        .insert(keyPayouts)
+        .values({ batchId: batch.id, memberId: r.memberId, kind: "earnings", period: batch.id, method: r.method, handle: r.payoutHandle, cashCents: 0, creditCents: 0, status: "approved" })
+        .returning({ id: keyPayouts.id });
+      salesCents = await claimSales(earn.id, r.orderIds);
+      const earningsCash = Math.max(0, salesCents);
+      await db
+        .update(keyPayouts)
+        .set({ cashCents: earningsCash, creditCents: credit(earningsCash), ...(earningsCash > 0 ? {} : { status: "sent", message: salesCents < 0 ? "Refunds taken out of the bonus in this batch" : "Nothing to pay" }) })
+        .where(eq(keyPayouts.id, earn.id));
+      if (earningsCash > 0) items.push({ payoutId: earn.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, email: r.email, name: r.name, cents: earningsCash, creditCents: credit(earningsCash), note: "Laurel Bath House creator earnings" });
+    }
+    // A negative sales balance (a refund after an earlier payout) is taken out of the bonus first.
+    for (const b of settleMemberPayout(salesCents, bonusClaimed).bonus) {
+      const period = bonusClaimed.find((x) => x.id === b.id)?.period ?? null;
+      await db
+        .update(keyPayouts)
+        .set({ cashCents: b.cents, creditCents: credit(b.cents), ...(b.cents > 0 ? {} : { status: "sent", message: "Used up by refunds on earlier sales" }) })
+        .where(eq(keyPayouts.id, b.id));
+      if (b.cents > 0) items.push({ payoutId: b.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, email: r.email, name: r.name, cents: b.cents, creditCents: credit(b.cents), note: `Laurel Bath House quarterly bonus ${period ?? ""}`.trim() });
     }
   }
+  if (!items.length) {
+    await db.update(keyPayoutBatches).set({ status: "sent", itemCount: 0, totalCashCents: 0, totalCreditCents: 0 }).where(eq(keyPayoutBatches.id, batch.id));
+    return { ok: false, batchId: batch.id, message: "Nothing left to pay — this batch was already approved a moment ago." };
+  }
+  const paidMembers = new Set(items.map((i) => i.memberId)).size;
+  await db
+    .update(keyPayoutBatches)
+    .set({ itemCount: paidMembers, totalCashCents: items.reduce((s, i) => s + i.cents, 0), totalCreditCents: items.reduce((s, i) => s + i.creditCents, 0) })
+    .where(eq(keyPayoutBatches.id, batch.id));
   const run = await adapter.send(batch.id, items);
   for (const res of run.results) {
     await db.update(keyPayouts).set({ status: res.status, providerRef: res.providerRef, message: res.message }).where(eq(keyPayouts.id, res.payoutId));
@@ -242,7 +275,7 @@ export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolea
   await db.update(keyPayoutBatches).set({ status, live: run.live, senderBatchId: run.senderBatchId, providerBatchId: run.providerBatchId, providerResult: run.results }).where(eq(keyPayoutBatches.id, batch.id));
   const message = run.live
     ? `Batch approved: ${sent} sent${failed ? `, ${failed} failed` : ""}${run.results.length - sent - failed ? `, ${run.results.length - sent - failed} to pay by hand` : ""}.`
-    : `Batch approved: ${rows.length} members. Live payouts are off, so every item is ready to pay by hand.`;
+    : `Batch approved: ${paidMembers} ${paidMembers === 1 ? "member" : "members"}. Live payouts are off, so every item is ready to pay by hand.`;
   return { ok: true, batchId: batch.id, message };
 }
 

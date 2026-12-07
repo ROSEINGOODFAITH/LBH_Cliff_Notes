@@ -22,15 +22,17 @@ const isPublicRoute = createRouteMatcher([
   "/key/sign-in(.*)",
   "/key/sign-up(.*)",
   "/r/(.*)",
+  "/key/details",
   "/api/key/resolve(.*)",
 ]);
 
 /**
- * The Key creator area. Creators have Clerk accounts now, so every route
+ * The Key creator area (/key and /key/…, never /key-admin — that is team-only
+ * like the rest of the CRM). Creators have Clerk accounts now, so every route
  * OUTSIDE this area (CRM pages AND /api/pulse/* etc.) additionally requires
  * the team email allowlist — a creator login must never reach the CRM.
  */
-const isCreatorRoute = createRouteMatcher(["/key(.*)", "/not-authorized"]);
+const isCreatorRoute = createRouteMatcher(["/key", "/key/(.*)", "/r/(.*)", "/not-authorized"]);
 
 const TEAM = new Set(brandConfig.teamEmails.map((e) => e.toLowerCase()));
 const teamCache = new Map<string, { team: boolean; at: number }>();

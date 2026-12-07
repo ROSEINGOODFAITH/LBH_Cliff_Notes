@@ -104,18 +104,20 @@ export interface LedgerRow {
 export interface EarningsSummary {
   /** Lifetime credited commission net of refunds (paid + payable + pending). */
   totalCents: number;
-  /** Credited, positive, still inside the hold window. */
+  /** Credited rows still inside the hold window (sales net of their refunds). */
   pendingCents: number;
-  /** Ready for the next payout: unpaid credited rows past the hold, with every unpaid reversal netted in. */
+  /** Ready for the next payout: unpaid credited rows past the hold, reversals netted in. Negative = owed back out of future earnings. */
   payableCents: number;
   paidCents: number;
 }
 
 /**
  * Member earnings from ledger rows. Held and rejected rows count for nothing.
- * Reversals (negative rows) are never "pending": they net against the payable
- * balance straight away, so a refund that lands after a payout makes the
- * payable balance negative and is taken out of future earnings.
+ * A refund reversal carries the date of the sale it reverses, so the two
+ * mature together: a refund on a sale still in its hold window just shrinks
+ * what is pending; a refund on a sale that was already paid is past the hold
+ * at once, makes the payable balance negative, and is taken out of future
+ * earnings.
  */
 export function summarizeEarnings(rows: LedgerRow[], now: Date = new Date(), holdDays: number = KEY_CONFIG.pendingHoldDays): EarningsSummary {
   let total = 0;
@@ -126,7 +128,7 @@ export function summarizeEarnings(rows: LedgerRow[], now: Date = new Date(), hol
     if (r.status !== "credited") continue;
     total += r.commissionCents;
     if (r.paid) paid += r.commissionCents;
-    else if (r.commissionCents > 0 && isPending(r.orderedAt, now, holdDays)) pending += r.commissionCents;
+    else if (isPending(r.orderedAt, now, holdDays)) pending += r.commissionCents;
     else payable += r.commissionCents;
   }
   return { totalCents: total, pendingCents: pending, payableCents: payable, paidCents: paid };
@@ -135,6 +137,22 @@ export function summarizeEarnings(rows: LedgerRow[], now: Date = new Date(), hol
 /** Cash that can go out in a batch: nothing when a clawback outweighs new earnings, or below the minimum. */
 export function payableNow(payableCents: number, minCents: number = KEY_CONFIG.payouts.minPayoutCents): number {
   return payableCents >= minCents && payableCents > 0 ? payableCents : 0;
+}
+
+/**
+ * Settle one member inside a payout batch: sales earnings pay as earned; a
+ * negative sales balance (refunds on sales that were already paid) is taken
+ * out of their quarterly bonus items, first to last, before anything goes out.
+ */
+export function settleMemberPayout(salesCents: number, bonusItems: Array<{ id: string; cents: number }>): { earningsCash: number; bonus: Array<{ id: string; cents: number }> } {
+  const bonusTotal = bonusItems.reduce((s, b) => s + Math.max(0, b.cents), 0);
+  let clawback = Math.min(bonusTotal, Math.max(0, -salesCents));
+  const bonus = bonusItems.map((b) => {
+    const take = Math.min(Math.max(0, b.cents), clawback);
+    clawback -= take;
+    return { id: b.id, cents: Math.max(0, b.cents) - take };
+  });
+  return { earningsCash: Math.max(0, salesCents), bonus };
 }
 
 /** Format cents as "$1,234" (whole dollars) or "$12.34". */

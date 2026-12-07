@@ -162,6 +162,13 @@ export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promis
     .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.externalId, orderId)))
     .limit(1);
   if (!sale) return { status: "not_attributed" };
+  const externalId = `${orderId}:refund:${refund.id}`;
+  const [seen] = await db
+    .select({ id: keyAttributedOrders.id })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "adjustment"), eq(keyAttributedOrders.externalId, externalId)))
+    .limit(1);
+  if (seen) return { status: "duplicate" };
   const [prev] = await db
     .select({
       net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
@@ -181,7 +188,7 @@ export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promis
     .insert(keyAttributedOrders)
     .values({
       source: "adjustment",
-      externalId: `${orderId}:refund:${refund.id}`,
+      externalId,
       shopifyOrderId: orderId,
       memberId: sale.memberId,
       postId: sale.postId,
@@ -191,7 +198,8 @@ export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promis
       status: adjustmentStatus(sale.status),
       orderName: sale.orderName,
       ...delta,
-      orderedAt: new Date(refund.created_at ?? Date.now()),
+      // The reversal carries the SALE's date: it lands in the same period as the sale and clears the hold with it.
+      orderedAt: sale.orderedAt,
     })
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
