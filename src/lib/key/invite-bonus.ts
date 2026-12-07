@@ -5,7 +5,7 @@
  * No DB, no I/O. Unit tested in tests/key-invite-bonus.test.ts.
  */
 import { KEY_CONFIG } from "./config";
-import { pacificTime } from "./lounge";
+import { endOfKeyDay, keyDay, pacificTime } from "./time";
 import { formatMoney, isPending } from "./money";
 import { addressKey, personKey } from "./receipts";
 
@@ -14,19 +14,20 @@ export type InviteBonusStatus = "pending" | "approved" | "declined" | "void";
 /** `kind` of the payout row an approved invite bonus becomes. */
 export const INVITE_BONUS_KIND = "invite_bonus" as const;
 
-type OfferConfig = { enabled: boolean; bonusCents: number; startsOn: string; endsOn: string; timeZone: string };
+/** The offer's settings. Days are calendar days in the business time zone (KEY_CONFIG.timeZone, Pacific) unless `timeZone` says otherwise. */
+type OfferConfig = { enabled: boolean; bonusCents: number; startsOn: string; endsOn: string; timeZone?: string };
 const CFG: OfferConfig = KEY_CONFIG.inviteBonus;
+const zoneOf = (c: OfferConfig): string => c.timeZone ?? KEY_CONFIG.timeZone;
 
 /* ------------------------------------------------------------- the window */
 
 /** The offer's window as instants: from the start of `startsOn` to the end of `endsOn`, both Pacific days. `end` is exclusive. */
 export function inviteBonusWindow(c: OfferConfig = CFG): { start: Date; end: Date } {
-  const start = pacificTime(`${c.startsOn}T00:00:00`, c.timeZone) ?? new Date(0);
-  const [y, m, d] = c.endsOn.split("-").map(Number);
-  const next = new Date(Date.UTC(y, m - 1, d + 1)); // the calendar day after endsOn
-  const nextDay = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
-  const end = pacificTime(`${nextDay}T00:00:00`, c.timeZone) ?? new Date(0);
-  return { start, end };
+  const zone = zoneOf(c);
+  const start = pacificTime(`${c.startsOn}T00:00:00`, zone) ?? new Date(0);
+  // The last second of the end day, plus one: the first instant that is no longer inside the offer.
+  const last = endOfKeyDay(c.endsOn, zone);
+  return { start, end: last ? new Date(last.getTime() + 1_000) : new Date(0) };
 }
 
 /** Is the offer on right now? When it is not, the badge and every line of copy about it disappear. */
@@ -38,8 +39,9 @@ export function inviteOfferLive(now: Date = new Date(), c: OfferConfig = CFG): b
 
 /** "Dec 31" */
 export function inviteBonusEndsLabel(c: OfferConfig = CFG): string {
-  const [y, m, d] = c.endsOn.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const zone = zoneOf(c);
+  const last = endOfKeyDay(c.endsOn, zone);
+  return last ? keyDay(last, zone) : c.endsOn;
 }
 
 /** "$100" */

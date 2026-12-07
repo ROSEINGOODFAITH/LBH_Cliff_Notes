@@ -35,7 +35,7 @@ test("the offer: $100 store credit, on by default, ends Dec 31 2026 end of day P
   assert.equal(c.enabled, true);
   assert.equal(c.bonusCents, 10_000);
   assert.equal(c.endsOn, "2026-12-31");
-  assert.equal(c.timeZone, "America/Los_Angeles");
+  assert.equal(KEY_CONFIG.timeZone, "America/Los_Angeles");
   assert.equal(inviteBonusLabel(), "$100");
   assert.equal(inviteBonusEndsLabel(), "Dec 31");
   assert.equal(inviteBonusLine(), "Limited time: when your invite sells their first bottle, you get $100 in store credit.");

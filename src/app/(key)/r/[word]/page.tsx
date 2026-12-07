@@ -100,7 +100,7 @@ export default async function ReceiptDropPage({ params, searchParams }: { params
     );
   }
 
-  const field = { height: 52, fontSize: 15 } as const;
+  const field = { height: 52, fontSize: 16 } as const;
   return (
     <Shell word={word} name={name} title={<>Bought it at Ulta? <span className="k-it">Have a mini on us.</span></>} sub="Snap your receipt. We ship a free mini of another scent.">
       <StepStrip at={2} />
@@ -147,7 +147,7 @@ export default async function ReceiptDropPage({ params, searchParams }: { params
             ).map(([n, l, t, ph]) => (
               <label key={n} className="k-cap k-label">
                 {l}
-                <input className="k-input" style={field} type={t} name={n} placeholder={ph} inputMode={n === "total" ? "decimal" : undefined} />
+                <input className="k-input" style={{ ...field, padding: "0 12px" }} type={t} name={n} placeholder={ph} inputMode={n === "total" ? "decimal" : undefined} />
               </label>
             ))}
           </div>

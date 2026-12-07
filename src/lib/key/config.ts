@@ -19,6 +19,13 @@
  * not even /key/details: creators see the pot in dollars only.
  */
 export const KEY_CONFIG = {
+  /**
+   * The business time zone. Every date and time shown to a person, and every
+   * date typed into the Back Room, is in this zone (see time.ts). The money and
+   * ranking cut-offs are NOT moved by this; they are still computed in UTC.
+   */
+  timeZone: "America/Los_Angeles",
+
   /** Display names (terminology is fixed by the design). */
   terms: {
     metric: "Bottles Sold",
@@ -133,11 +140,10 @@ export const KEY_CONFIG = {
     enabled: true,
     /** Flat store credit to the inviter, per invited creator. */
     bonusCents: 10_000,
-    /** First day of the offer (Pacific). A first sale before this day earns nothing: the offer is not retroactive. */
+    /** First day of the offer (a Pacific day, like every date in this file: see timeZone at the top). A first sale before this day earns nothing: the offer is not retroactive. */
     startsOn: "2026-12-06",
     /** Last day of the offer: the invited creator's first sale must happen on or before the end of this day, Pacific time. Default: the end of Q4 2026. */
     endsOn: "2026-12-31",
-    timeZone: "America/Los_Angeles",
     maxDeclineReasonChars: 300,
   },
 
@@ -261,7 +267,10 @@ export const KEY_CONFIG = {
     topics: ["Hooks", "Ulta wins", "Shoutouts"], // PLACEHOLDER
     maxPostChars: 600,
     maxReplyChars: 400,
+    /** Posts the thread opens with; each "Load earlier" adds this many more. */
     feedSize: 40,
+    /** The most posts one screen will ever load. */
+    feedMax: 400,
     /** A system post goes out every time the army crosses a multiple of this many bottles. */
     armyMilestoneEvery: 100, // PLACEHOLDER
     /** A rank-change system post goes out when a member moves into this top group. */

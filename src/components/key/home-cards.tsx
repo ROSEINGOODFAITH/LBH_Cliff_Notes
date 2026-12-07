@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Avatar, Chk, GoldKey, RankKey } from "./key-ui";
 import { IconBanknote, IconBottle, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy, IconUnlock, LockGauge } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { shortDate } from "@/lib/key/bonus";
+import { ruleDay } from "@/lib/key/time";
 import type { BigWinStatus } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
@@ -130,7 +130,7 @@ export function BonusCard({
           {line(<IconBottle label="Bottles Sold" quiet size={20} />, "Every bottle sold adds to the pot.")}
           {line(<IconPot label="The pot" quiet size={20} />, "Laurel Bath House funds it.")}
           {line(<IconPodium label="Top sellers" quiet size={20} />, `Top ${topN} sellers split it.`)}
-          {line(<IconBanknote label="Pay date" quiet size={20} />, `Pays ${shortDate(paysOn)}.`)}
+          {line(<IconBanknote label="Pay date" quiet size={20} />, `Pays ${ruleDay(paysOn)}.`)}
         </ul>
         {rank !== null && !inTop && <Row icon={<IconBottle label="Bottles" quiet size={20} />} label={`To reach the top ${topN}`} value={`${num(toTop)} ${toTop === 1 ? "bottle" : "bottles"}`} />}
         {top3.length > 0 && (

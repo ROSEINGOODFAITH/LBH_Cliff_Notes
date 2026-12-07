@@ -1,7 +1,7 @@
 import { BackLink, Cap, Chk, KeyShell, LinkText } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { shortDate } from "@/lib/key/bonus";
+import { keyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } from "@/lib/key/service";
@@ -31,7 +31,7 @@ export default async function SubmitPage() {
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;
   const anyLocked = post.tiktokLocked || post.igLocked;
-  const submittedOn = post.submittedAt ? shortDate(post.submittedAt) : null;
+  const submittedOn = post.submittedAt ? keyDay(post.submittedAt) : null;
   const stage = stats.anyPaid ? 4 : stats.bottles > 0 ? 3 : post.status === "approved" || post.adFlag !== null ? 2 : anyLocked ? 1 : 0;
   const steps: Array<[string, number]> = [
     ["Received", 1],
@@ -67,7 +67,7 @@ export default async function SubmitPage() {
           </div>
           <div style={{ fontSize: 12, lineHeight: "17px", color: "#b3a998" }}>
             Put it in your bio or caption. Each post gets its own link{link ? ` + code ${link.code}` : ""}, so every sale counts to the right post.
-            {link?.expiresAt && codeLive ? ` The code works until ${shortDate(link.expiresAt)}.` : ""}
+            {link?.expiresAt && codeLive ? ` The code works until ${keyDay(link.expiresAt)}.` : ""}
             {link && !codeLive ? " This code has stopped working. Your link still counts." : ""}
           </div>
         </div>
