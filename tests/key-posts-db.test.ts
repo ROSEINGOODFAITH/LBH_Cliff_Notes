@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { bestPost, comparePosts, postLinkState } from "../src/lib/key/posts";
+import { bestPost, comparePosts, mainIsBest, postLinkState } from "../src/lib/key/posts";
 
 type Svc = typeof import("../src/lib/key/service");
 type Posts = typeof import("../src/lib/key/posts-service");
@@ -135,6 +135,18 @@ before(async () => {
   // Main-link sales and another member's sales never land on these posts.
   await sale(null, "jules", 30);
   await sale("dani/1", "dani", 4);
+  // More on Jules' main link: an Ulta receipt sent on her general receipt page (no ?p=), a refund, and a held order that counts nowhere.
+  await sale(null, "jules", 2, { source: "ulta_receipt", commissionCents: 1_710 });
+  await sale(null, "jules", -1, { source: "adjustment", netCents: -BOTTLE, commissionCents: -513 });
+  await sale(null, "jules", 7, { status: "held" });
+  // Bonuses that are not sales: a Quarterly Bonus (cash) and an invite bonus (store credit), as the payout rows Home reads.
+  await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "quarterly_bonus", period: "2026-Q3", method: "paypal", cashCents: 5_000, status: "pending" });
+  await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "invite_bonus", method: "store_credit", cashCents: 0, creditCents: 5_000, status: "pending" });
+  // A creator with sales on her main link only (no post at all), and a brand-new one with nothing.
+  await member(3, "solo");
+  await sale(null, "solo", 3);
+  await sale(null, "solo", 1, { source: "ulta_receipt", commissionCents: 855 });
+  await member(4, "fresh");
 });
 
 after(async () => {
@@ -175,7 +187,7 @@ test("another member's posts and numbers never show", { skip }, async () => {
   assert.deepEqual(numbers(rows), [1]);
   assert.equal(rows[0].stats.bottles, 4);
   const none = await posts.listMemberPostRows("00000000-0000-4000-8000-000000000000", { tab: "all", sort: "best", now: NOW });
-  assert.deepEqual(none, { rows: [], more: false });
+  assert.deepEqual(none, { rows: [], more: false, top: null });
 });
 
 test("Best sorts by Bottles Sold and marks one top post; Newest sorts by post", { skip }, async () => {
@@ -207,6 +219,61 @@ test("Live holds only links that still work; the rest are ended or expired", { s
   assert.deepEqual(sum, { live: add(live.rows), all: add(all.rows) });
   assert.equal(sum.all.bottles, 5 + 2 + 2 + 1 + 12 + 5); // the 30 main-link bottles are not on a post
   assert.equal(sum.all.cashCents, all.rows.reduce((t, r) => t + r.stats.cashCents, 0));
+});
+
+test("Main link row: everything not on a post, and the All header equals what Home shows", { skip }, async () => {
+  const over = await posts.memberPostsOverview(ids.jules, NOW);
+  // 30 bottles ordered + 2 on a receipt with no post − 1 refunded; the held order counts nowhere.
+  assert.deepEqual(over.main.stats, { ordered: 1, receipts: 1, bottles: 31, cashCents: 15_390 + 1_710 - 513, orderedCents: 15_390 - 513, receiptCents: 1_710, anyPaid: false });
+  assert.deepEqual(over.main.split, { linkBottles: 29, receiptBottles: 2, videoCents: 0 });
+  assert.deepEqual(over.bonuses, { quarterlyCents: 5_000, inviteCreditCents: 5_000 });
+
+  const all = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "best", limit: 50, now: NOW });
+  const live = await posts.listMemberPostRows(ids.jules, { tab: "live", sort: "best", limit: 50, now: NOW });
+  const add = (rows: typeof all.rows) => ({ bottles: rows.reduce((t, r) => t + r.stats.bottles, 0), cashCents: rows.reduce((t, r) => t + r.stats.cashCents, 0) });
+
+  // The header is the rows on screen, added up: Main link + posts (+ the Bonuses block, in All's Earned).
+  assert.deepEqual(over.header.all, { bottles: over.main.stats.bottles + add(all.rows).bottles, cashCents: over.main.stats.cashCents + add(all.rows).cashCents + 10_000 });
+  assert.deepEqual(over.header.live, { bottles: over.main.stats.bottles + add(live.rows).bottles, cashCents: over.main.stats.cashCents + add(live.rows).cashCents });
+
+  // …and All is exactly what Home shows this member: "All time" Bottles Sold, and "Earned".
+  const home = await svc.memberEarnings(ids.jules, NOW);
+  assert.equal(over.header.all.bottles, await svc.memberBottles(ids.jules));
+  assert.equal(over.header.all.cashCents, home.totalCents);
+  assert.equal(over.header.all.bottles, 58);
+  // The Bonuses block is Home's own two bonus lines; the in-store video bonus stays on its post (it is on the sales ledger, as on the tracker).
+  assert.equal(over.bonuses.quarterlyCents, home.bonusCents);
+  assert.equal(over.bonuses.inviteCreditCents, home.inviteCreditCents);
+  assert.equal(all.rows.find((r) => r.post.postNumber === 8)!.split.videoCents, 20_000);
+
+  // The best post in the tab comes back even when it is not on the loaded page; the Main link (31) outsells it (12).
+  assert.deepEqual(all.top, { bottles: 12, cashCents: 6_156 });
+  const page = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 1, now: NOW });
+  assert.deepEqual(page.top, all.top);
+  assert.equal(mainIsBest(over.main.stats, all.top), true);
+
+  // Main-link sales only, no post: one row's worth of numbers, still equal to Home.
+  const solo = await posts.memberPostsOverview(ids.solo, NOW);
+  assert.deepEqual({ live: solo.live, all: solo.all }, { live: { count: 0, bottles: 0, cashCents: 0 }, all: { count: 0, bottles: 0, cashCents: 0 } });
+  assert.deepEqual(solo.main.stats, { ordered: 1, receipts: 1, bottles: 4, cashCents: 1_539 + 855, orderedCents: 1_539, receiptCents: 855, anyPaid: false });
+  assert.deepEqual(solo.header.all, solo.header.live);
+  assert.equal(solo.header.all.bottles, await svc.memberBottles(ids.solo));
+  assert.equal(solo.header.all.cashCents, (await svc.memberEarnings(ids.solo, NOW)).totalCents);
+  assert.deepEqual(await posts.listMemberPostRows(ids.solo, { tab: "all", sort: "best", now: NOW }), { rows: [], more: false, top: null });
+  assert.equal(mainIsBest(solo.main.stats, null), true);
+
+  // Brand new: zeros everywhere, and nothing is "Best".
+  const fresh = await posts.memberPostsOverview(ids.fresh, NOW);
+  assert.deepEqual(fresh.header, { live: { bottles: 0, cashCents: 0 }, all: { bottles: 0, cashCents: 0 } });
+  assert.equal(await svc.memberBottles(ids.fresh), 0);
+  assert.equal((await svc.memberEarnings(ids.fresh, NOW)).totalCents, 0);
+  assert.equal(mainIsBest(fresh.main.stats, null), false);
+
+  // Another member's Main link never carries Jules' sales.
+  const dani = await posts.memberPostsOverview(ids.dani, NOW);
+  assert.equal(dani.main.stats.bottles, 0);
+  assert.equal(dani.header.all.bottles, await svc.memberBottles(ids.dani));
+  assert.equal(dani.header.all.cashCents, (await svc.memberEarnings(ids.dani, NOW)).totalCents);
 });
 
 test("End link: only the owner, never the main code, safe to tap twice, sales stay", { skip }, async () => {
