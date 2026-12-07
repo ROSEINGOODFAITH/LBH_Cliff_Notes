@@ -398,13 +398,3 @@ export function IconVideo(p: IconProps) {
     </Svg>
   );
 }
-
-/** A parcel on its way: something we are sending you. */
-export function IconParcel(p: IconProps) {
-  return (
-    <Svg {...p}>
-      <path d="M12 2.75 20.25 7v10L12 21.25 3.75 17V7z" />
-      <path d="M3.75 7 12 11.25 20.25 7M12 11.25v10M7.9 4.85l8.2 4.3" />
-    </Svg>
-  );
-}
