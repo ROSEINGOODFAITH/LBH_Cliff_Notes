@@ -61,6 +61,7 @@ export function BonusCard({
   taken,
   daysLeft,
   paysOn,
+  lastPotPaysOn,
   top3,
   memberId,
 }: {
@@ -74,6 +75,8 @@ export function BonusCard({
   taken: number;
   daysLeft: number;
   paysOn: Date;
+  /** Set for the first days of a new quarter while last quarter's pot is still waiting to be paid. */
+  lastPotPaysOn?: Date | null;
   top3: LeaderRow[];
   memberId: string;
 }) {
@@ -105,6 +108,11 @@ export function BonusCard({
             {num(daysLeft)} {daysLeft === 1 ? "day" : "days"}
           </span>
         </div>
+        {lastPotPaysOn && (
+          <div style={{ marginTop: 10, fontSize: 13, lineHeight: "18px", color: "#cfc5b4" }}>
+            Last quarter&apos;s pot is closed. It pays {keyDay(lastPotPaysOn)}, after Laurel Bath House signs off.
+          </div>
+        )}
         <div className="flex items-center justify-between" style={{ gap: 8, marginTop: 12 }}>
           {rank === null ? (
             <span className="h-chip h-chip-lg">

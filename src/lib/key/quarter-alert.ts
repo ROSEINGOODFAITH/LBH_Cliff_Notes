@@ -71,13 +71,13 @@ export type AlertGate = { ok: true; to: string[] } | { ok: false; reason: string
 
 /** Can the alert be emailed at all? The reason never contains an address (it is logged and shown on screen). */
 export function alertGate(s: AlertSwitches): AlertGate {
-  if (s.mock) return { ok: false, reason: "mock mode is on (MOCK=1)" };
-  if (s.keyMock) return { ok: false, reason: "The Key is in mock mode (KEY_MOCK=1)" };
-  if (s.emailOff) return { ok: false, reason: "Key email is switched off (KEY_EMAIL=off)" };
+  if (s.mock) return { ok: false, reason: "mock mode is on, MOCK=1" };
+  if (s.keyMock) return { ok: false, reason: "The Key is in mock mode, KEY_MOCK=1" };
+  if (s.emailOff) return { ok: false, reason: "Key email is switched off, KEY_EMAIL=off" };
   if (!s.gmailConfigured) return { ok: false, reason: "Gmail is not configured" };
   const who = alertRecipients(s.alertEmail, s.teamEmails);
   if (who.invalid) return { ok: false, reason: "KEY_ALERT_EMAIL is not a valid email address" };
-  if (!who.to.length) return { ok: false, reason: "no address to send to (set KEY_ALERT_EMAIL)" };
+  if (!who.to.length) return { ok: false, reason: "no address to send to, set KEY_ALERT_EMAIL" };
   return { ok: true, to: who.to };
 }
 
