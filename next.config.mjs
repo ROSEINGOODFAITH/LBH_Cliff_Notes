@@ -6,6 +6,8 @@ const nextConfig = {
   experimental: {
     // Allow server actions / route handlers to use the Node runtime for the
     // Shopify Admin client and (later) Inngest jobs.
+    // The Key: Receipt Drop uploads a receipt photo through a server action.
+    serverActions: { bodySizeLimit: "10mb" },
   },
 };
 

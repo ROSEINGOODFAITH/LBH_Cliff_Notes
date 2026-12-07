@@ -134,3 +134,70 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ===========================================================================
+ * THE KEY — creator army look (black → gold glow → greige, brushed gold).
+ * Scoped under .key-app so the CRM is untouched. Fonts are loaded by the
+ * (key) route-group layout: Instrument Serif / Geist / Geist Mono.
+ * ========================================================================= */
+.key-app {
+  --k-greige: #d9d2c7;
+  --k-greige-2: #ece6dc;
+  --k-ink: #1a1714;
+  --k-ink-2: #3a342d;
+  --k-line: #b9ae9e;
+  --k-gold: #e6c780;
+  --k-gold-deep: #8a6420;
+  --k-cream: #f2e8d5;
+  background: var(--k-greige);
+  color: var(--k-ink);
+  font-family: "Geist", system-ui, sans-serif;
+  letter-spacing: 0;
+}
+.key-app a { color: var(--k-gold-deep); }
+.key-app a:hover { color: var(--k-ink); }
+.key-app .k-hero {
+  background: linear-gradient(180deg, #000 0%, #060504 36%, #2e200c 47%, #9a7234 55%, #cdb185 61%, #d3c8b8 69%, #d9d2c7 78%, #d9d2c7 100%);
+}
+.key-app .k-top { background: linear-gradient(180deg, #000 0%, #0b0a09 70%, #2a1f10 100%); color: var(--k-cream); }
+.key-app .k-gold {
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px),
+    linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f);
+  color: #2a1e08;
+}
+.key-app .k-goldt {
+  background: linear-gradient(100deg, #b48a3e, #f3dc9c 45%, #c39a4c 70%, #e9cd86);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.key-app .k-cap { font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; }
+.key-app .k-ser { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; }
+.key-app .k-pill {
+  display: flex; align-items: center; justify-content: center; gap: 8px; height: 56px; width: 100%;
+  border: 0; border-radius: 9999px; background: #141210; color: var(--k-gold);
+  font-family: "Geist", sans-serif; font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer;
+}
+.key-app .k-pill:hover { color: #f3dc9c; }
+.key-app .k-pill:disabled { opacity: .5; cursor: not-allowed; }
+.key-app .k-pill-sm { height: 40px; font-size: 13px; width: auto; padding: 0 16px; }
+.key-app .k-ghost { background: transparent; color: var(--k-ink); border: 1.5px solid var(--k-ink); }
+.key-app .k-card { background: var(--k-greige-2); border-radius: 18px; padding: 16px; }
+.key-app .k-dark { background: #0b0a09; color: var(--k-cream); border-radius: 22px; border: 1.5px solid #c39a4c; box-shadow: 0 0 26px rgba(255,212,130,.35); padding: 18px; }
+.key-app .k-input {
+  width: 100%; height: 52px; box-sizing: border-box; padding: 0 14px; border-radius: 14px;
+  border: 1.5px solid var(--k-line); background: #f4efe8; color: var(--k-ink); font-size: 15px; outline: none;
+}
+.key-app .k-input:focus { border-color: var(--k-gold-deep); }
+.key-app .k-input-ok { border-color: #3f8f4f; background: #eef6ee; }
+.key-app .k-input-locked { border-color: var(--k-ink); background: #e4ddd2; color: var(--k-ink-2); }
+.key-app .k-bar { height: 8px; border-radius: 9999px; background: #c4b9a8; overflow: hidden; }
+.key-app .k-bar-dark { background: rgba(255,255,255,.14); }
+.key-app .k-live { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 9999px; background: rgba(230,199,128,.12); color: var(--k-gold); font-family: "Geist Mono", monospace; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; }
+.key-app .k-dot { width: 6px; height: 6px; border-radius: 9999px; background: #f3dc9c; box-shadow: 0 0 8px #f3dc9c; animation: kpulse 1.6s ease-in-out infinite; }
+.key-app .k-fill { position: relative; overflow: hidden; }
+.key-app .k-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,250,230,.75), transparent); transform: translateX(-100%); animation: kshine 2.4s ease-in-out infinite; }
+.key-app .k-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 9999px; background: #1a1714; color: var(--k-gold); font-size: 12px; font-weight: 500; }
+.key-app .k-chip-off { background: transparent; color: var(--k-ink-2); border: 1px solid var(--k-line); }
+.key-app .k-row { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--k-line); }
+.key-app .k-mute { color: #4f4840; }
+@keyframes kpulse { 50% { opacity: .35; } }
+@keyframes kshine { 60%, 100% { transform: translateX(100%); } }

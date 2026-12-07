@@ -18,12 +18,14 @@
   "dependencies": {
     "@clerk/nextjs": "^6.9.6",
     "@neondatabase/serverless": "^0.10.4",
+    "@vercel/blob": "^0.27.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.38.3",
     "inngest": "^3.27.0",
     "lucide-react": "^0.469.0",
     "next": "^15.1.4",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^2.6.0",
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.3",
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",

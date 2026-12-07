@@ -72,10 +72,10 @@ test("buildReviewModel flags missing + low-confidence fields and sets safe defau
     handle: field("creator", 0.95),
     platform: field("tiktok", 0.9),
     displayName: field("Creator", 0.4), // low confidence
-    email: field(null, 0), // missing
+    email: field<string>(null, 0), // missing
     followerCount: field(1200, 0.8),
-    bio: field(null, 0),
-    profileUrl: field(null, 0),
+    bio: field<string>(null, 0),
+    profileUrl: field<string>(null, 0),
   };
   const model = buildReviewModel(profile);
   assert.equal(model.defaultStage, "sourced");

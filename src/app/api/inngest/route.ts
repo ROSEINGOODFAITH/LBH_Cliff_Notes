@@ -9,6 +9,7 @@ import { fulfillPoll } from "@/inngest/functions/fulfill-poll";
 import { activationCheck } from "@/inngest/functions/activation-check";
 import { complianceOnPosted } from "@/inngest/functions/compliance-on-posted";
 import { modelOnDecision } from "@/inngest/functions/model-on-decision";
+import { keyAttributeOrder, keyQuarterPoolPreview } from "@/inngest/functions/key-attribution";
 
 export const runtime = "nodejs";
 
@@ -28,5 +29,8 @@ export const { GET, POST, PUT } = serve({
     activationCheck,
     complianceOnPosted,
     modelOnDecision,
+    // THE KEY (creator army)
+    keyAttributeOrder,
+    keyQuarterPoolPreview,
   ],
 });

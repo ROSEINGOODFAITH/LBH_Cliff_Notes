@@ -46,6 +46,12 @@ const envSchema = z.object({
   TALLY_FORM_URL: z.string().url().optional(),
   CREATIVE_BRIEF_URL: z.string().url().optional(),
   MOCK: z.string().optional(),
+
+  // ---- THE KEY (creator army) ----
+  SHOPIFY_WEBHOOK_SECRET: z.string().min(1).optional(), // verifies orders/paid + refunds/create
+  BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(), // Vercel Blob for receipt photos
+  KEY_LOUNGE_URL: z.string().url().optional(),
+  KEY_MOCK: z.string().optional(), // "1" = adapters never touch the network
 });
 
 export type Env = z.infer<typeof envSchema>;

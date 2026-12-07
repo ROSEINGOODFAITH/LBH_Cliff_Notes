@@ -8,6 +8,8 @@ import { buildClaimStatement, giftKeyFor } from "../src/lib/provisioning";
 // getEnv() reads process.env lazily at call time, so setting it here suffices.
 // No query is ever executed in this file.
 process.env.DATABASE_URL ??= "postgres://u:p@localhost:5432/db";
+// getEnv() also requires CLERK_SECRET_KEY; a dummy keeps this test offline.
+process.env.CLERK_SECRET_KEY ??= "sk_test_placeholder";
 
 test("giftKeyFor is deterministic per creator", () => {
   assert.equal(giftKeyFor("creator-123"), "pulse-gift-creator-123");

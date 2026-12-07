@@ -623,3 +623,276 @@ export const provisioningClaims = pgTable(
 export const provisioningClaimsRelations = relations(provisioningClaims, ({ one }) => ({
   creator: one(creators, { fields: [provisioningClaims.creatorId], references: [creators.id] }),
 }));
+
+/* ===========================================================================
+ * THE KEY — creator army (additive; nothing above is changed).
+ * A key_member optionally links to an existing CRM `creators` row. All money is
+ * integer cents. Every sale (Shopify order, approved Ulta receipt, refund
+ * reversal) is ONE ledger row in key_attributed_orders.
+ * ========================================================================= */
+export const keyMembers = pgTable(
+  "key_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: uuid("creator_id").references(() => creators.id, { onDelete: "set null" }),
+    clerkUserId: text("clerk_user_id"),
+    memberNo: integer("member_no").notNull(),
+    name: text("name"),
+    email: text("email"),
+    tiktokHandle: text("tiktok_handle"),
+    igHandle: text("ig_handle"),
+    vanity: text("vanity"),
+    scentPick: text("scent_pick"),
+    shipTo: jsonb("ship_to"), // { name, address1, address2, city, province, zip, country }
+    payoutMethod: text("payout_method").notNull().default("store_credit"), // paypal | venmo | store_credit
+    payoutHandle: text("payout_handle"),
+    status: text("status").notNull().default("onboarding"), // onboarding | active | paused | removed
+    onboardingStep: integer("onboarding_step").notNull().default(1),
+    invitedById: uuid("invited_by_id"),
+    inviteId: uuid("invite_id"),
+    keysAvailable: integer("keys_available").notNull().default(3),
+    keyMilestonesGranted: integer("key_milestones_granted").array().notNull().default([]),
+    verified: jsonb("verified").notNull().default({}), // { tiktok: bool, instagram: bool, email: bool }
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => ({
+    clerkUnique: uniqueIndex("key_members_clerk_unique").on(t.clerkUserId),
+    memberNoUnique: uniqueIndex("key_members_member_no_unique").on(t.memberNo),
+    vanityUnique: uniqueIndex("key_members_vanity_unique").on(t.vanity),
+    creatorUnique: uniqueIndex("key_members_creator_unique").on(t.creatorId),
+    invitedByIdx: index("key_members_invited_by_idx").on(t.invitedById),
+  }),
+);
+
+export const keyInvites = pgTable(
+  "key_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    inviterId: uuid("inviter_id").references(() => keyMembers.id, { onDelete: "cascade" }), // null = house invite
+    token: text("token").notNull(),
+    status: text("status").notNull().default("open"), // open | used | revoked
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedById: uuid("used_by_id").references(() => keyMembers.id, { onDelete: "set null" }),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    tokenUnique: uniqueIndex("key_invites_token_unique").on(t.token),
+    inviterIdx: index("key_invites_inviter_idx").on(t.inviterId),
+  }),
+);
+
+export const keyWaitlist = pgTable(
+  "key_waitlist",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name"),
+    email: text("email").notNull(),
+    tiktokHandle: text("tiktok_handle"),
+    igHandle: text("ig_handle"),
+    why: text("why"),
+    status: text("status").notNull().default("new"), // new | invited | declined
+    inviteId: uuid("invite_id").references(() => keyInvites.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ emailUnique: uniqueIndex("key_waitlist_email_unique").on(t.email) }),
+);
+
+/** Lookup table for attribution: base link (/jules, JULES) + per-post links (/jules/3, JULES3). */
+export const keyLinks = pgTable(
+  "key_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    code: text("code").notNull(),
+    postNumber: integer("post_number"),
+    shopifyDiscountId: text("shopify_discount_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    slugUnique: uniqueIndex("key_links_slug_unique").on(t.slug),
+    codeUnique: uniqueIndex("key_links_code_unique").on(t.code),
+    memberIdx: index("key_links_member_idx").on(t.memberId),
+  }),
+);
+
+export const keyDrops = pgTable("key_drops", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  product: text("product").notNull(),
+  ultaOnly: boolean("ulta_only").notNull().default(false),
+  brief: text("brief"),
+  closesAt: timestamp("closes_at", { withTimezone: true }),
+  status: text("status").notNull().default("open"), // draft | open | closed
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const keyPosts = pgTable(
+  "key_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    linkId: uuid("link_id").references(() => keyLinks.id, { onDelete: "set null" }),
+    dropId: uuid("drop_id").references(() => keyDrops.id, { onDelete: "set null" }),
+    postNumber: integer("post_number").notNull(),
+    tiktokUrl: text("tiktok_url"),
+    igUrl: text("ig_url"),
+    tiktokLocked: boolean("tiktok_locked").notNull().default(false),
+    igLocked: boolean("ig_locked").notNull().default(false),
+    adFlag: boolean("ad_flag"), // #ad disclosure seen (null = not checked yet)
+    status: text("status").notNull().default("draft"), // draft | submitted | approved | rejected
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewNote: text("review_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    memberPostUnique: uniqueIndex("key_posts_member_post_unique").on(t.memberId, t.postNumber),
+    statusIdx: index("key_posts_status_idx").on(t.status),
+  }),
+);
+
+export const keyPayoutBatches = pgTable("key_payout_batches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  status: text("status").notNull().default("approved"), // approved | sent | partial | failed
+  totalCashCents: integer("total_cash_cents").notNull().default(0),
+  totalCreditCents: integer("total_credit_cents").notNull().default(0),
+  itemCount: integer("item_count").notNull().default(0),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
+  providerResult: jsonb("provider_result"),
+});
+
+export const keyPayouts = pgTable(
+  "key_payouts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batchId: uuid("batch_id").references(() => keyPayoutBatches.id, { onDelete: "set null" }),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // earnings (commission + kicker) | army_pool
+    period: text("period"), // e.g. 2026-Q4 for army_pool
+    method: text("method").notNull(),
+    handle: text("handle"),
+    cashCents: integer("cash_cents").notNull(),
+    creditCents: integer("credit_cents").notNull().default(0), // store-credit value incl. bonus
+    status: text("status").notNull().default("pending"), // pending | approved | sent | skipped | failed
+    providerRef: text("provider_ref"),
+    message: text("message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    memberIdx: index("key_payouts_member_idx").on(t.memberId),
+    batchIdx: index("key_payouts_batch_idx").on(t.batchId),
+    poolUnique: uniqueIndex("key_payouts_pool_unique").on(t.memberId, t.kind, t.period),
+  }),
+);
+
+export const keyReceipts = pgTable(
+  "key_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    imageUrl: text("image_url").notNull(),
+    receiptNumber: text("receipt_number"),
+    storeNumber: text("store_number"),
+    purchaseDate: text("purchase_date"), // YYYY-MM-DD
+    totalCents: integer("total_cents"),
+    bottles: integer("bottles").notNull().default(1),
+    dedupeKey: text("dedupe_key"),
+    miniPick: text("mini_pick"),
+    shopperEmail: text("shopper_email").notNull(),
+    shipTo: jsonb("ship_to"),
+    ocr: jsonb("ocr"),
+    status: text("status").notNull().default("pending"), // pending | approved | rejected | duplicate
+    autoApproved: boolean("auto_approved").notNull().default(false),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // Partial semantics enforced in code: only non-duplicate rows carry dedupe_key.
+    dedupeUnique: uniqueIndex("key_receipts_dedupe_unique").on(t.dedupeKey),
+    statusIdx: index("key_receipts_status_idx").on(t.status),
+    memberIdx: index("key_receipts_member_idx").on(t.memberId),
+  }),
+);
+
+export const keyAttributedOrders = pgTable(
+  "key_attributed_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    source: text("source").notNull(), // shopify | ulta_receipt | adjustment
+    externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id>
+    shopifyOrderId: text("shopify_order_id"),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    postId: uuid("post_id").references(() => keyPosts.id, { onDelete: "set null" }),
+    receiptId: uuid("receipt_id").references(() => keyReceipts.id, { onDelete: "set null" }),
+    matchedBy: text("matched_by"), // code | link | receipt | refund
+    code: text("code"),
+    netCents: integer("net_cents").notNull(),
+    bottles: integer("bottles").notNull(),
+    countedBottles: integer("counted_bottles").notNull(),
+    commissionCents: integer("commission_cents").notNull(),
+    kickerMemberId: uuid("kicker_member_id").references(() => keyMembers.id, { onDelete: "set null" }),
+    kickerCents: integer("kicker_cents").notNull().default(0),
+    payoutId: uuid("payout_id").references(() => keyPayouts.id, { onDelete: "set null" }),
+    kickerPayoutId: uuid("kicker_payout_id").references(() => keyPayouts.id, { onDelete: "set null" }),
+    orderedAt: timestamp("ordered_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    sourceExternalUnique: uniqueIndex("key_attributed_orders_source_external_unique").on(t.source, t.externalId),
+    memberIdx: index("key_attributed_orders_member_idx").on(t.memberId),
+    orderedIdx: index("key_attributed_orders_ordered_idx").on(t.orderedAt),
+    shopifyOrderIdx: index("key_attributed_orders_shopify_order_idx").on(t.shopifyOrderId),
+  }),
+);
+
+export const keyPoolSnapshots = pgTable(
+  "key_pool_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(), // army_quarter | big_win
+    period: text("period").notNull(), // 2026-Q4 | 2026-12-06
+    armyNetCents: integer("army_net_cents").notNull().default(0),
+    poolCents: integer("pool_cents").notNull().default(0),
+    totalBottles: integer("total_bottles").notNull().default(0),
+    tierPct: real("tier_pct").notNull().default(0),
+    shares: jsonb("shares").notNull().default([]), // [{ memberId, bottles, share, cents }]
+    status: text("status").notNull().default("preview"), // preview | approved | recorded
+    approvedBy: text("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ kindPeriodUnique: uniqueIndex("key_pool_snapshots_kind_period_unique").on(t.kind, t.period) }),
+);
+
+export const keyMembersRelations = relations(keyMembers, ({ one, many }) => ({
+  creator: one(creators, { fields: [keyMembers.creatorId], references: [creators.id] }),
+  links: many(keyLinks),
+  posts: many(keyPosts),
+}));
+export const keyLinksRelations = relations(keyLinks, ({ one }) => ({
+  member: one(keyMembers, { fields: [keyLinks.memberId], references: [keyMembers.id] }),
+}));
+export const keyPostsRelations = relations(keyPosts, ({ one }) => ({
+  member: one(keyMembers, { fields: [keyPosts.memberId], references: [keyMembers.id] }),
+  link: one(keyLinks, { fields: [keyPosts.linkId], references: [keyLinks.id] }),
+  drop: one(keyDrops, { fields: [keyPosts.dropId], references: [keyDrops.id] }),
+}));

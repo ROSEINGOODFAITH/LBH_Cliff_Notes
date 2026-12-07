@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/inbox", label: "Inbox" },
   { href: "/affiliates", label: "Affiliates" },
   { href: "/content", label: "Content" },
+  { href: "/key-admin", label: "The Key" },
 ];
 
 export function AppNav({ active, email }: { active: string; email?: string | null }) {
