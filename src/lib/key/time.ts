@@ -7,10 +7,15 @@
  * the end of Dec 19 in Los Angeles. Daylight saving comes from the real time
  * zone (Intl), never a fixed offset. The server's own clock zone is ignored.
  *
- * What is NOT here: the money and ranking cut-offs (quarter boundaries, the
- * bonus pay date, pending hold, code expiry, spike window, monthly mini
- * budget). Those are computed in UTC elsewhere and are unchanged. `ruleDay`
- * exists so their calendar dates still read correctly ("Pays Jan 3").
+ * Quarters are Pacific too (David's decision, Dec 2026): a quarter ends at
+ * midnight in Los Angeles and its bonus pays from the start of the pay day
+ * there. bonus.ts builds those boundaries from the helpers at the bottom of
+ * this file (startOfKeyDay / addDays / daysBetween).
+ *
+ * What is NOT here: the other money cut-offs (pending hold, code expiry,
+ * spike window, monthly mini budget, "this month" totals). Those are still
+ * computed in UTC or as plain durations elsewhere. `ruleDay` / `ruleMonth`
+ * exist so a UTC-computed calendar date still reads correctly.
  *
  * Unit tested in tests/key-time.test.ts.
  */
@@ -100,4 +105,28 @@ export function pacificTime(local: string | null | undefined, timeZone: string =
 export function endOfKeyDay(date: string | null | undefined, timeZone: string = ZONE): Date | null {
   const day = (date ?? "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? pacificTime(`${day}T23:59:59`, timeZone) : null;
+}
+
+/* ------------------------------------------------------------ calendar days */
+
+/** "2026-12-31" + 3 → "2027-01-03". Plain calendar arithmetic on a date with no time, so daylight saving cannot bend it. */
+export function addDays(isoDay: string, days: number): string {
+  const [y, m, d] = isoDay.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** Whole calendar days from one plain date to another ("2026-12-30" → "2026-12-31" is 1). */
+export function daysBetween(fromIsoDay: string, toIsoDay: string): number {
+  const at = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((at(toIsoDay) - at(fromIsoDay)) / 86_400_000);
+}
+
+/** The first instant of a Pacific day: midnight on the wall clock in Los Angeles, daylight saving included. */
+export function startOfKeyDay(isoDay: string, timeZone: string = ZONE): Date {
+  const at = pacificTime(isoDay, timeZone);
+  if (!at) throw new Error(`Not a calendar day: ${isoDay}`);
+  return at;
 }

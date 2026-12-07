@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEY_CONFIG } from "../src/lib/key/config";
 import { quarterOf } from "../src/lib/key/bonus";
-import { endOfKeyDay, keyClock, keyDay, keyDayTime, keyIsoDay, keyLongDate, pacificTime, postTime, ruleDay, ruleMonth } from "../src/lib/key/time";
+import { addDays, daysBetween, endOfKeyDay, keyClock, keyDay, keyDayTime, keyIsoDay, keyLongDate, pacificTime, postTime, ruleDay, ruleMonth, startOfKeyDay } from "../src/lib/key/time";
 
 const t = (iso: string) => new Date(iso);
 
@@ -75,12 +75,24 @@ test("Lounge post times: a clock time today, a date otherwise, both by the Pacif
   assert.equal(postTime(t("2026-12-07T03:59:00Z"), now), "7:59 PM");
 });
 
-test("rule dates keep their calendar day: the bonus still says 'Pays Jan 3'", () => {
-  const q = quarterOf(t("2026-12-06T00:00:00Z"));
-  assert.equal(q.paysOn.toISOString(), "2027-01-03T00:00:00.000Z"); // the rule itself is untouched (midnight UTC)
-  assert.equal(ruleDay(q.paysOn), "Jan 3");
-  assert.equal(keyDay(q.paysOn), "Jan 2"); // why ruleDay exists: as a Pacific moment that instant is 4pm on Jan 2
+test("the bonus says 'Pays Jan 3' as a Pacific day; UTC-computed months still keep their own name", () => {
+  // Quarters became Pacific (Dec 2026): the pay date is now a real Pacific moment, the first minute of Jan 3.
+  const q = quarterOf(t("2026-12-06T20:00:00Z"));
+  assert.equal(q.paysOn.toISOString(), "2027-01-03T08:00:00.000Z");
+  assert.equal(keyDay(q.paysOn), "Jan 3");
+  // ruleDay / ruleMonth are still for dates worked out in UTC (the month a monthly total covers).
+  assert.equal(ruleDay(t("2027-01-03T00:00:00Z")), "Jan 3");
+  assert.equal(keyDay(t("2027-01-03T00:00:00Z")), "Jan 2"); // why ruleDay exists: as a Pacific moment that instant is 4pm on Jan 2
   assert.equal(ruleMonth(t("2026-12-01T00:00:00Z")), "December");
+  // Calendar-day helpers the quarter rules stand on.
+  assert.equal(addDays("2026-12-31", 3), "2027-01-03");
+  assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+  assert.equal(addDays("2028-03-01", -1), "2028-02-29"); // leap year
+  assert.equal(daysBetween("2026-12-30", "2026-12-31"), 1);
+  assert.equal(daysBetween("2026-03-07", "2026-03-09"), 2); // across the clock change: still two calendar days
+  assert.equal(startOfKeyDay("2026-07-01").toISOString(), "2026-07-01T07:00:00.000Z");
+  assert.equal(startOfKeyDay("2027-01-01").toISOString(), "2027-01-01T08:00:00.000Z");
+  assert.throws(() => startOfKeyDay("not a day"));
 });
 
 test("the answers do not depend on the clock zone of the machine they run on", () => {

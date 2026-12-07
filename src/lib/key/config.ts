@@ -21,8 +21,10 @@
 export const KEY_CONFIG = {
   /**
    * The business time zone. Every date and time shown to a person, and every
-   * date typed into the Back Room, is in this zone (see time.ts). The money and
-   * ranking cut-offs are NOT moved by this; they are still computed in UTC.
+   * date typed into the Back Room, is in this zone (see time.ts). So are the
+   * quarters: a quarter ends at midnight in this zone (David's decision, Dec
+   * 2026; see bonus.ts). The other money cut-offs (monthly totals, the mini
+   * budget month, the spike window days) are still computed in UTC.
    */
   timeZone: "America/Los_Angeles",
 
@@ -65,6 +67,8 @@ export const KEY_CONFIG = {
     topN: 5,
     /** Pays this many days after the quarter ends (Dec 31 → Jan 3). Admin approval still required. */
     payDaysAfterQuarterEnd: 3, // PLACEHOLDER
+    /** The Lounge post naming who split the pot goes out at this hour (Pacific, 24h clock) on the pay day. */
+    resultsPostHour: 9, // PLACEHOLDER
     /** Display only: the pot drawing looks fuller each time the pot passes one of these amounts (cents). */
     potFillStepsCents: [1, 25_000, 100_000, 500_000], // PLACEHOLDER
   },

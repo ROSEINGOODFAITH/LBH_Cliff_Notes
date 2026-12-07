@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { potRateLabel, type PotStanding } from "@/lib/key/bonus";
-import { ruleDay } from "@/lib/key/time";
+import { keyDay, startOfKeyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 
 /**
@@ -264,7 +264,7 @@ export function PotPayChip({ paysOn, daysLeft }: { paysOn: Date; daysLeft: numbe
         <path d="M8 4.4V8l2.4 1.6" />
       </svg>
       <span>
-        Pays {ruleDay(paysOn)}
+        Pays {keyDay(paysOn)}
         <span style={{ color: "#cfc5b4", fontWeight: 500 }}> · {plural(daysLeft, "day")} left</span>
       </span>
     </span>
@@ -351,13 +351,13 @@ export function PotStatus({ standing }: { standing: PotStanding }) {
 /* --------------------------------------------------------------- disclosure */
 
 /** The extra detail, behind one tap. Native <details>, so it works with a keyboard and a screen reader. */
-export function HowPotWorks({ paysOn }: { paysOn: Date }) {
+export function HowPotWorks({ paysOn, lastDay }: { paysOn: Date; lastDay: string }) {
   const c = KEY_CONFIG.quarterlyBonus;
   const points = [
     `Laurel Bath House adds ${potPct} of every sale the army makes to the pot. It is on top of what you earn on your own sales. Nothing comes out of your commission.`,
-    `When the quarter ends, the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
+    `The quarter ends ${keyDay(startOfKeyDay(lastDay))} at midnight Pacific. Then the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
     `You need at least ${plural(c.minBottlesToShare, "bottle")} sold this quarter to be in.`,
-    `It pays ${ruleDay(paysOn)}, after Laurel Bath House signs off.`,
+    `It pays ${keyDay(paysOn)}, after Laurel Bath House signs off.`,
     "Your share is an estimate until then. Refunds and new sales can change it.",
   ];
   return (

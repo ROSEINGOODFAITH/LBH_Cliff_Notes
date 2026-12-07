@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Avatar, Cap, KeyShell, RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { daysLeftInQuarter } from "@/lib/key/bonus";
-import { ruleDay } from "@/lib/key/time";
+import { keyDay } from "@/lib/key/time";
 import { requireKeyMember } from "@/lib/key/session";
 import { activeMemberCount, armyLifetimeBottles, handleOf, leaderboard, standing } from "@/lib/key/service";
 import { memberPot } from "@/lib/key/payout-service";
@@ -55,10 +55,10 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
         <PotStatus standing={mine} />
         {pot.lastQuarter && (
           <p style={{ margin: 0, fontSize: 13, lineHeight: "18px", color: "#cfc5b4", textAlign: "center" }}>
-            Last quarter&apos;s pot is closed. It pays {ruleDay(pot.lastQuarter.paysOn)}, after Laurel Bath House signs off.
+            Last quarter&apos;s pot is closed. It pays {keyDay(pot.lastQuarter.paysOn)}, after Laurel Bath House signs off.
           </p>
         )}
-        <HowPotWorks paysOn={q.paysOn} />
+        <HowPotWorks paysOn={q.paysOn} lastDay={q.lastDay} />
       </section>
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 14px", gap: 12 }}>
