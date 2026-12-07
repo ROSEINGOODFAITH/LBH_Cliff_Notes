@@ -44,7 +44,7 @@ export function inviteBonusEndsLabel(c: OfferConfig = CFG): string {
   return last ? keyDay(last, zone) : c.endsOn;
 }
 
-/** "$100" */
+/** "$50" */
 export function inviteBonusLabel(cents: number = CFG.bonusCents): string {
   return formatMoney(cents, { whole: true });
 }

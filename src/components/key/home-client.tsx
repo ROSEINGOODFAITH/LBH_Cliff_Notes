@@ -116,7 +116,7 @@ export function HomeTiles({
 
 /**
  * Three round buttons with one-word labels: Copy link, Post, Invite (with Keys left as a badge).
- * `inviteBonus` is set only while the limited-time invite bonus is on: the amount ("$100") shows as a
+ * `inviteBonus` is set only while the limited-time invite bonus is on: the amount ("$50") shows as a
  * second gold badge on the other side of the orb, with a tiny "limited time" tag under the label.
  */
 export function QuickActions({ link, keys, inviteBonus }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null }) {
