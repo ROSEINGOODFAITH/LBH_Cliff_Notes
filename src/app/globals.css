@@ -159,6 +159,7 @@
 .key-app a { color: var(--k-gold-deep); }
 .key-app a:hover { color: var(--k-ink); }
 .key-app a.k-plain, .key-app a.k-plain:hover { color: inherit; text-decoration: none; }
+.key-app .k-u, .key-app a.k-plain.k-u { text-decoration: underline; text-underline-offset: 3px; }
 .key-app h1, .key-app h2, .key-app p { margin: 0; }
 .key-app button { font-family: inherit; }
 .key-app .k-hero { background: linear-gradient(180deg, #000 0%, #060504 36%, #2e200c 47%, #9a7234 55%, #cdb185 61%, #d3c8b8 69%, #d9d2c7 78%, #d9d2c7 100%); }
@@ -188,6 +189,11 @@
 .key-app .k-pill:disabled { opacity: .5; cursor: not-allowed; }
 .key-app .k-pill-sm { height: 44px; font-size: 14px; width: auto; padding: 0 22px; }
 .key-app .k-pill-gold, .key-app a.k-pill-gold, .key-app .k-pill-gold:hover, .key-app a.k-pill-gold:hover { color: #2a1e08; }
+/* A gold pill: .k-pill's dark fill comes later in this file than .k-gold, so restate the gold fill here or the button renders dark-on-dark. */
+.key-app .k-pill.k-gold {
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px),
+    linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f);
+}
 .key-app .k-ghost { background: transparent; color: var(--k-ink); border: 1.5px solid var(--k-ink); }
 .key-app a.k-ghost, .key-app a.k-ghost:hover, .key-app .k-ghost:hover { color: var(--k-ink); }
 .key-app .k-link { display: inline-flex; align-items: center; height: 44px; padding: 0 2px; border: 0; background: none; color: var(--k-gold-deep); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -230,11 +236,18 @@
 .key-app a.k-topic[aria-current="true"], .key-app a.k-topic[aria-current="true"]:hover { border: 0; background: #e6c780; color: #1a1206; font-weight: 600; }
 .key-app .k-react { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid #b9ae9e; border-radius: 9999px; background: none; color: #3a342d; font-size: 12px; cursor: pointer; }
 .key-app .k-react[aria-pressed="true"] { background: #141210; color: #e6c780; border-color: #141210; }
+.key-app input[type="file"].k-file { width: 100%; font-family: "Geist", sans-serif; font-size: 12px; color: var(--k-mute); }
+.key-app input[type="file"].k-file::file-selector-button { height: 44px; margin-right: 10px; padding: 0 16px; border: 1.5px solid var(--k-ink); border-radius: 9999px; background: none; color: var(--k-ink); font-family: "Geist", sans-serif; font-size: 13px; font-weight: 600; cursor: pointer; }
 .key-app details > summary { cursor: pointer; list-style: none; }
 .key-app details > summary::-webkit-details-marker { display: none; }
 
+/* Off-phone: the creator screens stay a phone-width column, on a dark backdrop so the column reads as one app. */
+@media (min-width: 520px) {
+  .key-app:not(.key-admin) { background: #0b0a09; }
+}
+
 /* ---- Back Room (admin): dark Command Center look ---- */
-.key-app.key-admin { background: #0b0a09; color: #f2e8d5; min-height: 100vh; }
+.key-app.key-admin { background: #0b0a09; color: #f2e8d5; min-height: 100vh; color-scheme: dark; }
 .key-admin a { color: #e6c780; }
 .key-admin a:hover { color: #f3dc9c; }
 .key-admin .a-mute { color: #a69c8c; }
@@ -258,7 +271,7 @@
 .key-admin .a-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #a69c8c; }
 .key-admin table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .key-admin th { padding: 8px 10px; text-align: left; font-weight: 500; font-size: 12px; color: #a69c8c; }
-.key-admin td { padding: 12px 10px; border-top: 1px solid #2a2622; vertical-align: top; }
+.key-admin td { position: relative; padding: 12px 10px; border-top: 1px solid #2a2622; vertical-align: top; }
 .key-admin .a-num { text-align: right; font-variant-numeric: tabular-nums; }
 .key-admin .a-warn { color: #f0a58f; }
 .key-admin .a-gold { color: #e6c780; }

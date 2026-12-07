@@ -139,6 +139,19 @@ export function RankMark({ rank, dark }: { rank: number; dark?: boolean }) {
 
 /* --------------------------------------------------------------- small bits */
 
+/** A creator link (host/word/3) that, when it has to wrap, breaks after the host instead of mid-word. */
+export function LinkText({ link }: { link: string }) {
+  const cut = link.indexOf("/");
+  if (cut < 0) return <>{link}</>;
+  return (
+    <>
+      {link.slice(0, cut)}
+      <wbr />
+      {link.slice(cut)}
+    </>
+  );
+}
+
 export function Cap({ children, className = "", gold, style }: { children: ReactNode; className?: string; gold?: boolean; style?: CSSProperties }) {
   return (
     <span className={`k-cap ${gold ? "k-goldt" : ""} ${className}`} style={style}>
@@ -220,9 +233,14 @@ export function Steps({ step, of = 3 }: { step: number; of?: number }) {
   );
 }
 
-/** black → gold glow → greige, with the glow band starting `top` px down. */
-export function heroGradient(top: number): string {
-  return `linear-gradient(180deg,#000 0px,#060504 ${top}px,#3a2810 ${top + 52}px,#a77d3a ${top + 117}px,#cdb185 ${top + 169}px,#d6ccbd ${top + 221}px,#d9d2c7 ${top + 273}px,#d9d2c7 100%)`;
+/**
+ * black → gold glow → greige, with the glow band starting `top` px down.
+ * `stops` are the px positions of the five colour stops after `top`, for the
+ * boards whose glow is wider than the default (Key Card, Share Key, Drop).
+ */
+export function heroGradient(top: number, stops?: [number, number, number, number, number]): string {
+  const [a, b, c, d, e] = stops ?? [top + 52, top + 117, top + 169, top + 221, top + 273];
+  return `linear-gradient(180deg,#000 0px,#060504 ${top}px,#3a2810 ${a}px,#a77d3a ${b}px,#cdb185 ${c}px,#d6ccbd ${d}px,#d9d2c7 ${e}px,#d9d2c7 100%)`;
 }
 
 /* ---------------------------------------------------------------------- nav */
