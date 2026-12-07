@@ -364,7 +364,7 @@ export async function announceSale(memberId: string, bottles: number, now = new 
         type: "rank_change",
         key: systemKey.rank(memberId, shout, q.label),
         topic: "Shoutouts",
-        body: `${handle} just moved up to No. ${shout}. Top ${KEY_CONFIG.quarterlyBonus.topN} split the quarterly bonus.`,
+        body: `${handle} just moved up to No. ${shout}. The top ${KEY_CONFIG.quarterlyBonus.topN} sellers split the pot.`,
         meta: { rank: shout, memberId, handle },
       });
     }
@@ -395,7 +395,7 @@ export async function announceDrop(drop: KeyDrop): Promise<void> {
   if (inserted[0]) await pinPost(inserted[0].id);
 }
 
-/** Bonus results go out as a scheduled LBH post on the pay date (names only — no dollar amounts). */
+/** The pot's results go out as a scheduled LBH post on the pay date (names only — no dollar amounts). */
 export async function scheduleBonusResults(period: string, handles: string[], paysOn: Date, by: string): Promise<void> {
   const now = new Date();
   const due = paysOn.getTime() <= now.getTime();
@@ -407,12 +407,12 @@ export async function scheduleBonusResults(period: string, handles: string[], pa
       systemType: "bonus",
       systemKey: systemKey.bonus(period),
       topic: "Shoutouts",
-      body: `Quarterly bonus results for ${period.replace("-", " ")}: the top ${handles.length} sellers who split it — ${handles.join(", ")}. New quarter, clean board.`,
+      body: `The pot for ${period.replace("-", " ")} is closed. The ${handles.length === 1 ? "seller who takes it" : `${handles.length} sellers who split it`}: ${handles.join(", ")}. New quarter, new pot.`,
       isAlert: true,
       status: due ? "visible" : "scheduled",
       scheduledFor: due ? null : paysOn,
       publishedAt: due ? now : null,
-      meta: { title: "Quarterly bonus results" },
+      meta: { title: "The pot results" },
       createdBy: by,
     })
     .onConflictDoNothing();
