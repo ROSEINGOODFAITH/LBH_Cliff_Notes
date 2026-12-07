@@ -5,7 +5,8 @@
  * and in the approval email:
  *   1. Pick your scent. We send it.
  *   2. Sell 5 bottles. Your VIP Ulta box unlocks.
- *   3. Film inside Ulta. Get paid for each approved video. Open from day one.
+ *   3. Film inside Ulta. Get paid for an approved video. Open from day one.
+ *      (The video flow itself lives in instore.ts / instore-service.ts and on Submit.)
  *
  * Rules the tests pin down (tests/key-path.test.ts):
  *   - one scent request per member, one VIP box per member; a double tap makes one;
@@ -13,20 +14,14 @@
  *   - the VIP box needs the unlock count of lifetime Bottles Sold (config), checked
  *     here on the server side of the claim, never trusted from the screen;
  *   - a box somebody asked for before this change is theirs: it is never locked again;
- *   - every figure a person reads comes from config (with David's approved terms
- *     standing in for the two that arrive with the in-store video work).
+ *   - every figure a person reads comes from config.
  */
 import { KEY_CONFIG } from "./config";
 import { potRateLabel } from "./bonus";
+import { inStoreBonusLabel, inStoreFinePrint } from "./instore";
 
 /* ---------------------------------------------------------------- figures */
 
-/** Config keys that arrive with the Ulta receipt / in-store video work. Read loosely so this file works before and after that merge. */
-type LaterConfig = {
-  ultaReceiptCommissionRate?: number;
-  inStoreVideo?: { bonusCents?: number; maxPerCreator?: number; minSeconds?: number; usage?: string; selectStores?: string };
-};
-const later = KEY_CONFIG as unknown as LaterConfig;
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 
 export interface PathFigures {
@@ -44,26 +39,16 @@ export interface PathFigures {
   unlockBottles: number;
 }
 
-/**
- * Every number the path shows, read from config. Two of them (the Ulta receipt
- * rate and the video bonus) land in config with the in-store video work; until
- * then David's approved figures stand in, exactly as the approval email did.
- */
+/** Every number the path (and the approval email) shows. All of them are read from config; none is typed in on a screen. */
 export function pathFigures(): PathFigures {
   return {
     linkRate: pct(KEY_CONFIG.commissionRate),
-    ultaRate: pct(later.ultaReceiptCommissionRate ?? 0.25),
-    videoBonus: `$${Math.round((later.inStoreVideo?.bonusCents ?? 20_000) / 100).toLocaleString("en-US")}`,
+    ultaRate: pct(KEY_CONFIG.ultaReceiptCommissionRate),
+    videoBonus: inStoreBonusLabel(),
     topN: KEY_CONFIG.quarterlyBonus.topN,
     potRate: potRateLabel(),
     unlockBottles: KEY_CONFIG.path.vipBoxUnlockBottles,
   };
-}
-
-/** The in-store video terms behind the tap on stop 3 (config, with David's Nov 2026 terms as the stand-in). */
-export function videoRules(): { maxPerCreator: number; minSeconds: number; usage: string; where: string } {
-  const v = later.inStoreVideo ?? {};
-  return { maxPerCreator: v.maxPerCreator ?? 1, minSeconds: v.minSeconds ?? 8, usage: v.usage ?? "social only", where: v.selectStores ?? "a Laurel Bath House Ulta store" };
 }
 
 const bottlesWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "bottle" : "bottles"}`;
@@ -71,21 +56,17 @@ const bottlesWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "bo
 /** The words of the path. One place, so every screen and the email say it the same way. */
 export function pathCopy() {
   const f = pathFigures();
-  const r = videoRules();
   return {
     scent: { title: "Pick your scent.", sub: "We send it." },
     box: { title: `Sell ${bottlesWord(f.unlockBottles)}.`, sub: `Your ${KEY_CONFIG.path.vipBoxName} unlocks.` },
     video: { title: "Film inside Ulta.", sub: `Get paid ${f.videoBonus}.` },
-    /** Goes wherever the video bonus is shown (David: "make sure it's clear that only approved videos will be paid out"). */
-    videoRule: `${f.videoBonus} per approved video. Only approved videos are paid.`,
-    /** Behind the tap on stop 3. */
-    videoDetail: [
-      r.maxPerCreator === 1 ? "One per creator." : `${r.maxPerCreator} per creator.`,
-      `${r.minSeconds} seconds or longer.`,
-      "Approved by Laurel Bath House first.",
-      r.usage === "social only" ? "We may share it on social." : `Use: ${r.usage}.`,
-      "Pick your store on the Submit screen.",
-    ],
+    /**
+     * Goes wherever the video bonus is shown (David: "make sure it's clear that
+     * only approved videos will be paid out"). The sentence is the first line of
+     * the in-store fine print (instore.ts), so Submit, The details and the path
+     * always say it in exactly the same words.
+     */
+    videoRule: inStoreFinePrint()[0],
     /** Behind the tap on stop 2. */
     boxDetail: `${KEY_CONFIG.giftBox.contents}. On the House.`,
   };
@@ -256,24 +237,29 @@ export interface BoxStop {
   progress: number;
 }
 
+/** The in-store video (key_instore_videos): nothing sent yet, waiting for Laurel Bath House, or approved. */
+export type VideoStop = "open" | "in_review" | "approved";
+
 export interface PathState {
   scent: ScentStop;
   box: BoxStop;
-  /** True once their in-store video is approved (comes from the in-store video work; false until then). */
+  video: VideoStop;
+  /** True once their in-store video is approved. */
   videoDone: boolean;
   /** All three stops behind them: Home shows the small "all done" line. */
   allDone: boolean;
 }
 
-export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; videoDone?: boolean; goal?: number }): PathState {
+export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; video?: VideoStop | null; goal?: number }): PathState {
   const goal = args.goal ?? KEY_CONFIG.path.vipBoxUnlockBottles;
   const scent: ScentStop = live(args.scent) ? { state: args.scent.status === "sent" ? "sent" : "on_its_way", scent: args.scent.scent ?? "Your scent" } : { state: "pick" };
   const shown = Math.max(0, Math.min(goal, Math.floor(args.lifetimeBottles)));
   const box: BoxStop = live(args.box)
     ? { state: args.box.status === "sent" ? "sent" : "on_its_way", bottles: goal, goal, progress: 1 }
     : { state: boxUnlocked(args.lifetimeBottles, goal) ? "claim" : "locked", bottles: shown, goal, progress: goal > 0 ? shown / goal : 1 };
-  const videoDone = Boolean(args.videoDone);
-  return { scent, box, videoDone, allDone: scent.state !== "pick" && (box.state === "on_its_way" || box.state === "sent") && videoDone };
+  const video: VideoStop = args.video ?? "open";
+  const videoDone = video === "approved";
+  return { scent, box, video, videoDone, allDone: scent.state !== "pick" && (box.state === "on_its_way" || box.state === "sent") && videoDone };
 }
 
 /** "2 of 5" */
@@ -284,7 +270,7 @@ export function pathStatusWords(s: PathState): { scent: string; box: string; vid
   return {
     scent: s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
     box: s.box.state === "locked" ? boxCount(s.box) : s.box.state === "claim" ? "Unlocked" : s.box.state === "sent" ? "Sent" : "On its way",
-    video: s.videoDone ? "Done" : "approved videos only",
+    video: s.video === "approved" ? "Approved" : s.video === "in_review" ? "In review" : "approved videos only",
   };
 }
 

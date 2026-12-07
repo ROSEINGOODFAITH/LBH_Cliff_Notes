@@ -7,6 +7,9 @@ import { pathCopy } from "@/lib/key/path";
 import { getKeyUser } from "@/lib/key/session";
 import { getMemberByClerkId } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
+import { inStoreBonusLabel } from "@/lib/key/instore";
+import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { FindYourStore } from "@/components/key/gift-key-points";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +41,7 @@ export default async function DetailsPage() {
   const w = bigWinWhatIf(ex.saleCents, ex.armyPct, ex.memberShare);
   /** The three stops, word for word as on Home and in onboarding. */
   const path = pathCopy();
+  const inviteLive = inviteOfferLive();
   return (
     <KeyShell nav={isMember} loungeNew={lounge.count}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 14 }}>
@@ -54,7 +58,7 @@ export default async function DetailsPage() {
         <dl style={{ margin: 0, background: "#ece6dc", borderRadius: 20, padding: "4px 16px" }}>
           <Row title="Your affiliate link" first>
             <span>
-              You earn <b>{pctLabel(c.commissionRate)}</b> of every sale.
+              You earn <b>{pctLabel(c.commissionRate)}</b> of every sale through your link or code.
             </span>
             <span>
               Your audience gets <b>{pctLabel(c.shopperDiscountRate)} off</b> with your link.
@@ -85,11 +89,30 @@ export default async function DetailsPage() {
             <span>A quarter ends at midnight Pacific. Paid {c.quarterlyBonus.payDaysAfterQuarterEnd} days after it ends.</span>
           </Row>
           <Row title="Payout">
-            <span>PayPal, Venmo, or store credit (+{pctLabel(c.payouts.storeCreditBonus)}).</span>
+            <span>
+              PayPal, Venmo, or store credit. Take store credit and it is worth <b>{pctLabel(c.payouts.storeCreditBonus)} more</b>.
+            </span>
           </Row>
-          <Row title="Ulta">
-            <span>Fans upload their receipt. It counts as a bottle for you.</span>
+          <Row title="Ulta receipts">
+            <span>
+              A fan buys in an Ulta store and uploads the receipt on your page. It counts as a bottle for you, and you earn <b>{pctLabel(c.ultaReceiptCommissionRate)}</b> of that receipt.
+            </span>
           </Row>
+          <Row title="In-store video">
+            <span>
+              Post a video filmed inside {c.inStoreVideo.selectStores} and we pay <b>{inStoreBonusLabel()} per approved video</b>. Only approved videos are paid. One per creator, {c.inStoreVideo.minSeconds} seconds or longer.
+            </span>
+            <span>Paid within {c.inStoreVideo.payDaysAfterRequest} days of posting, once approved. Social use only. Nothing is required.</span>
+            <FindYourStore />
+          </Row>
+          {inviteLive && (
+            <Row title="Invite bonus · limited time">
+              <span>
+                When a creator you invite with one of your Keys sells their first bottle, you get <b>{inviteBonusLabel()} in store credit</b>.
+              </span>
+              <span>One per invited creator. Approved by us first. Their first sale has to happen by {inviteBonusEndsLabel()}.</span>
+            </Row>
+          )}
           <Row title="Your code">
             <span>The code gives the discount. The link gives the credit. Share your link, not just the code.</span>
             <span>Each post gets its own code. It works for {c.codes.perPostExpiryDays} days.</span>

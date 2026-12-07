@@ -49,7 +49,7 @@ export default async function PathPage({ searchParams }: { searchParams: Promise
             </>
           }
           boxBody={claimable ? <ClaimBoxForm ship={ship} memberName={member.name} action={claimVipBoxAction} back="path" /> : undefined}
-          videoBody={<PathLink href="/key/submit">Open Submit</PathLink>}
+          videoBody={path.video === "open" ? <PathLink href="/key/submit">Filmed it? Send it in on Submit</PathLink> : <PathLink href="/key/submit">See it on Submit</PathLink>}
         />
       </main>
     </KeyShell>

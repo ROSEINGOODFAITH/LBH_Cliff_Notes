@@ -25,13 +25,13 @@ import {
   pathState,
   pathStatusWords,
   requestScentWith,
-  videoRules,
   type PathShipTo,
   type ShipKind,
   type ShipStore,
 } from "../src/lib/key/path";
 import { creditedSellers, type LedgerGroup } from "../src/lib/key/bonus";
 import { giftBoxDraftOrderRequest } from "../src/lib/key/adapters/shopify";
+import { inStoreBonusLabel, inStoreFinePrint } from "../src/lib/key/instore";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
 const ROOT = path.join(__dirname, "..");
@@ -243,7 +243,7 @@ test("VIP box: a box asked for before this rule is already theirs (never locked,
 
 test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and after", () => {
   const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
-  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, videoDone: false, allDone: false });
+  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false });
   assert.equal(boxCount(fresh.box), "0 of 5");
   assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "approved videos only" });
 
@@ -263,8 +263,12 @@ test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and
   assert.equal(claimed.box.state, "on_its_way");
   assert.equal(claimed.allDone, false, "the video is still open");
   // Home shrinks the strip only when all three are behind them.
-  assert.equal(pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, videoDone: true }).allDone, true);
-  assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, videoDone: true }).allDone, false, "a skipped scent keeps the strip open");
+  assert.equal(pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, video: "approved" }).allDone, true);
+  assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, video: "approved" }).allDone, false, "a skipped scent keeps the strip open");
+  // A video that is still waiting for approval is not done: only approved videos count (and only approved videos are paid).
+  const waiting = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, video: "in_review" });
+  assert.deepEqual([waiting.video, waiting.videoDone, waiting.allDone], ["in_review", false, false]);
+  assert.equal(pathStatusWords(waiting).video, "In review");
   // A cancelled request does not hold the stop.
   assert.equal(pathState({ scent: { kind: "scent", scent: "Pulse", status: "cancelled" }, box: { kind: "vip_box", scent: null, status: "cancelled" }, lifetimeBottles: 1 }).scent.state, "pick");
 });
@@ -279,8 +283,10 @@ test("the path: the three lines, and every figure from config", () => {
   assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $200." });
   // David: "make sure it's clear that only approved videos will be paid out".
   assert.equal(c.videoRule, "$200 per approved video. Only approved videos are paid.");
-  assert.deepEqual(c.videoDetail, ["One per creator.", "8 seconds or longer.", "Approved by Laurel Bath House first.", "We may share it on social.", "Pick your store on the Submit screen."]);
-  assert.deepEqual(videoRules(), { maxPerCreator: 1, minSeconds: 8, usage: "social only", where: "a Laurel Bath House Ulta store" });
+  // The same sentence as the first line of the in-store fine print on Submit and The details, word for word.
+  assert.equal(c.videoRule, inStoreFinePrint()[0]);
+  assert.equal(f.videoBonus, inStoreBonusLabel());
+  assert.equal(f.ultaRate, `${KEY_CONFIG.ultaReceiptCommissionRate * 100}%`);
   assert.equal(c.boxDetail, "5 traveler sprays + 1 stick fragrance. On the House.");
 });
 
@@ -295,6 +301,7 @@ test("the path is worded from config on every screen: no typed-in 5 bottles, $20
     "src/app/(key)/key/i/[token]/page.tsx",
     "src/app/key-admin/gift-boxes/page.tsx",
     "src/app/key-admin/members/page.tsx",
+    "src/lib/key/adapters/email.ts",
   ];
   for (const f of files) {
     const src = fs
@@ -386,13 +393,13 @@ test("step counters: a waitlist approval sees three steps (scent, code, path); a
 
 function migrationStatements(): string[] {
   return fs
-    .readFileSync(path.join(ROOT, "drizzle", "0015_key_scent_path.sql"), "utf8")
+    .readFileSync(path.join(ROOT, "drizzle", "0016_key_scent_path.sql"), "utf8")
     .split("--> statement-breakpoint")
     .map((s) => s.replace(/^\s*--.*$/gm, "").trim())
     .filter(Boolean);
 }
 
-test("migration 0015 only touches key_* tables, adds, is safe twice, and runs after everything already applied", () => {
+test("migration 0016 only touches key_* tables, adds, is safe twice, and runs after everything already applied", () => {
   const statements = migrationStatements();
   assert.equal(statements.length, 6);
   const allowed = [
@@ -418,15 +425,15 @@ test("migration 0015 only touches key_* tables, adds, is safe twice, and runs af
   assert.match(statements[0], /DEFAULT 'vip_box' NOT NULL/);
 
   const journal = JSON.parse(fs.readFileSync(path.join(ROOT, "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string; when: number }> };
-  const mine = journal.entries.find((e) => e.tag === "0015_key_scent_path");
-  assert.ok(mine, "0015 is in the journal");
-  assert.equal(mine.idx, 15);
+  const mine = journal.entries.find((e) => e.tag === "0016_key_scent_path");
+  assert.ok(mine, "0016 is in the journal");
+  assert.equal(mine.idx, 16);
   // drizzle skips a migration whose `when` is older than the last one applied, so this one must be the newest.
-  for (const e of journal.entries) if (e !== mine) assert.ok(mine.when > e.when, `0015 runs after ${e.tag}`);
-  assert.ok(mine.when > 1796624000000, "after 0013 (1796620400000) and 0014 (1796624000000) on the in-store video branch");
+  for (const e of journal.entries) if (e !== mine) assert.ok(mine.when > e.when, `0016 runs after ${e.tag}`);
+  assert.ok(mine.when > 1796624000000, "after 0013 (1796620400000) and 0014 (1796624000000)");
 });
 
-test("migration 0015 on a database that already has gift box requests: every one is kept, as a VIP box already theirs", async (t) => {
+test("migration 0016 on a database that already has gift box requests: every one is kept, as a VIP box already theirs", async (t) => {
   // Runs against a real Postgres (PGlite, in memory) when it is installed; it is a local dev tool, not a dependency.
   const mod = await import("@electric-sql/pglite" as string).catch(() => null);
   if (!mod) return t.skip("@electric-sql/pglite is not installed (npm install --no-save @electric-sql/pglite)");
@@ -438,7 +445,7 @@ test("migration 0015 on a database that already has gift box requests: every one
     .readdirSync(path.join(ROOT, "drizzle"))
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
     .sort();
-  for (const f of files.filter((f) => f < "0015")) await run(f);
+  for (const f of files.filter((f) => f < "0016")) await run(f);
   // The live database as it is today: two members asked for the gift box (one already sent), one never did.
   await pg.exec(`
     insert into key_members (id, member_no, clerk_user_id, status) values
@@ -450,10 +457,10 @@ test("migration 0015 on a database that already has gift box requests: every one
       ('cccccccc-cccc-4ccc-8ccc-ccccccccccc2', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'sent', '{"address1":"2 Second St","city":"LA","zip":"90002"}', 'card', '2026-12-02T18:00:00Z');
   `);
   const before = (await pg.query(`select id, member_id, status, ship_to, requested_from, created_at from key_gift_box_requests order by id`)).rows;
-  await run("0015_key_scent_path.sql");
+  await run("0016_key_scent_path.sql");
   const snap = async () => (await pg.query(`select id, member_id, status, ship_to, requested_from, created_at, kind, scent, scent_variant_id from key_gift_box_requests order by id`)).rows as Array<Record<string, unknown>>;
   const first = await snap();
-  await run("0015_key_scent_path.sql"); // twice: must not error or change anything
+  await run("0016_key_scent_path.sql"); // twice: must not error or change anything
   const second = await snap();
   assert.deepEqual(second, first, "the second run changes nothing");
   assert.equal(first.length, 2, "no request was lost or added");

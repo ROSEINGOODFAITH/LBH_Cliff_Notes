@@ -5,6 +5,7 @@ import { Chk } from "./key-ui";
 import { IconBottle, IconChevron, IconGift, IconVideo, LockGauge } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { boxCount, pathCopy, pathFigures, type MonthScent, type PathState } from "@/lib/key/path";
+import { FindYourStore, InStoreFinePrint } from "./gift-key-points";
 
 /**
  * "Your path" building blocks, shared by onboarding, /key/path and My Card so
@@ -249,17 +250,14 @@ export function PathStops({
           </span>
         }
         title={copy.video.title}
-        sub={`Get paid ${f.videoBonus} per approved video.`}
+        sub={state.video === "approved" ? "Your video is approved." : state.video === "in_review" ? "Your video is with us." : `Get paid ${f.videoBonus} per approved video.`}
         note="Only approved videos are paid"
-        chip={state.videoDone ? null : <span className="p-chip is-plain">{f.videoBonus}</span>}
+        chip={state.video === "approved" ? null : <span className="p-chip is-plain">{state.video === "in_review" ? "In review" : f.videoBonus}</span>}
       >
         <b style={{ color: "#1a1714" }}>{copy.videoRule}</b>
-        <ul>
-          {copy.videoDetail.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-        {videoBody && <div style={{ marginTop: 10 }}>{videoBody}</div>}
+        <FindYourStore />
+        <InStoreFinePrint label="The rules" open />
+        {videoBody && <div style={{ marginTop: 4 }}>{videoBody}</div>}
       </Stop>
     </ol>
   );

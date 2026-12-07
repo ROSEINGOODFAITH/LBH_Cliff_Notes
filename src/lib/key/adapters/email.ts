@@ -18,7 +18,7 @@
  * invite link nor the message body is ever logged.
  */
 import { KEY_CONFIG } from "../config";
-import { pathFigures, videoRules, type PathFigures } from "../path";
+import { pathFigures, type PathFigures } from "../path";
 import { envSet } from "./mode";
 
 export interface KeyEmailMessage {
@@ -71,9 +71,7 @@ export const APPROVAL_EMAIL_FROM_NAME = "Laurel Bath House";
  * The only numbers the email may show: the link rate, the Ulta receipt rate,
  * the in-store video bonus, the bottles that unlock the VIP Ulta box, how many
  * top sellers split the pot and the pot's rate. All of them come from
- * pathFigures() (path.ts), which reads KEY_CONFIG; the Ulta receipt rate and
- * the video bonus arrive in config with the Ulta work, and until that is
- * merged David's approved figures stand in there.
+ * pathFigures() (path.ts), which reads KEY_CONFIG.
  */
 export function approvalEmailFigures(): PathFigures {
   return pathFigures();
@@ -91,7 +89,7 @@ export function approvalEmailBenefits(): Array<[string, string]> {
     ["Get paid on every bottle you sell:", `${f.linkRate} through your link, ${f.ultaRate} on Ulta receipts.`],
     ["Pick your scent, on the House:", "we send it."],
     [`Sell ${bottles}:`, `your ${KEY_CONFIG.path.vipBoxName} unlocks.`],
-    [`${f.videoBonus} per approved video`, `filmed inside ${videoRules().where}. Only approved videos are paid.`],
+    [`${f.videoBonus} per approved video`, `filmed inside ${KEY_CONFIG.inStoreVideo.selectStores}. Only approved videos are paid.`],
     ["The pot:", `Laurel Bath House adds ${f.potRate} of every sale, and every quarter the top ${f.topN} sellers split it.`],
     ["The Big Win:", "if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale."],
   ];

@@ -65,7 +65,7 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
                       <span className="a-dim" style={{ fontSize: 12 }}>off</span>
                     ) : (
                       <form action={codeAction} className="flex justify-end" style={{ gap: 8 }}>
-                        <input type="hidden" name="id" value={link.id} />
+                        <input type="hidden" name="rowId" value={link.id} />
                         <button className="a-btn a-btn-gold" name="op" value="rotate" type="submit" aria-label={`Rotate ${link.code}`}>Rotate</button>
                         <button className="a-btn a-btn-warn" name="op" value="disable" type="submit" aria-label={`Disable ${link.code}`}>Disable</button>
                       </form>

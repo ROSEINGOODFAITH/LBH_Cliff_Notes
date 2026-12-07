@@ -140,7 +140,7 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                   </div>
                   {tab !== "sent" && (
                     <form action={giftBoxAction} className="flex flex-wrap justify-end" style={{ gap: 8, marginLeft: "auto" }}>
-                      <input type="hidden" name="id" value={g.id} />
+                      <input type="hidden" name="rowId" value={g.id} />
                       <input type="hidden" name="tab" value={tab} />
                       {live && !g.shopifyDraftOrderId && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Create draft order</button>}
                       <button type="submit" name="op" value="sent" className="a-btn a-btn-gold a-btn-lg">Mark sent</button>

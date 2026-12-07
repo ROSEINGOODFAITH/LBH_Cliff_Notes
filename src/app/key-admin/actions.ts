@@ -18,6 +18,11 @@ const s = (fd: FormData, k: string) => {
   const t = typeof v === "string" ? v.trim() : "";
   return t.length ? t : null;
 };
+/**
+ * The row a form acts on. The hidden field is named "rowId", never "id": a form control named "id" shadows the
+ * form's own id, and React then drops which button was pressed (so "Not now" would run as "Approve").
+ */
+const rowId = (fd: FormData) => s(fd, "rowId") ?? s(fd, "id");
 const dollars = (v: string | null): number | null => {
   if (!v) return null;
   const n = Number.parseFloat(v.replace(/[$,\s]/g, ""));
@@ -30,7 +35,7 @@ const who = async () => (await requireTeamMember()).email ?? "team";
 
 export async function reviewHeldAction(fd: FormData) {
   const by = await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const res = id ? await reviewHeldSale(id, s(fd, "decision") === "approve", by) : { message: "Missing sale." };
   revalidatePath("/key-admin/held");
   go("/key-admin/held", res.message);
@@ -40,7 +45,7 @@ export async function reviewHeldAction(fd: FormData) {
 
 export async function codeAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const back = s(fd, "back") ?? "/key-admin/codes";
   if (!id) go(back, "Missing code.");
   const res = s(fd, "op") === "rotate" ? await rotateCode(id!) : await disableCode(id!);
@@ -52,7 +57,7 @@ export async function codeAction(fd: FormData) {
 
 export async function reviewReceiptAction(fd: FormData) {
   const by = await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id) {
     if (s(fd, "decision") === "approve") {
       if (fd.get("mini") === "ship") await setMiniStatus(id, "to_ship");
@@ -66,7 +71,7 @@ export async function reviewReceiptAction(fd: FormData) {
 
 export async function miniShippedAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id) await setMiniStatus(id, "shipped");
   revalidatePath("/key-admin/receipts");
   go("/key-admin/receipts?tab=minis");
@@ -76,7 +81,7 @@ export async function miniShippedAction(fd: FormData) {
 
 export async function reviewPostAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id) {
     const ad = s(fd, "ad");
     await reviewPost(id, s(fd, "decision") !== "reject", ad === "yes" ? true : ad === "no" ? false : null, s(fd, "note"));
@@ -133,7 +138,7 @@ export async function approvePayAllAction() {
 
 export async function markPaidAction(fd: FormData) {
   const by = await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id) await markPayoutPaid(id, by);
   revalidatePath("/key-admin/payouts");
   go("/key-admin/payouts");
@@ -141,7 +146,7 @@ export async function markPaidAction(fd: FormData) {
 
 export async function refreshBatchAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const res = id ? await refreshBatch(id) : { message: "Missing batch." };
   revalidatePath("/key-admin/payouts");
   go("/key-admin/payouts", res.message);
@@ -176,7 +181,7 @@ export async function createDropAction(fd: FormData) {
 
 export async function closeDropAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id) await closeDrop(id);
   revalidatePath("/key-admin/drops");
   go("/key-admin/drops");
@@ -196,7 +201,7 @@ export async function loungePostAction(fd: FormData) {
 
 export async function loungeModerateAction(fd: FormData) {
   const by = await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const op = s(fd, "op");
   const back = s(fd, "back") ?? "/key-admin/lounge";
   if (id) {
@@ -220,7 +225,7 @@ export async function loungeModerateAction(fd: FormData) {
 
 export async function giftBoxAction(fd: FormData) {
   const by = await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const tab = s(fd, "tab") === "boxes" ? "?tab=boxes" : "";
   let msg: string | undefined;
   if (id) {
@@ -245,7 +250,7 @@ export async function saveMonthScentsAction(fd: FormData) {
 
 export async function grantKeysAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const grant = Number.parseInt(s(fd, "grant") ?? "0", 10);
   const next = id && Number.isFinite(grant) && grant !== 0 && Math.abs(grant) <= 100 ? await grantKeys(id, grant) : null;
   revalidatePath("/key-admin/members");
@@ -254,7 +259,7 @@ export async function grantKeysAction(fd: FormData) {
 
 export async function memberStatusAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   const status = s(fd, "status");
   if (id && (status === "active" || status === "paused" || status === "removed")) await setMemberStatus(id, status);
   revalidatePath("/key-admin/members");
@@ -263,7 +268,7 @@ export async function memberStatusAction(fd: FormData) {
 
 export async function waitlistAction(fd: FormData) {
   await who();
-  const id = s(fd, "id");
+  const id = rowId(fd);
   if (id && s(fd, "op") === "decline") {
     await declineWaitlist(id);
     revalidatePath("/key-admin/waitlist");

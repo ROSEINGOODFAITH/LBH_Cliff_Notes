@@ -945,7 +945,7 @@ test("migration 0011 only adds to key_invites and is safe to run on a live datab
   assert.match(statements[9], /WHERE i\."waitlist_id" IS NULL/);
   for (const col of ["waitlist_id", "email_status", "email_error", "emailed_at", "link_kind", "link_note", "clerk_invitation_id", "clerk_invitation_url"]) assert.ok(sql.includes(`ADD COLUMN IF NOT EXISTS "${col}"`), col);
   const journal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string; when: number }> };
-  // Found by name, not "the last one": later migrations (0013, 0014, 0015 …) are listed after it.
+  // Later migrations follow it (0013, 0014, 0016 …): find it by name instead of assuming it is the last one.
   const at = journal.entries.findIndex((e) => e.tag === "0011_key_approval_email");
   assert.ok(at > 0, "0011 is in the journal");
   assert.ok(journal.entries[at].when > journal.entries[at - 1].when, "runs after 0010");

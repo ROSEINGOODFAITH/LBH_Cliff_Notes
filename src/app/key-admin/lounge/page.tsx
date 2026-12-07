@@ -26,7 +26,7 @@ const Flag = () => (
 function Op({ id, op, children, tone, back }: { id: string; op: string; children: ReactNode; tone?: "gold" | "warn"; back: string }) {
   return (
     <form action={loungeModerateAction}>
-      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="rowId" value={id} />
       <input type="hidden" name="back" value={back} />
       <button type="submit" name="op" value={op} className={`a-btn ${tone === "gold" ? "a-btn-gold" : tone === "warn" ? "a-btn-warn" : ""}`}>
         {children}
@@ -40,7 +40,7 @@ function ReplyAsLbh({ id, back }: { id: string; back: string }) {
     <details>
       <summary className="a-btn a-btn-gold">Reply as LBH</summary>
       <form action={loungeModerateAction} className="flex" style={{ gap: 8, paddingTop: 8, minWidth: 260 }}>
-        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="rowId" value={id} />
         <input type="hidden" name="back" value={back} />
         <label className="k-sr" htmlFor={`rl-${id}`}>Reply as Laurel Bath House</label>
         <input id={`rl-${id}`} className="a-input a-input-sm" name="body" required maxLength={KEY_CONFIG.lounge.maxReplyChars} placeholder="Reply as Laurel Bath House…" />
@@ -271,7 +271,7 @@ export default async function AdminLoungePage({ searchParams }: { searchParams: 
                   <details>
                     <summary className="a-btn" style={{ width: "fit-content" }}>Edit time</summary>
                     <form action={loungeModerateAction} className="flex" style={{ gap: 8, paddingTop: 8 }}>
-                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="rowId" value={p.id} />
                       <input type="hidden" name="back" value={back} />
                       <label className="k-sr" htmlFor={`rs-${p.id}`}>New time (Pacific)</label>
                       <input id={`rs-${p.id}`} className="a-input a-input-sm" type="datetime-local" name="scheduledFor" required />

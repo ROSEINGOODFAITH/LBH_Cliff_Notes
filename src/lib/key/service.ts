@@ -12,7 +12,7 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
+import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInstoreVideos, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
@@ -385,11 +385,14 @@ export async function postStats(postId: string) {
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
       bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
+      // The same earnings, grouped for display: orders through the link or code (net of their refunds), and approved Ulta receipts.
+      orderedCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} in ('shopify', 'adjustment') then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
+      receiptCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
       paid: sql<number>`coalesce(sum(case when ${keyAttributedOrders.payoutId} is not null then 1 else 0 end), 0)`,
     })
     .from(keyAttributedOrders)
     .where(and(eq(keyAttributedOrders.postId, postId), CREDITED));
-  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), anyPaid: n(row?.paid) > 0 };
+  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), orderedCents: n(row?.orderedCash), receiptCents: n(row?.receiptCash), anyPaid: n(row?.paid) > 0 };
 }
 
 export async function listPostQueue() {
@@ -521,17 +524,23 @@ export async function memberEarnings(memberId: string, now = new Date()) {
       .select({ orderedAt: keyAttributedOrders.orderedAt, commissionCents: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId, status: keyAttributedOrders.status })
       .from(keyAttributedOrders)
       .where(eq(keyAttributedOrders.memberId, memberId)),
-    db.select({ cashCents: keyPayouts.cashCents, status: keyPayouts.status }).from(keyPayouts).where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "quarterly_bonus"))),
+    db
+      .select({ kind: keyPayouts.kind, cashCents: keyPayouts.cashCents, creditCents: keyPayouts.creditCents, status: keyPayouts.status })
+      .from(keyPayouts)
+      .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"]))),
   ]);
   const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
-  const bonusCents = bonus.reduce((t, b) => t + b.cashCents, 0);
+  const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0);
+  /** Approved invite bonuses: flat LBH store credit (never cash, never the +25%). */
+  const inviteCreditCents = bonus.filter((b) => b.kind === "invite_bonus").reduce((t, b) => t + b.creditCents, 0);
   return {
-    /** "Total earned": commission net of refunds + quarterly bonuses awarded. */
-    totalCents: s.totalCents + bonusCents,
+    /** "Total earned": commission net of refunds + quarterly bonuses awarded + invite bonus store credit. */
+    totalCents: s.totalCents + bonusCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
     paidCents: s.paidCents,
     bonusCents,
+    inviteCreditCents,
     asCreditCents: storeCreditValue(Math.max(0, s.payableCents)),
   };
 }
@@ -795,9 +804,14 @@ export async function getShipRequests(memberId: string): Promise<{ scent: KeyGif
 
 /** Where a member stands on the path: their scent, the box and the lifetime count it unlocks on. */
 export async function getPath(memberId: string): Promise<PathState & { lifetimeBottles: number }> {
-  const [ship, lifetimeBottles] = await Promise.all([getShipRequests(memberId), memberBottles(memberId)]);
-  // MERGE SLOT: once the in-store video work is merged, pass videoDone: true when this member's in-store video is approved.
-  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles }), lifetimeBottles };
+  const [ship, lifetimeBottles, videos] = await Promise.all([
+    getShipRequests(memberId),
+    memberBottles(memberId),
+    // Their in-store video, if they sent one: approved wins over waiting; a declined one leaves the stop open.
+    db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(and(eq(keyInstoreVideos.memberId, memberId), inArray(keyInstoreVideos.status, ["requested", "approved"]))),
+  ]);
+  const video = videos.some((v) => v.status === "approved") ? "approved" : videos.length ? "in_review" : "open";
+  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles, video }), lifetimeBottles };
 }
 
 /** The member's VIP box request, if any (kept under its old name for callers that only ask "is there a box?"). */

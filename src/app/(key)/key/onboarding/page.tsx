@@ -79,11 +79,16 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <div style={{ color: "#1a1714" }}>
             <PathStops state={path} scentImage={picked?.image} />
           </div>
-          <div className="flex items-center justify-center" style={{ gap: 6, fontSize: 12, color: "#4f4840" }}>
-            <InfoDot />{" "}
-            <Link href="/key/details" className="k-u flex items-center" style={{ minHeight: 32 }}>
-              Terms apply
+          <div className="flex items-center justify-between" style={{ gap: 10, fontSize: 13, color: "#4f4840" }}>
+            <Link href="/key/guide" className="k-u flex items-center" style={{ minHeight: 44, fontWeight: 600 }}>
+              What not to do · the guide
             </Link>
+            <span className="flex items-center" style={{ gap: 6 }}>
+              <InfoDot />{" "}
+              <Link href="/key/details" className="k-u flex items-center" style={{ minHeight: 44 }}>
+                Terms apply
+              </Link>
+            </span>
           </div>
           <form action={finishOnboardingAction} style={{ marginTop: "auto" }}>
             <button type="submit" className="k-pill">

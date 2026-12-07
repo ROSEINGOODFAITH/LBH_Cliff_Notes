@@ -17,6 +17,10 @@
  * (quarterlyBonus.potRateOfArmySales) IS shown wherever the pot is explained,
  * always as something Laurel Bath House adds on top of what creators earn.
  * Screens read it through potRateLabel() in bonus.ts, never a typed "5%".
+ * Also by David's request: the Submit tracker shows "You earn 15%" / "You
+ * earn 25%". The path screens that replaced the gift box step of onboarding
+ * ("Pick your scent", "Your path", the Home strip, My Card) show counts and
+ * dollars only: "2 of 5" and the in-store video bonus, never a percentage.
  */
 export const KEY_CONFIG = {
   /**
@@ -39,6 +43,14 @@ export const KEY_CONFIG = {
 
   /** Creator earns this share of every attributed sale's net value (subtotal after discounts, before tax + shipping). */
   commissionRate: 0.15, // PLACEHOLDER
+
+  /**
+   * DAVID'S DECISION (Dec 2026): an approved Ulta receipt pays the creator this
+   * share of the receipt amount. Link and code sales stay at commissionRate.
+   * Applied at the moment a receipt is approved; receipts approved before the
+   * change keep what they earned. A receipt bottle is still one Bottle Sold.
+   */
+  ultaReceiptCommissionRate: 0.25,
 
   /** The creator's audience gets this much off with their link/code. */
   shopperDiscountRate: 0.1, // PLACEHOLDER
@@ -119,6 +131,32 @@ export const KEY_CONFIG = {
     expiryDays: 7, // PLACEHOLDER
   },
 
+  /* -------------------------------------------- limited-time invite bonus */
+
+  /**
+   * DAVID'S DECISION (Dec 2026), a limited-time offer: when a creator you
+   * invited with one of your Keys sells their first bottle, you get a flat
+   * store-credit bonus. David approves each one by hand (Back Room → Posts);
+   * it is issued as LBH store credit in the normal payout batch. It is a
+   * bonus, not a sale: no Bottle Sold, no rank, nothing into the pot, and the
+   * store-credit "+25%" does NOT apply on top of it.
+   *
+   * To stop the offer: set `enabled` to false (badge and copy disappear, no
+   * new bonuses are created) or let `endsOn` pass. Bonuses already earned are
+   * still paid either way.
+   */
+  inviteBonus: {
+    /** Master switch. */
+    enabled: true,
+    /** Flat store credit to the inviter, per invited creator. */
+    bonusCents: 10_000,
+    /** First day of the offer (a Pacific day, like every date in this file: see timeZone at the top). A first sale before this day earns nothing: the offer is not retroactive. */
+    startsOn: "2026-12-06",
+    /** Last day of the offer: the invited creator's first sale must happen on or before the end of this day, Pacific time. Default: the end of Q4 2026. */
+    endsOn: "2026-12-31",
+    maxDeclineReasonChars: 300,
+  },
+
   /* --------------------------------------------------------------- codes */
 
   codes: {
@@ -189,6 +227,41 @@ export const KEY_CONFIG = {
     ocrMinConfidence: 0.8, // PLACEHOLDER
   },
 
+  /* ------------------------------------------------ in-store video bonus */
+
+  /**
+   * DAVID'S DECISION (terms he set in Nov 2026): a flat bonus for ONE video per
+   * creator, filmed inside an Ulta store that carries Laurel Bath House. David
+   * approves each one by hand in the Back Room (Posts). It is a bonus, not a
+   * sale: no Bottle Sold, no rank, nothing into the quarterly pot. Nothing
+   * pays automatically; it goes out with the normal payout batch.
+   */
+  inStoreVideo: {
+    /** The bonus for the one paid video. */
+    bonusCents: 20_000,
+    /** Paid videos per creator, ever. Enforced on the server and in the database. */
+    maxPerCreator: 1,
+    /** Stated rule: the video is at least this long. Checked by eye when approving. */
+    minSeconds: 8,
+    /** Laurel Bath House approves (or declines) within this many days. */
+    approveWithinDays: 3,
+    /** Paid within this many days of the creator sending it in, once approved: the bonus clears for the next payout batch on this day. */
+    payDaysAfterRequest: 3,
+    /** Where LBH may use the video. */
+    usage: "social only",
+    /**
+     * Which stores count: the Ulta stores that carry Laurel Bath House, i.e. the
+     * door list in src/lib/key/ulta-doors.ts (the same list as the website's
+     * store locator). The creator picks from that list and the server refuses
+     * any other store number. The app cannot see where a video was filmed, so
+     * David's approval is still the check.
+     */
+    selectStores: "a Laurel Bath House Ulta store",
+    /** Public store locator on the website ("Find your store"). */
+    storeLocatorUrl: "https://www.laurelbathhouse.com/pages/ulta-locator",
+    maxDeclineReasonChars: 300,
+  },
+
   /* ------------------------------------------------------------ gift box */
 
   giftBox: {
@@ -207,9 +280,8 @@ export const KEY_CONFIG = {
    *   2. Sell 5 bottles. Your VIP Ulta box unlocks.
    *   3. Film inside Ulta. Get paid for each approved video (open from day one).
    * The video bonus itself (amount, one per creator, minimum length) lives in
-   * `inStoreVideo`, added by the in-store video work; screens read it through
-   * pathFigures() / videoRules() in path.ts, which fall back to David's
-   * approved terms until that work is merged.
+   * `inStoreVideo` above; the path reads it through pathFigures() in path.ts
+   * and the fine print in instore.ts, so the words match Submit exactly.
    */
   path: {
     /**
@@ -219,7 +291,7 @@ export const KEY_CONFIG = {
      * Enforced on the server when the box is claimed.
      */
     vipBoxUnlockBottles: 5,
-    /** What the gift box (giftBox below) is called in this flow. */
+    /** What the gift box (giftBox above) is called in this flow. */
     vipBoxName: "VIP Ulta box",
     /** How many scents the "Pick your scent" screen offers. */
     scentSlots: 4,
