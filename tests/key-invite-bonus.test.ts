@@ -30,15 +30,15 @@ const at = (iso: string) => new Date(iso);
 const sale = (id: string, iso: string, v: Partial<InviteSaleRow> = {}): InviteSaleRow => ({ id, source: "shopify", status: "credited", bottles: 1, orderedAt: at(iso), shopifyOrderId: `o-${id}`, ...v });
 const refund = (of: InviteSaleRow, bottles: number): InviteSaleRow => ({ id: `${of.id}-r`, source: "adjustment", status: "credited", bottles: -bottles, orderedAt: of.orderedAt, shopifyOrderId: of.shopifyOrderId });
 
-test("the offer: $100 store credit, on by default, ends Dec 31 2026 end of day Pacific (David's decision)", () => {
+test("the offer: $50 store credit, on by default, ends Dec 31 2026 end of day Pacific (David's decision)", () => {
   const c = KEY_CONFIG.inviteBonus;
   assert.equal(c.enabled, true);
-  assert.equal(c.bonusCents, 10_000);
+  assert.equal(c.bonusCents, 5_000);
   assert.equal(c.endsOn, "2026-12-31");
   assert.equal(KEY_CONFIG.timeZone, "America/Los_Angeles");
-  assert.equal(inviteBonusLabel(), "$100");
+  assert.equal(inviteBonusLabel(), "$50");
   assert.equal(inviteBonusEndsLabel(), "Dec 31");
-  assert.equal(inviteBonusLine(), "Limited time: when your invite sells their first bottle, you get $100 in store credit.");
+  assert.equal(inviteBonusLine(), "Limited time: when your invite sells their first bottle, you get $50 in store credit.");
 });
 
 test("the end date is the end of Dec 31 in Pacific time, to the second", () => {
@@ -137,11 +137,12 @@ test("one bonus per invited creator: the database allows one row and one payout 
   }
 });
 
-test("approved = a flat $100 of store credit for the inviter: no +25%, never cash, whatever their payout method", () => {
-  const p = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: KEY_CONFIG.inviteBonus.bonusCents, now });
+test("approved = a flat store credit for the inviter, the configured amount: no +25%, never cash, whatever their payout method", () => {
+  const amount = KEY_CONFIG.inviteBonus.bonusCents;
+  const p = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: amount, now });
   assert.equal(p.method, "store_credit");
-  assert.equal(p.creditCents, 10_000);
-  assert.notEqual(p.creditCents, storeCreditValue(10_000)); // not $125
+  assert.equal(p.creditCents, amount);
+  assert.notEqual(p.creditCents, storeCreditValue(amount)); // no +25% on top
   assert.equal(p.cashCents, 0);
   assert.equal(p.status, "pending"); // waits for the payout batch David signs off
   assert.equal(p.payableOn, now);

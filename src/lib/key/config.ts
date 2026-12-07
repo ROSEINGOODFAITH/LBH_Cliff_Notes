@@ -147,8 +147,8 @@ export const KEY_CONFIG = {
   inviteBonus: {
     /** Master switch. */
     enabled: true,
-    /** Flat store credit to the inviter, per invited creator. */
-    bonusCents: 10_000,
+    /** Flat store credit to the inviter, per invited creator. DAVID'S DECISION (Dec 6 2026): $50 (first set at $100). */
+    bonusCents: 5_000,
     /** First day of the offer (a Pacific day, like every date in this file: see timeZone at the top). A first sale before this day earns nothing: the offer is not retroactive. */
     startsOn: "2026-12-06",
     /** Last day of the offer: the invited creator's first sale must happen on or before the end of this day, Pacific time. Default: the end of Q4 2026. */
