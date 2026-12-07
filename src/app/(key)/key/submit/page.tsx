@@ -2,7 +2,6 @@ import { BackLink, Cap, Chk, KeyShell, LinkText } from "@/components/key/key-ui"
 import { CopyButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyDay } from "@/lib/key/time";
-import { formatMoney } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -16,6 +15,9 @@ import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
 import { inStoreBonusLabel } from "@/lib/key/instore";
 import { memberInStore } from "@/lib/key/instore-service";
 import Link from "next/link";
+import { KeyIconDefs } from "@/components/key/key-icons";
+import { appOrigin } from "@/lib/key/session";
+import { PostTracker } from "./tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +25,7 @@ export const dynamic = "force-dynamic";
 export default async function SubmitPage() {
   const { member } = await requireKeyMember();
   const post = (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
-  const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
+  const [link, stats, drop, lounge, inStore, origin] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id), appOrigin()]);
   const inStoreView: InStoreView = inStore.live
     ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
     : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
@@ -43,6 +45,7 @@ export default async function SubmitPage() {
 
   return (
     <KeyShell active="/key/submit" loungeNew={lounge.count}>
+      <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key" label="Back to Home" />
@@ -138,48 +141,8 @@ export default async function SubmitPage() {
           })}
         </ol>
 
-        <section className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: 20, gap: 14 }}>
-          <div className="flex items-center justify-between">
-            <span className="flex items-center" style={{ gap: 8, fontSize: 12, fontWeight: 600, letterSpacing: ".08em", color: "#f3dc9c" }}>
-              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: "#4ade80", boxShadow: "0 0 0 4px rgba(74,222,128,.2)" }} />
-              LIVE
-            </span>
-            <span style={{ fontSize: 12, color: "#8f8576" }}>Updated just now</span>
-          </div>
-          <div className="flex items-end justify-between">
-            <div className="flex flex-col" style={{ gap: 2 }}>
-              <span style={{ fontSize: 13, color: "#b3a998" }}>{KEY_CONFIG.terms.metric} · this post</span>
-              <span className="k-ser" style={{ fontSize: 54, lineHeight: "52px" }}>
-                {stats.bottles.toLocaleString("en-US")}
-              </span>
-            </div>
-            <span className="flex flex-col items-end" style={{ gap: 2 }}>
-              <span style={{ fontSize: 13, color: "#b3a998" }}>Earned</span>
-              <span className="k-goldt" style={{ fontSize: 26, fontWeight: 600 }}>
-                {formatMoney(stats.cashCents, { whole: true })}
-              </span>
-            </span>
-          </div>
-          <div className="flex flex-col" style={{ borderTop: "1px solid #2e2924", paddingTop: 4 }}>
-            {[
-              ["Ordered", "Through your link or code", stats.ordered],
-              ["Ulta receipts", "Fans uploaded their receipt", stats.receipts],
-            ].map(([t, sub, v], i) => (
-              <div key={String(t)} className="flex items-center justify-between" style={{ minHeight: 48, borderTop: i ? "1px solid #2e2924" : undefined }}>
-                <span className="flex flex-col" style={{ gap: 2 }}>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>{t}</span>
-                  <span style={{ fontSize: 12, color: "#8f8576" }}>{sub}</span>
-                </span>
-                <span className="k-ser" style={{ fontSize: 30, lineHeight: "30px" }}>
-                  {v}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>
-          Ulta fans send their receipt at <span className="k-mono">/r/{word}?p={post.postNumber}</span> so it counts to this post. Payouts go out after sign-off.
-        </div>
+        <PostTracker stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} />
+        <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
         <form action={newPostLinkAction} style={{ marginTop: "auto" }}>
           <button type="submit" className="k-pill" disabled={post.status === "draft" && !anyLocked}>
             Submit another post

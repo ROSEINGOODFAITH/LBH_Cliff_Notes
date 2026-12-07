@@ -109,10 +109,11 @@ export function inStoreDoorCount(): number {
 /** The fine print, one short line each. Shown behind a tap, never on the face of a screen. */
 export function inStoreFinePrint(c: typeof KEY_CONFIG.inStoreVideo = KEY_CONFIG.inStoreVideo): string[] {
   return [
+    `${inStoreBonusLabel(c.bonusCents)} per approved video. Only approved videos are paid.`,
     `One paid video per creator.`,
     `Filmed inside ${c.selectStores}.`,
     `${c.minSeconds} seconds or longer.`,
-    `We approve it first, within ${c.approveWithinDays} days.`,
+    `We approve or decline it within ${c.approveWithinDays} days.`,
     `Paid within ${c.payDaysAfterRequest} days of posting, once approved.`,
     `We may share it on social. Social only.`,
     `Nothing is required. Post only if you want to.`,

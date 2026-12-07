@@ -22,7 +22,7 @@ test("the in-store video bonus is $200, one per creator, 8 seconds or longer (Da
   assert.equal(c.approveWithinDays, 3);
   assert.equal(c.payDaysAfterRequest, 3);
   const fine = inStoreFinePrint().join(" ");
-  for (const must of ["One paid video per creator", "8 seconds or longer", "approve it first", "Social only", "Nothing is required", "a Laurel Bath House Ulta store"]) assert.ok(fine.includes(must), must);
+  for (const must of ["$200 per approved video. Only approved videos are paid.", "One paid video per creator", "8 seconds or longer", "approve or decline it within 3 days", "Social only", "Nothing is required", "a Laurel Bath House Ulta store"]) assert.ok(fine.includes(must), must);
   assert.equal(inStoreDoorCount(), ULTA_DOORS.length); // the store count is read from the list, never typed in
 });
 

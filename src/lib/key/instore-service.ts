@@ -47,7 +47,7 @@ export async function requestInStoreVideo(member: KeyMember, postId: string | nu
     .returning({ id: keyInstoreVideos.id });
   // Lost a race with a second tap: the other request is the one that counts.
   if (!inserted.length) return refuse("already_waiting");
-  return { ok: true, message: "Sent. We'll check it and get back to you." };
+  return { ok: true, message: "Sent for approval. Paid only once Laurel Bath House approves it." };
 }
 
 export interface MemberInStore {

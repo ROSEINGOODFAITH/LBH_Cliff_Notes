@@ -380,11 +380,14 @@ export async function postStats(postId: string) {
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
       bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
+      // The same earnings, grouped for display: orders through the link or code (net of their refunds), and approved Ulta receipts.
+      orderedCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} in ('shopify', 'adjustment') then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
+      receiptCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
       paid: sql<number>`coalesce(sum(case when ${keyAttributedOrders.payoutId} is not null then 1 else 0 end), 0)`,
     })
     .from(keyAttributedOrders)
     .where(and(eq(keyAttributedOrders.postId, postId), CREDITED));
-  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), anyPaid: n(row?.paid) > 0 };
+  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), orderedCents: n(row?.orderedCash), receiptCents: n(row?.receiptCash), anyPaid: n(row?.paid) > 0 };
 }
 
 export async function listPostQueue() {

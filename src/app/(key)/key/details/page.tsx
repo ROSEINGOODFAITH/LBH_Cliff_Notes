@@ -82,7 +82,7 @@ export default async function DetailsPage() {
           </Row>
           <Row title="In-store video">
             <span>
-              Post a video filmed inside {c.inStoreVideo.selectStores} and we pay a <b>{inStoreBonusLabel()} bonus</b>. One per creator, {c.inStoreVideo.minSeconds} seconds or longer, approved by us first.
+              Post a video filmed inside {c.inStoreVideo.selectStores} and we pay <b>{inStoreBonusLabel()} per approved video</b>. Only approved videos are paid. One per creator, {c.inStoreVideo.minSeconds} seconds or longer.
             </span>
             <span>Paid within {c.inStoreVideo.payDaysAfterRequest} days of posting, once approved. Social use only. Nothing is required.</span>
             <FindYourStore />

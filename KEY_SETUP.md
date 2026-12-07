@@ -217,12 +217,40 @@ required).
   you approve.
 - It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the quarterly bonus.
 
+Creators are told plainly, wherever the $200 appears: "$200 per approved video. Only approved
+videos are paid."
+
+**Submit tracker**: the live card on Submit shows "You earn 15%" on orders, a highlighted
+Ulta receipts row ("Ulta bonus · You earn 25%"), a "Copy my receipt link" button (the full
+public `/r/<word>?p=<n>` link for that post, built from `KEY_APP_URL` or the request host),
+and the $200 in-store video callout beside it.
+
+**Limited-time invite bonus: $100 store credit** (`inviteBonus` in config).
+- When a creator invited with a member's Key sells their first bottle, the inviter gets $100
+  in LBH store credit, once you approve it. One per invited creator. House invites pay nobody.
+- "First bottle" means a sale that counts: credited, past the 3-day check, not refunded. If
+  the first sale is refunded before you approve, there is no bonus; their next sale that
+  counts can bring it back. The first sale has to happen between `startsOn` and the end of
+  `endsOn` (default Dec 31, 2026), Pacific time. It is not retroactive.
+- To stop it: set `enabled: false`, or change `endsOn`. The badge and every line about it
+  disappear on their own. Bonuses already earned are still paid.
+- You: **Back Room → Posts → Invite bonuses**. Each row shows the inviter, the invited
+  creator, the qualifying sale, and anything worth a second look (the buyer looks like either
+  creator, it is their only sale, the two accounts share an email, payout account or
+  address). Nothing is declined for you. There is no timer: rows are found when you open the
+  queue, and when the inviter opens Share Key.
+- Approving queues $100 of store credit for the inviter: flat, no +25%, store credit whatever
+  their payout method. It is issued with the next batch on **Payouts** ("Approve & pay all");
+  with Shopify in mock mode it reads "ready — pay by hand".
+- It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the pot.
+
 **The guide**: `/key/guide` ("What not to do"), linked from the gift box step, Submit and My
 Card. All of its copy is in `src/lib/key/guide.ts`.
 
-**Migration**: `drizzle/0013_key_instore_videos.sql` creates one new table,
-`key_instore_videos`, and two indexes. It only adds, can run twice, and touches no existing
-table.
+**Migrations**: `drizzle/0013_key_instore_videos.sql` creates one new table,
+`key_instore_videos`, and two indexes. `drizzle/0014_key_invite_bonuses.sql` creates
+`key_invite_bonuses` with its indexes and adds one nullable column, `buyer_flags`, to
+`key_attributed_orders`. Both only add, can run twice, and change no existing row.
 
 ## Checks
 

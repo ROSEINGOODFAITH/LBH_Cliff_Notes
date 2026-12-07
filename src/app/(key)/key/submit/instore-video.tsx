@@ -40,9 +40,15 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, app
           <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
             In-store video{elsewhere}
           </span>
-          <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{approved ? `${bonus} approved` : "Sent. We're checking it."}</span>
+          <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{approved ? `Approved. ${bonus} is yours.` : "Sent for approval."}</span>
           <span style={small}>
-            {approved ? (view.money === "paid" ? "Paid." : view.money === "ready" ? "Ready. It goes out with your next payout." : "Pending. It goes out with your next payout.") : `We get back to you within ${approveDays} days.`}
+            {approved
+              ? view.money === "paid"
+                ? "Paid."
+                : view.money === "ready"
+                  ? "Ready. It goes out with your next payout."
+                  : "Pending. It goes out with your next payout."
+              : `Paid only once Laurel Bath House approves it. We answer within ${approveDays} days.`}
           </span>
           {view.store && <span style={{ ...small, color: "#4f4840" }}>{view.store}</span>}
         </div>
@@ -58,7 +64,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, app
           <span id="instore-label" style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>
             Filmed inside Ulta
           </span>
-          <span style={small}>{bonus} bonus. One video.</span>
+          <span style={small}>{bonus} per approved video. Only approved videos are paid.</span>
         </div>
         <button
           type="button"
@@ -75,7 +81,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, app
 
       {view.status === "declined" && (
         <p role="status" style={{ margin: 0, padding: "10px 12px", borderRadius: 12, background: "#f3e2d8", ...small }}>
-          <b>Your last one wasn&apos;t approved.</b> {view.declineReason} You can send another.
+          <b>Not approved, so not paid.</b> {view.declineReason} You can send another.
         </p>
       )}
 
@@ -149,7 +155,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, app
           )}
           {!postHasLink && <span style={small}>Paste your post link above first.</span>}
           <button type="submit" className="k-pill" disabled={pending || !picked || !postHasLink}>
-            {pending ? "Sending…" : `Send for the ${bonus}`}
+            {pending ? "Sending…" : "Send for approval"}
           </button>
           {state && !state.ok && (
             <span role="alert" style={{ fontSize: 13, color: "#9a3412" }}>
