@@ -327,7 +327,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
         {[
           ["/key-admin/held", "Held sales", cc.held, "Code-only orders flagged as a possible leak"],
           ["/key-admin/receipts", "Receipts to review", cc.pendingReceipts, "Ulta receipts waiting on you"],
-          ["/key-admin/gift-boxes", "Gift boxes to send", boxes, KEY_CONFIG.giftBox.productTitle],
+          ["/key-admin/gift-boxes", "Ship list", boxes, "Scents and VIP boxes waiting to go out"],
           ["/key-admin/waitlist", "Waitlist", cc.waiting, "Creators asking for a Key"],
         ].map(([href, label, v, sub]) => (
           <Link key={String(href)} href={String(href)} className="a-card k-plain flex flex-col" style={{ gap: 4, color: "#f2e8d5" }}>

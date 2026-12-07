@@ -32,8 +32,8 @@ function SectionHead({ n, title, sub }: { n: number; title: string; sub: string 
 /**
  * "What not to do": the creator guide. Three skimmable sections and an
  * "Always" strip. No percentages or dollar figures on this page. Open to any
- * signed-in creator, including one who is still onboarding (the gift step
- * links here).
+ * signed-in creator, including one who is still onboarding (the last
+ * onboarding screen, "Your path", links here).
  */
 export default async function GuidePage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const sp = await searchParams;
@@ -42,7 +42,7 @@ export default async function GuidePage({ searchParams }: { searchParams: Promis
   const member = await getMemberByClerkId(user.userId);
   const isMember = Boolean(member && member.status !== "onboarding" && member.status !== "removed");
   const lounge = isMember ? await loungeUnread(member!) : { count: 0 };
-  const back = isMember ? BACK[sp.from ?? ""] ?? { href: "/key", label: "Back to Home" } : { href: "/key/onboarding?step=2", label: "Back to your gift box" };
+  const back = isMember ? BACK[sp.from ?? ""] ?? { href: "/key", label: "Back to Home" } : { href: "/key/onboarding?step=4", label: "Back to your path" };
   const g = GUIDE;
   const jump = [g.dont, g.hooks, g.angles];
 
@@ -156,7 +156,7 @@ export default async function GuidePage({ searchParams }: { searchParams: Promis
         </section>
 
         <Link href={isMember ? "/key/submit" : back.href} className="k-pill" style={{ marginTop: "auto" }}>
-          {isMember ? "Submit a post" : "Back to your gift box"}
+          {isMember ? "Submit a post" : "Back to your path"}
         </Link>
       </main>
     </KeyShell>

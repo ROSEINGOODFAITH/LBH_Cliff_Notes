@@ -18,6 +18,7 @@
  * invite link nor the message body is ever logged.
  */
 import { KEY_CONFIG } from "../config";
+import { pathFigures, type PathFigures } from "../path";
 import { envSet } from "./mode";
 
 export interface KeyEmailMessage {
@@ -67,40 +68,39 @@ export const APPROVAL_EMAIL_SUBJECT = "You're approved. Here's what your Key ope
 export const APPROVAL_EMAIL_FROM_NAME = "Laurel Bath House";
 
 /**
- * The only numbers the email may show (David approved these three for the
- * email): the link rate, the Ulta receipt rate and the in-store video bonus.
- * They are read from KEY_CONFIG where the key exists. The Ulta receipt rate
- * and the video bonus arrive in config with the Ulta work; until that is
- * merged the approved figures below stand in.
+ * The only numbers the email may show: the link rate, the Ulta receipt rate,
+ * the in-store video bonus, the bottles that unlock the VIP Ulta box, how many
+ * top sellers split the pot and the pot's rate. All of them come from
+ * pathFigures() (path.ts), which reads KEY_CONFIG.
  */
-export function approvalEmailFigures(): { linkRate: string; ultaRate: string; videoBonus: string; topN: number } {
-  const cfg = KEY_CONFIG as unknown as { commissionRate: number; ultaReceiptCommissionRate?: number; inStoreVideo?: { bonusCents?: number }; quarterlyBonus: { topN: number } };
-  const pct = (rate: number) => `${Math.round(rate * 100)}%`;
-  return {
-    linkRate: pct(cfg.commissionRate),
-    ultaRate: pct(cfg.ultaReceiptCommissionRate ?? 0.25),
-    videoBonus: `$${Math.round((cfg.inStoreVideo?.bonusCents ?? 20_000) / 100)}`,
-    topN: cfg.quarterlyBonus.topN,
-  };
+export function approvalEmailFigures(): PathFigures {
+  return pathFigures();
 }
 
-/** What the Key opens: [lead, rest]. Short on purpose. No other numbers, no promised outcomes. */
+/**
+ * What the Key opens: [lead, rest]. Short on purpose, and the same path every
+ * screen shows (scent, sell to unlock the box, the approved-video bonus). No
+ * other numbers, no promised outcomes.
+ */
 export function approvalEmailBenefits(): Array<[string, string]> {
   const f = approvalEmailFigures();
+  const bottles = `${f.unlockBottles} ${f.unlockBottles === 1 ? "bottle" : "bottles"}`;
   return [
     ["Get paid on every bottle you sell:", `${f.linkRate} through your link, ${f.ultaRate} on Ulta receipts.`],
-    ["A gift box on the House:", "the LBH Traveler Gift Box (5 travelers + 1 stick fragrance)."],
-    [`${f.videoBonus} for a video`, "filmed inside a Laurel Bath House Ulta store."],
-    ["The pot:", `every quarter the top ${f.topN} sellers split it.`],
+    ["Pick your scent, on the House:", "we send it."],
+    [`Sell ${bottles}:`, `your ${KEY_CONFIG.path.vipBoxName} unlocks.`],
+    [`${f.videoBonus} per approved video`, `filmed inside ${KEY_CONFIG.inStoreVideo.selectStores}. Only approved videos are paid.`],
+    ["The pot:", `Laurel Bath House adds ${f.potRate} of every sale, and every quarter the top ${f.topN} sellers split it.`],
     ["The Big Win:", "if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale."],
   ];
 }
 
 /**
- * The approval email: you're approved, what the Key opens (five short lines),
- * one button, it works once, when it expires. The only figures are the three
- * in approvalEmailFigures; "if … is ever sold" stays conditional; "Terms
- * apply." is always there. The link appears once in each version.
+ * The approval email: you're approved, what the Key opens (six short lines:
+ * the money, the three stops of the path, the pot, The Big Win), one button,
+ * it works once, when it expires. The only figures are the ones in
+ * approvalEmailFigures; "if … is ever sold" stays conditional; "Terms apply."
+ * is always there. The link appears once in each version.
  */
 export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number }): { subject: string; text: string; html: string } {
   const days = args.expiryDays ?? KEY_CONFIG.invites.expiryDays;
@@ -109,7 +109,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
   const opensLabel = "What your Key opens";
   const benefits = approvalEmailBenefits();
   const once = `It works once, and it is yours alone. It expires in ${days} day${days === 1 ? "" : "s"}, on ${emailDate(args.expiresAt)}.`;
-  const steps = "It takes about a minute: make your login, tell us where to send your gift box, and your link and your code are waiting.";
+  const steps = "It takes about a minute: make your login, pick your scent, and your link and your code are waiting.";
   const terms = "Terms apply.";
   const ignore = "If you didn't ask to join, you can ignore this email.";
 
@@ -156,7 +156,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
 <title>${esc(APPROVAL_EMAIL_SUBJECT)}</title>
 </head>
 <body style="margin:0;padding:0;background:#0b0a09;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#0b0a09;">Get paid on every bottle, a gift box on the House, and more. Your Key is inside.</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#0b0a09;">Get paid on every bottle, pick your scent on the House, and more. Your Key is inside.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#0b0a09;">
 <tr><td align="center" style="padding:24px 14px 34px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">

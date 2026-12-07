@@ -18,8 +18,9 @@
  * always as something Laurel Bath House adds on top of what creators earn.
  * Screens read it through potRateLabel() in bonus.ts, never a typed "5%".
  * Also by David's request: the Submit tracker shows "You earn 15%" / "You
- * earn 25%", and the gift box step of onboarding shows the two ways to earn
- * (link vs Ulta receipt) and the in-store video bonus.
+ * earn 25%". The path screens that replaced the gift box step of onboarding
+ * ("Pick your scent", "Your path", the Home strip, My Card) show counts and
+ * dollars only: "2 of 5" and the in-store video bonus, never a percentage.
  */
 export const KEY_CONFIG = {
   /**
@@ -268,6 +269,52 @@ export const KEY_CONFIG = {
     displayName: "The Traveler Gift Box",
     contents: "5 traveler sprays + 1 stick fragrance",
     image: "/key/gift-box.jpg",
+  },
+
+  /* ----------------------------------------------------------- your path */
+
+  /**
+   * "Your path": the three stops every new creator sees, the same way on
+   * onboarding, Home, My Card and The details.
+   *   1. Pick your scent. We send it.
+   *   2. Sell 5 bottles. Your VIP Ulta box unlocks.
+   *   3. Film inside Ulta. Get paid for each approved video (open from day one).
+   * The video bonus itself (amount, one per creator, minimum length) lives in
+   * `inStoreVideo` above; the path reads it through pathFigures() in path.ts
+   * and the fine print in instore.ts, so the words match Submit exactly.
+   */
+  path: {
+    /**
+     * DAVID'S DECISION (Dec 2026): the VIP Ulta box unlocks at this many
+     * lifetime Bottles Sold. Same count the leaderboard uses: credited sales
+     * only (held ones do not count), net of refunds, Ulta receipts included.
+     * Enforced on the server when the box is claimed.
+     */
+    vipBoxUnlockBottles: 5,
+    /** What the gift box (giftBox above) is called in this flow. */
+    vipBoxName: "VIP Ulta box",
+    /** How many scents the "Pick your scent" screen offers. */
+    scentSlots: 4,
+    /**
+     * DAVID'S DECISION (Dec 2026): this month's scents. This is the starting
+     * list; David changes it in the Back Room (Ship list → This month's
+     * scents) and what he saves there wins over this.
+     */
+    monthScents: [
+      { name: "Cannoli", image: "/key/scents/cannoli.webp" },
+      { name: "E-Mochi", image: "/key/scents/e-mochi.webp" },
+      { name: "Not Vanilla", image: "/key/scents/not-vanilla.webp" },
+      { name: "Pulse", image: "/key/scents/pulse.webp" },
+    ],
+    /** Bottle shots the Back Room editor offers (files in /public/key). */
+    scentImages: [
+      { label: "Cannoli", image: "/key/scents/cannoli.webp" },
+      { label: "E-Mochi", image: "/key/scents/e-mochi.webp" },
+      { label: "Not Vanilla", image: "/key/scents/not-vanilla.webp" },
+      { label: "Pulse", image: "/key/scents/pulse.webp" },
+      { label: "Contact Sports", image: "/key/contact-sports.png" },
+      { label: "Rocket Man", image: "/key/rocket-man.png" },
+    ],
   },
 
   /* -------------------------------------------------------------- lounge */

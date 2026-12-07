@@ -1,6 +1,6 @@
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { listMembers } from "@/lib/key/service";
+import { listMembers, vipBoxByMember } from "@/lib/key/service";
 import { grantKeysAction, memberStatusAction } from "../actions";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
@@ -10,7 +10,15 @@ export const dynamic = "force-dynamic";
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const rows = await listMembers();
+  const [rows, boxes] = await Promise.all([listMembers(), vipBoxByMember()]);
+  const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
+  /** How close a member is to the VIP Ulta box: "3 of 5", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
+  const vip = (id: string, bottles: number) => {
+    const status = boxes.get(id);
+    if (status === "sent") return "sent";
+    if (status === "requested") return "asked";
+    return bottles >= goal ? "unlocked" : `${Math.max(0, bottles)} of ${goal}`;
+  };
   return (
     <KeyAdminShell active="/key-admin/members" eyebrow="Members & Keys" msg={sp.msg} title={<>Members <span className="k-it">&amp; Keys.</span></>}>
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
@@ -20,8 +28,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 900 }}>
-            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
+          <table style={{ minWidth: 980 }}>
+            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map((m) => (
                 <tr key={m.id}>
@@ -32,6 +40,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <td className="a-mute k-mono" style={{ fontSize: 12 }}>{m.vanity ? `/${m.vanity}` : "—"}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(m.joinedAt)}</td>
                   <td className="a-num">{m.lifetimeBottles.toLocaleString("en-US")}</td>
+                  <td className="a-mute" style={{ fontSize: 13, whiteSpace: "nowrap" }}>{vip(m.id, m.lifetimeBottles)}</td>
                   <td className="a-num a-gold">{m.keysAvailable}</td>
                   <td>
                     <form action={grantKeysAction} className="flex" style={{ gap: 8 }}>

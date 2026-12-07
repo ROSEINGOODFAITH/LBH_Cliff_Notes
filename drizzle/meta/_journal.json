@@ -99,6 +99,13 @@
       "when": 1796624000000,
       "tag": "0014_key_invite_bonuses",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796626800000,
+      "tag": "0016_key_scent_path",
+      "breakpoints": true
     }
   ]
 }

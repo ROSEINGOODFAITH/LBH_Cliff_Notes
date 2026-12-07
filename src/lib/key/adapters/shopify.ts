@@ -145,6 +145,13 @@ export interface GiftBoxInput {
   handle: string | null;
   /** Shopify variant GID for the LBH TRAVELER GIFT BOX (KEY_GIFT_BOX_VARIANT_ID). Without it a custom $0 line is used. */
   variantId?: string | null;
+  /**
+   * Send this instead of the gift box: the scent a creator picked ("Pick your
+   * scent"). `variantId` is the scent's own Shopify variant if David saved one
+   * in the Back Room; without it a custom $0 line with the title is used. The
+   * gift box variant (KEY_GIFT_BOX_VARIANT_ID) is never used for a scent.
+   */
+  item?: { title: string; variantId?: string | null } | null;
 }
 
 function splitName(name: string | null | undefined): { firstName: string; lastName: string } {
@@ -160,9 +167,9 @@ function variantGid(v: string): string {
 export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
   const { firstName, lastName } = splitName(g.shipTo.name);
   const province = (g.shipTo.province ?? "").trim();
-  const lineItem = g.variantId
-    ? { variantId: variantGid(g.variantId), quantity: 1 }
-    : { title: KEY_CONFIG.giftBox.productTitle, quantity: 1, originalUnitPrice: "0.00", requiresShipping: true };
+  const variant = g.item ? g.item.variantId : g.variantId;
+  const title = g.item ? g.item.title : KEY_CONFIG.giftBox.productTitle;
+  const lineItem = variant ? { variantId: variantGid(variant), quantity: 1 } : { title, quantity: 1, originalUnitPrice: "0.00", requiresShipping: true };
   return {
     query: `mutation KeyGiftBoxDraftOrder($input: DraftOrderInput!) {
   draftOrderCreate(input: $input) {
@@ -173,8 +180,8 @@ export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
     variables: {
       input: {
         ...(g.email ? { email: g.email } : {}),
-        note: `The Key · ${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents}) for member No. ${String(g.memberNo).padStart(4, "0")}${g.handle ? ` · @${g.handle}` : ""}`,
-        tags: ["the-key", "gift-box"],
+        note: `The Key · ${g.item ? title : `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents})`} for member No. ${String(g.memberNo).padStart(4, "0")}${g.handle ? ` · @${g.handle}` : ""}`,
+        tags: ["the-key", g.item ? "creator-scent" : "gift-box"],
         lineItems: [lineItem],
         appliedDiscount: { title: "Creator gift", value: 100, valueType: "PERCENTAGE" },
         shippingAddress: {
@@ -293,7 +300,7 @@ export const mockShopify: KeyShopifyAdapter = {
     return { ok: true, ref: id, message: "Mock: code not reactivated in Shopify.", mock: true };
   },
   async createGiftBoxDraftOrder(g) {
-    mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: String(g.memberNo) });
+    mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: g.item ? `${g.memberNo}:${g.item.title}` : String(g.memberNo) });
     return { ok: true, ref: null, name: null, message: "Mock: no draft order created — send the box by hand.", mock: true };
   },
   async issueStoreCredit(input) {
@@ -363,7 +370,7 @@ export const realShopify: KeyShopifyAdapter = {
   createGiftBoxDraftOrder: (g) =>
     safely(
       async () => {
-        const r = parseDraftOrder(await gql(giftBoxDraftOrderRequest({ ...g, variantId: g.variantId ?? process.env.KEY_GIFT_BOX_VARIANT_ID ?? null })));
+        const r = parseDraftOrder(await gql(giftBoxDraftOrderRequest(g.item ? g : { ...g, variantId: g.variantId ?? process.env.KEY_GIFT_BOX_VARIANT_ID ?? null })));
         return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
       },
       (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
