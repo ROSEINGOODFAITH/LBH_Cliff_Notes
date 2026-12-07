@@ -242,7 +242,8 @@ export async function switchOffLink(link: KeyLink, reason: "disabled" | "rotated
     .where(and(eq(keyLinks.id, link.id), isNull(keyLinks.disabledAt)))
     .returning({ id: keyLinks.id });
   if (!off) return false;
-  if (link.shopifyDiscountId) await keyShopify().deactivateDiscountCode(link.shopifyDiscountId);
+  // A carried-over code was not made by The Key: it is never switched off in Shopify from here, whatever the row holds.
+  if (link.shopifyDiscountId && !link.carriedFrom) await keyShopify().deactivateDiscountCode(link.shopifyDiscountId);
   return true;
 }
 
