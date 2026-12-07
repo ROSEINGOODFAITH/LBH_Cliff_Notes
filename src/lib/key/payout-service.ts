@@ -3,15 +3,19 @@
  * ledger and admin read models (server only). Math lives in bonus.ts /
  * bigwin.ts / money.ts; sending lives behind the payouts adapter.
  *
+ * The quarter's pot builds itself: a slice of the army's credited sales
+ * (config: quarterlyBonus.potRateOfArmySales) plus an optional admin top-up.
+ * It is computed live until the admin approves the quarter, which locks it.
+ *
  * NOTHING PAYS without the admin: the bonus needs "Approve", and money only
  * moves from "Approve & pay all" — and even then only with KEY_PAYOUTS_LIVE=true.
  */
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyBonusPools, keyMembers, keyPayoutBatches, keyPayouts } from "@/db/schema";
 import { KEY_CONFIG, type PayoutMethod } from "./config";
-import { isPending, payableNow, settleMemberPayout, storeCreditValue } from "./money";
-import { bonusTiming, parseQuarter, quarterOf, rankSellers, splitTopSellers, suggestedPoolCents, type BonusAllocation, type Quarter } from "./bonus";
+import { formatMoney, isPending, payableNow, settleMemberPayout, storeCreditValue } from "./money";
+import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdown, potFillLevel, potStanding, previousQuarter, quarterOf, rankSellers, splitTopSellers, type BonusAllocation, type PotBreakdown, type PotStanding, type Quarter, type SellerBottles } from "./bonus";
 import { bigWinLedger, bigWinStatus } from "./bigwin";
 import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
 import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, monthStart, n, waitlistCount } from "./service";
@@ -27,16 +31,104 @@ export async function getBonusPool(period: string): Promise<KeyBonusPool | null>
   return p ?? null;
 }
 
-/** The amount creators see for a quarter: only what the admin has set. Null = not announced yet. */
-export async function bonusAmountCents(q: Quarter): Promise<number | null> {
-  return (await getBonusPool(q.label))?.amountCents ?? null;
+/**
+ * The quarter's sales ledger summed per member and status. No status filter
+ * here on purpose: creditedSellers() (pure, unit tested) decides what counts,
+ * so the pot and commission stand on exactly the same rows — credited only,
+ * refunds netted in, approved Ulta receipts included.
+ */
+async function quarterSellers(q: Quarter): Promise<{ sellers: Array<Required<SellerBottles>>; armyNetCents: number }> {
+  const rows = await db
+    .select({
+      memberId: keyAttributedOrders.memberId,
+      status: keyAttributedOrders.status,
+      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
+      net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
+    })
+    .from(keyAttributedOrders)
+    .where(and(gte(keyAttributedOrders.orderedAt, q.start), lt(keyAttributedOrders.orderedAt, q.end)))
+    .groupBy(keyAttributedOrders.memberId, keyAttributedOrders.status);
+  return creditedSellers(rows.map((r) => ({ memberId: r.memberId, status: r.status, bottles: n(r.bottles), netCents: n(r.net) })));
 }
 
-/** Admin sets (or changes) the pool dollar amount for a quarter. Locked once approved. */
+/** The admin top-up lives in the old "amount" column: null (never set) means $0. */
+const topupOf = (pool: KeyBonusPool | null): number => Math.max(0, pool?.amountCents ?? 0);
+
+export interface QuarterPot extends PotBreakdown {
+  quarter: Quarter;
+  pool: KeyBonusPool | null;
+  /** True once the admin approved the quarter: the pot and the split are frozen. */
+  locked: boolean;
+  /** This quarter's sellers (credited Bottles Sold). Live for an open quarter; the frozen winners once locked. */
+  sellers: SellerBottles[];
+  /** The split: live estimate for an open quarter, the frozen allocations once locked. */
+  allocations: BonusAllocation[];
+}
+
+/**
+ * The quarter's pot. Open quarter: computed live from the ledger (slice of
+ * credited army sales + top-up). Approved quarter: the numbers frozen at
+ * approval — the allocations add up to the locked pot exactly.
+ */
+export async function quarterPot(q: Quarter): Promise<QuarterPot> {
+  const pool = await getBonusPool(q.label);
+  if (pool?.status === "approved") {
+    const allocations = pool.allocations as BonusAllocation[];
+    const topupCents = topupOf(pool);
+    const live = potBreakdown(pool.armyNetCents, topupCents);
+    const potCents = allocations.length ? allocations.reduce((s, a) => s + a.cents, 0) : live.potCents;
+    return { quarter: q, pool, locked: true, armyNetCents: pool.armyNetCents, salesCents: Math.max(0, potCents - topupCents), topupCents: Math.min(topupCents, potCents), potCents, sellers: allocations.map((a) => ({ memberId: a.memberId, bottles: a.bottles })), allocations };
+  }
+  const { sellers, armyNetCents } = await quarterSellers(q);
+  const pot = potBreakdown(armyNetCents, topupOf(pool));
+  return { quarter: q, pool, locked: false, ...pot, sellers, allocations: splitTopSellers(pot.potCents, sellers) };
+}
+
+/**
+ * The pot creators see for a quarter, in cents: live while the quarter is
+ * open, the locked amount once approved. Same name and shape as before (it
+ * used to be the admin-set amount, null until announced) — it now always
+ * returns a number, $0 when nothing has sold.
+ */
+export async function bonusAmountCents(q: Quarter): Promise<number | null> {
+  return (await quarterPot(q)).potCents;
+}
+
+export interface MemberPot {
+  quarter: Quarter;
+  potCents: number;
+  /** 0 (empty) … 4 (overflowing): how full to draw the pot. */
+  fillLevel: number;
+  /** The member's own place: locked / chasing / in (with their estimated share). */
+  standing: PotStanding;
+  /** Last quarter's pot while it is still waiting to be paid (shown for the first days of a new quarter). */
+  lastQuarter: { label: string; potCents: number; paysOn: Date; approved: boolean } | null;
+}
+
+/** Everything the Army screen needs about the pot for one member. Dollars only — never the rate. */
+export async function memberPot(memberId: string, now = new Date()): Promise<MemberPot> {
+  const q = quarterOf(now);
+  const prev = previousQuarter(now);
+  const showPrev = now.getTime() < prev.paysOn.getTime() + 7 * 86_400_000;
+  const [pot, last] = await Promise.all([quarterPot(q), showPrev ? quarterPot(prev) : null]);
+  return {
+    quarter: q,
+    potCents: pot.potCents,
+    fillLevel: potFillLevel(pot.potCents),
+    standing: potStanding(pot.potCents, pot.sellers, memberId),
+    lastQuarter: last && last.potCents > 0 && last.allocations.length ? { label: prev.label, potCents: last.potCents, paysOn: prev.paysOn, approved: last.locked } : null,
+  };
+}
+
+/**
+ * Admin adds (or changes) a TOP-UP for a quarter: extra dollars on top of the
+ * slice of sales. $0 removes it. Locked once the quarter is approved.
+ * (Same name as before, when this set the whole pool amount.)
+ */
 export async function setBonusAmount(period: string, amountCents: number, by: string): Promise<{ ok: boolean; message: string }> {
   const q = parseQuarter(period);
   if (!q) return { ok: false, message: "Bad quarter." };
-  if (!Number.isFinite(amountCents) || amountCents < 0) return { ok: false, message: "Enter a dollar amount." };
+  if (!Number.isFinite(amountCents) || amountCents < 0) return { ok: false, message: "Enter a dollar amount (0 for no top-up)." };
   const now = new Date();
   const cents = Math.round(amountCents);
   const rows = await db
@@ -44,60 +136,73 @@ export async function setBonusAmount(period: string, amountCents: number, by: st
     .values({ period: q.label, amountCents: cents, paysOn: q.paysOn, setBy: by, setAt: now })
     .onConflictDoUpdate({ target: keyBonusPools.period, set: { amountCents: cents, setBy: by, setAt: now, paysOn: q.paysOn }, setWhere: eq(keyBonusPools.status, "open") })
     .returning({ id: keyBonusPools.id });
-  return rows.length ? { ok: true, message: `Bonus pool for ${q.label} set.` } : { ok: false, message: `${q.label} is already approved — the amount is locked.` };
+  if (!rows.length) return { ok: false, message: `${q.label} is already approved — the pot is locked.` };
+  return { ok: true, message: cents > 0 ? `Top-up for ${q.label} set to ${formatMoney(cents)}. It is added on top of the slice of sales.` : `No top-up for ${q.label}. The pot is the slice of sales only.` };
 }
 
-export interface BonusPreview {
+export interface BonusPreview extends PotBreakdown {
   quarter: Quarter;
   pool: KeyBonusPool | null;
-  amountCents: number | null;
-  /** ADMIN-ONLY: 5% of army-driven net sales this quarter. */
+  /** The pot creators see (slice of sales + top-up): live for an open quarter, locked once approved. */
+  amountCents: number;
+  /** ADMIN-ONLY: the rate the slice of sales is taken at. */
+  rate: number;
+  locked: boolean;
+  /** Members who sold at least one bottle in the quarter (only they can share). */
+  eligibleCount: number;
+  /** @deprecated Same as salesCents: the slice of army sales in the pot. */
   suggestedCents: number;
-  armyNetCents: number;
   allocations: Array<BonusAllocation & { handle: string; memberNo: number }>;
   timing: { quarterOver: boolean; payable: boolean };
 }
 
-/** Admin panel: live standing for an open quarter, the frozen allocations once approved. */
+/** Admin panel: the pot building live for an open quarter, the frozen numbers once approved. */
 export async function bonusPreview(q: Quarter, now = new Date()): Promise<BonusPreview> {
-  const [pool, rows] = await Promise.all([getBonusPool(q.label), bottlesByMember(q.start, q.end)]);
-  const armyNet = pool?.status === "approved" ? pool.armyNetCents : rows.reduce((s, r) => s + r.netCents, 0);
-  const amount = pool?.amountCents ?? null;
-  const allocs = pool?.status === "approved" ? (pool.allocations as BonusAllocation[]) : splitTopSellers(amount ?? 0, rows);
-  const names = await handlesFor(allocs.map((a) => a.memberId));
+  const pot = await quarterPot(q);
+  const names = await handlesFor(pot.allocations.map((a) => a.memberId));
   return {
     quarter: q,
-    pool,
-    amountCents: amount,
-    suggestedCents: suggestedPoolCents(armyNet),
-    armyNetCents: armyNet,
-    allocations: allocs.map((a) => ({ ...a, handle: names.get(a.memberId)?.handle ?? "@member", memberNo: names.get(a.memberId)?.memberNo ?? 0 })),
+    pool: pot.pool,
+    amountCents: pot.potCents,
+    armyNetCents: pot.armyNetCents,
+    salesCents: pot.salesCents,
+    topupCents: pot.topupCents,
+    potCents: pot.potCents,
+    rate: KEY_CONFIG.quarterlyBonus.potRateOfArmySales,
+    locked: pot.locked,
+    eligibleCount: pot.locked ? pot.allocations.length : eligibleSellers(pot.sellers).length,
+    suggestedCents: pot.salesCents,
+    allocations: pot.allocations.map((a) => ({ ...a, handle: names.get(a.memberId)?.handle ?? "@member", memberNo: names.get(a.memberId)?.memberNo ?? 0 })),
     timing: bonusTiming(q, now),
   };
 }
 
 /**
- * Approve a quarter's bonus: only after the quarter is over and an amount is
- * set. Freezes the top-10 allocations and queues one pending payout per
- * winner, payable from quarter end + 3 days. Nothing is sent here — the
- * payouts wait for "Approve & pay all".
+ * Approve a quarter's bonus: only after the quarter is over. Locks the pot at
+ * its final number (slice of the quarter's credited sales + top-up), freezes
+ * the split among the top 10 members who sold at least one bottle, and queues
+ * one pending payout per winner, payable from quarter end + 3 days. Nothing is
+ * sent here — the payouts wait for "Approve & pay all".
+ *
+ * If nobody sold a bottle, the quarter is closed with nothing paid: the pot
+ * (and any top-up) does not carry over to the next quarter.
  */
 export async function approveBonus(period: string, by: string, now = new Date()): Promise<{ ok: boolean; message: string }> {
   const q = parseQuarter(period);
   if (!q) return { ok: false, message: "Bad quarter." };
   if (!bonusTiming(q, now).quarterOver) return { ok: false, message: `${q.label} isn't over yet. Approve it once the quarter ends.` };
-  const pool = await getBonusPool(q.label);
-  if (!pool || pool.amountCents == null) return { ok: false, message: "Set the pool amount first." };
-  if (pool.status !== "open") return { ok: false, message: `${q.label} is already approved.` };
-  const rows = await bottlesByMember(q.start, q.end);
-  const allocations = splitTopSellers(pool.amountCents, rows);
-  const armyNet = rows.reduce((s, r) => s + r.netCents, 0);
+  const pot = await quarterPot(q);
+  if (pot.locked) return { ok: false, message: `${q.label} is already approved.` };
+  const allocations = pot.allocations;
+  const frozen = { status: "approved", allocations, armyNetCents: pot.armyNetCents, approvedBy: by, approvedAt: now, paysOn: q.paysOn };
+  // One guarded statement: creates the quarter's row if no top-up was ever set, and only
+  // locks an OPEN quarter whose top-up is still the one this split was computed with.
   const [approved] = await db
-    .update(keyBonusPools)
-    .set({ status: "approved", allocations, armyNetCents: armyNet, approvedBy: by, approvedAt: now, paysOn: q.paysOn })
-    .where(and(eq(keyBonusPools.id, pool.id), eq(keyBonusPools.status, "open")))
+    .insert(keyBonusPools)
+    .values({ period: q.label, amountCents: pot.topupCents, ...frozen })
+    .onConflictDoUpdate({ target: keyBonusPools.period, set: frozen, setWhere: and(eq(keyBonusPools.status, "open"), sql`coalesce(${keyBonusPools.amountCents}, 0) = ${pot.topupCents}`) })
     .returning({ id: keyBonusPools.id });
-  if (!approved) return { ok: false, message: `${q.label} is already approved.` };
+  if (!approved) return { ok: false, message: `${q.label} was just changed or approved. Check the numbers and try again.` };
   const winners = allocations.filter((a) => a.cents > 0);
   if (winners.length) {
     const members = await db.select().from(keyMembers).where(inArray(keyMembers.id, winners.map((w) => w.memberId)));
@@ -114,7 +219,8 @@ export async function approveBonus(period: string, by: string, now = new Date())
       .onConflictDoNothing();
     await scheduleBonusResults(q.label, winners.map((w) => (byId.get(w.memberId) ? handleOf(byId.get(w.memberId)!) : "@member")), q.paysOn, by);
   }
-  return { ok: true, message: `Approved ${q.label}: ${winners.length} bonus payouts queued, payable from ${q.paysOn.toISOString().slice(0, 10)}.` };
+  if (!allocations.length) return { ok: true, message: `Approved ${q.label}: nobody sold a bottle, so nothing is paid and the pot does not carry over.` };
+  return { ok: true, message: `Approved ${q.label}: pot locked at ${formatMoney(pot.potCents)} · ${winners.length} bonus payouts queued, payable from ${q.paysOn.toISOString().slice(0, 10)}.` };
 }
 
 export async function listBonusPools(): Promise<KeyBonusPool[]> {
