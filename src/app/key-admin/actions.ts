@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeamMember } from "@/lib/auth";
 import { appOrigin } from "@/lib/key/session";
+import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
-import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, setMemberStatus } from "@/lib/key/service";
+import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents, setMemberStatus } from "@/lib/key/service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
@@ -215,18 +216,29 @@ export async function loungeModerateAction(fd: FormData) {
   go(back);
 }
 
-/* ------------------------------------------------------------ gift boxes */
+/* ------------------------------------------------- ship list (scents + VIP boxes) */
 
 export async function giftBoxAction(fd: FormData) {
   const by = await who();
   const id = s(fd, "id");
+  const tab = s(fd, "tab") === "boxes" ? "?tab=boxes" : "";
   let msg: string | undefined;
   if (id) {
     if (s(fd, "op") === "draft") msg = (await createGiftBoxDraft(id)).message;
     else await markGiftBoxSent(id, by);
   }
   revalidatePath("/key-admin/gift-boxes");
-  go("/key-admin/gift-boxes", msg);
+  go(`/key-admin/gift-boxes${tab}`, msg);
+}
+
+/** This month's scents: the four the "Pick your scent" screen offers (name, picture, optional Shopify variant). */
+export async function saveMonthScentsAction(fd: FormData) {
+  const by = await who();
+  const rows = Array.from({ length: KEY_CONFIG.path.scentSlots }, (_, i) => ({ name: s(fd, `name${i}`), image: s(fd, `image${i}`), customImage: s(fd, `custom${i}`), variantId: s(fd, `variant${i}`) }));
+  const saved = await saveMonthScents(rows, by);
+  revalidatePath("/key-admin/gift-boxes");
+  revalidatePath("/key/onboarding");
+  go("/key-admin/gift-boxes?tab=month", `Saved. Creators now pick from: ${saved.map((x) => x.name).join(", ")}.`);
 }
 
 /* ------------------------------------------------------ members + waitlist */

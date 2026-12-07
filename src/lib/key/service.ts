@@ -1,6 +1,6 @@
 /**
  * The Key — core DB-backed service (server only): members, invites, waitlist,
- * codes + links, posts, drops, gift boxes, and the read models every screen
+ * codes + links, posts, drops, the ship list (scents + VIP boxes), and the read models every screen
  * uses. All rules/math live in the pure modules (money / bonus / bigwin /
  * leak / invites / receipts / lounge) so they stay unit tested.
  *
@@ -10,9 +10,9 @@
  * Neon HTTP has no interactive transactions, so every race-sensitive step is a
  * single guarded statement (UPDATE … WHERE … RETURNING / ON CONFLICT DO NOTHING).
  */
-import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInvites, keyLinks, keyMembers, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
+import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
@@ -21,6 +21,7 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { addressComplete, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, type BoxClaimResult, type MonthScent, type PathState, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -104,7 +105,7 @@ export async function claimInviteAndCreateMember(args: {
     .returning();
   if (!claimed) return { ok: false, reason: "used" };
 
-  // A waitlist approval already gave us the handle: save it and start them on the gift box.
+  // A waitlist approval already gave us the handle: save it and start them on "Pick your scent".
   const seed = memberSeedFromApplication(await applicationForInvite({ inviteId: invite.id }).catch(() => null));
   const [member] = await db
     .insert(keyMembers)
@@ -732,44 +733,131 @@ export async function declineWaitlist(id: string) {
   await db.update(keyWaitlist).set({ status: "declined" }).where(eq(keyWaitlist.id, id));
 }
 
-/* ================================================================ gift box */
+/* ================================================= the ship list (scent + VIP box) */
 
 export function shipToComplete(s: ShipTo | null | undefined): s is ShipTo {
-  return Boolean(s?.address1 && s.city && s.zip);
+  return addressComplete(s);
 }
 
-export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
-  const [g] = await db.select().from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.memberId, memberId)).limit(1);
-  return g ?? null;
+/** The scents on the "Pick your scent" screen: what David saved in the Back Room, or the starting list in config. */
+export async function getMonthScents(): Promise<MonthScent[]> {
+  return monthScentsFrom(await db.select().from(keyMonthScents));
 }
 
-/** One gift box per member: asked for at onboarding, or later from My Card. */
-export async function requestGiftBox(member: KeyMember, shipTo: ShipTo, from: "onboarding" | "card"): Promise<{ ok: boolean; reason?: string }> {
-  if (!shipToComplete(shipTo)) return { ok: false, reason: "We need a full ship-to address." };
-  const inserted = await db.insert(keyGiftBoxRequests).values({ memberId: member.id, shipTo, requestedFrom: from }).onConflictDoNothing().returning({ id: keyGiftBoxRequests.id });
-  if (!inserted.length) {
-    // Already asked: keep the address current while it hasn't shipped.
-    await db.update(keyGiftBoxRequests).set({ shipTo }).where(and(eq(keyGiftBoxRequests.memberId, member.id), eq(keyGiftBoxRequests.status, "requested")));
+/** Back Room: replace this month's scents (up to four). Rows with no name are empty slots; an empty list brings back the starting list. */
+export async function saveMonthScents(input: Parameters<typeof monthScentRows>[0], by: string): Promise<MonthScent[]> {
+  const rows = monthScentRows(input);
+  for (const r of rows) {
+    await db
+      .insert(keyMonthScents)
+      .values({ ...r, updatedBy: by, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: keyMonthScents.slot, set: { name: r.name, image: r.image, shopifyVariantId: r.shopifyVariantId, updatedBy: by, updatedAt: new Date() } });
   }
-  return { ok: true };
+  // Slots past the ones just saved are cleared (settings, not history: every request keeps its own scent name).
+  await db.delete(keyMonthScents).where(gt(keyMonthScents.slot, rows.length));
+  return getMonthScents();
 }
 
-export async function listGiftBoxes(status: "requested" | "sent") {
+/** The real ShipStore: each method is one guarded statement. */
+const shipStore: ShipStore = {
+  async get(memberId, kind) {
+    const [g] = await db.select().from(keyGiftBoxRequests).where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.kind, kind))).limit(1);
+    return g ?? null;
+  },
+  async insert(row) {
+    const inserted = await db
+      .insert(keyGiftBoxRequests)
+      .values({ memberId: row.memberId, kind: row.kind, scent: row.scent, scentVariantId: row.scentVariantId, shipTo: row.shipTo, requestedFrom: row.requestedFrom })
+      .onConflictDoNothing()
+      .returning({ id: keyGiftBoxRequests.id });
+    return inserted.length > 0;
+  },
+  async amend(memberId, kind, patch) {
+    const set: Partial<typeof keyGiftBoxRequests.$inferInsert> = { shipTo: patch.shipTo, status: "requested" };
+    if (patch.scent !== undefined) set.scent = patch.scent;
+    if (patch.scentVariantId !== undefined) set.scentVariantId = patch.scentVariantId;
+    if (patch.requestedFrom) set.requestedFrom = patch.requestedFrom;
+    const changed = await db
+      .update(keyGiftBoxRequests)
+      .set(set)
+      .where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.kind, kind), inArray(keyGiftBoxRequests.status, ["requested", "cancelled"])))
+      .returning({ id: keyGiftBoxRequests.id });
+    return changed.length > 0;
+  },
+  lifetimeBottles: (memberId) => memberBottles(memberId),
+};
+
+/** A member's two ship requests (either can be missing). */
+export async function getShipRequests(memberId: string): Promise<{ scent: KeyGiftBox | null; box: KeyGiftBox | null }> {
+  const rows = await db.select().from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.memberId, memberId));
+  return { scent: rows.find((r) => r.kind === "scent") ?? null, box: rows.find((r) => r.kind === "vip_box") ?? null };
+}
+
+/** Where a member stands on the path: their scent, the box and the lifetime count it unlocks on. */
+export async function getPath(memberId: string): Promise<PathState & { lifetimeBottles: number }> {
+  const [ship, lifetimeBottles] = await Promise.all([getShipRequests(memberId), memberBottles(memberId)]);
+  // MERGE SLOT: once the in-store video work is merged, pass videoDone: true when this member's in-store video is approved.
+  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles }), lifetimeBottles };
+}
+
+/** The member's VIP box request, if any (kept under its old name for callers that only ask "is there a box?"). */
+export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
+  return (await getShipRequests(memberId)).box;
+}
+
+/** "Pick your scent": one per member, from this month's list. Also remembered on the member as their scent. */
+export async function requestScent(member: KeyMember, scent: string | null, shipTo: ShipTo | null, from: "onboarding" | "card" | "path"): Promise<ScentRequestResult> {
+  const res = await requestScentWith(shipStore, { memberId: member.id, scent, menu: await getMonthScents(), shipTo, from });
+  if (res.ok) await db.update(keyMembers).set({ scentPick: res.scent }).where(eq(keyMembers.id, member.id));
+  return res;
+}
+
+/** "Claim your VIP box": the unlock count and the one-per-member rule are both enforced here, on the server. */
+export async function claimVipBox(member: KeyMember, shipTo: ShipTo | null, from: "card" | "path"): Promise<BoxClaimResult> {
+  return claimVipBoxWith(shipStore, { memberId: member.id, shipTo, from });
+}
+
+/** My Card saved a new address: anything still waiting to ship goes to the new one. */
+export async function updateWaitingShipTo(memberId: string, shipTo: ShipTo): Promise<void> {
+  await db.update(keyGiftBoxRequests).set({ shipTo }).where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.status, "requested")));
+}
+
+export async function listShipRequests(kind: ShipKind | null, status: "requested" | "sent") {
+  const conds = [eq(keyGiftBoxRequests.status, status)];
+  if (kind) conds.push(eq(keyGiftBoxRequests.kind, kind));
   return db
     .select({ g: keyGiftBoxRequests, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo, email: keyMembers.email, name: keyMembers.name })
     .from(keyGiftBoxRequests)
     .innerJoin(keyMembers, eq(keyGiftBoxRequests.memberId, keyMembers.id))
-    .where(eq(keyGiftBoxRequests.status, status))
+    .where(and(...conds))
     .orderBy(status === "sent" ? desc(keyGiftBoxRequests.sentAt) : keyGiftBoxRequests.createdAt)
-    .limit(200);
+    .limit(300);
 }
 
+/** How many of each are waiting to ship. */
+export async function shipCounts(): Promise<{ scents: number; boxes: number }> {
+  const rows = await db
+    .select({ kind: keyGiftBoxRequests.kind, c: sql<number>`count(*)` })
+    .from(keyGiftBoxRequests)
+    .where(eq(keyGiftBoxRequests.status, "requested"))
+    .groupBy(keyGiftBoxRequests.kind);
+  const of = (kind: string) => n(rows.find((r) => r.kind === kind)?.c);
+  return { scents: of("scent"), boxes: of("vip_box") };
+}
+
+/** Everything waiting to ship (scents + VIP boxes), for the Command Center tile. */
 export async function giftBoxCount(): Promise<number> {
-  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.status, "requested"));
-  return n(row?.c);
+  const c = await shipCounts();
+  return c.scents + c.boxes;
 }
 
-/** Admin: create the Shopify draft order for a gift box (adapter; mock by default). */
+/** Every member's VIP box row, by member id (Members & Keys shows how close each one is). */
+export async function vipBoxByMember(): Promise<Map<string, string>> {
+  const rows = await db.select({ memberId: keyGiftBoxRequests.memberId, status: keyGiftBoxRequests.status }).from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.kind, "vip_box"));
+  return new Map(rows.map((r) => [r.memberId, r.status]));
+}
+
+/** Admin: create the free Shopify draft order for a ship request (adapter; mock unless Shopify is live). */
 export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; message: string }> {
   const [row] = await db
     .select({ g: keyGiftBoxRequests, m: keyMembers })
@@ -779,7 +867,8 @@ export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; mes
     .limit(1);
   if (!row) return { ok: false, message: "Request not found." };
   if (row.g.shopifyDraftOrderId) return { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
-  const res = await keyShopify().createGiftBoxDraftOrder({ email: row.m.email, shipTo: row.g.shipTo as ShipTo, memberNo: row.m.memberNo, handle: row.m.tiktokHandle ?? row.m.igHandle });
+  const scent = row.g.kind === "scent" ? { title: `${row.g.scent ?? "Scent"} (creator scent)`, variantId: row.g.scentVariantId } : null;
+  const res = await keyShopify().createGiftBoxDraftOrder({ email: row.m.email, shipTo: row.g.shipTo as ShipTo, memberNo: row.m.memberNo, handle: row.m.tiktokHandle ?? row.m.igHandle, ...(scent ? { item: scent } : {}) });
   if (res.ok && res.ref) {
     await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderId: res.ref, shopifyDraftOrderName: res.name }).where(eq(keyGiftBoxRequests.id, id));
     return { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify.` };

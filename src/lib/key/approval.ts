@@ -227,7 +227,7 @@ export function applicationPrefill(
 
 /**
  * A waitlist approval already told us the handle, so onboarding does not ask
- * again: the handle is saved to the profile and they start on the gift box.
+ * again: the handle is saved to the profile and they start on "Pick your scent".
  * Null = ask as usual (member invite, or an application with no handle).
  */
 export function memberSeedFromApplication(prefill: ApplicationPrefill | null | undefined): { tiktokHandle: string | null; igHandle: string | null; onboardingStep: number } | null {
@@ -236,14 +236,11 @@ export function memberSeedFromApplication(prefill: ApplicationPrefill | null | u
 }
 
 /**
- * Onboarding step numbers. Waitlist approvals skip "Create Your Profile", so
- * they see two steps (gift box, code); everyone else sees three.
- * `step` is the real step (1 profile, 2 gift box, 3 code).
+ * Onboarding step numbers now live with the rest of the path (path.ts):
+ * waitlist approvals skip "Create Your Profile" and see three steps (scent,
+ * code, path); a Share Key invitee sees four (handles, scent, code, path).
  */
-export function onboardingSteps(skipsProfile: boolean, step: number): { step: number; shown: number; of: number; first: boolean } {
-  const real = skipsProfile ? Math.max(step, 2) : step;
-  return skipsProfile ? { step: real, shown: real - 1, of: 2, first: real === 2 } : { step: real, shown: real, of: 3, first: real === 1 };
-}
+export { onboardingSteps } from "./path";
 
 export interface HandleField {
   /** Value for the box, with the "@" (empty string = empty box). */

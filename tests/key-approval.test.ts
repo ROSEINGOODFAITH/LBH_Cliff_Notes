@@ -58,7 +58,7 @@ const visible = (html: string) => html.replace(/<style[\s\S]*?<\/style>/gi, " ")
 
 /* ------------------------------------------------------- the email itself */
 
-test("approval email: benefits first, the link once in the text and once in the HTML, the expiry, and only the three approved figures", () => {
+test("approval email: benefits first, the link once in the text and once in the HTML, the expiry, and only the approved figures", () => {
   const expiresAt = new Date("2026-12-13T20:43:00Z"); // 12:43 pm Pacific, Sunday Dec 13
   const m = buildApprovalEmail({ link: LINK, expiresAt, handle: "jules.marin" });
 
@@ -75,19 +75,22 @@ test("approval email: benefits first, the link once in the text and once in the 
   assert.equal(count(m.html, "href="), 1, "one button, no other link");
   assert.match(m.html, new RegExp(`<a href="${LINK.replace(/[.]/g, "\\.")}"[^>]*>Open your Key</a>`));
 
-  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN });
+  // Every figure comes from config (pathFigures); the two that arrive with the Ulta work fall back to David's approved terms.
+  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: KEY_CONFIG.path.vipBoxUnlockBottles });
   assert.equal(KEY_CONFIG.quarterlyBonus.topN, 5, "David's decision (Dec 2026): the top 5 split the pot");
-  assert.equal(approvalEmailBenefits().length, 5);
+  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 5, "David's decision (Dec 2026): 5 bottles unlock the VIP Ulta box");
+  assert.equal(approvalEmailBenefits().length, 6);
 
   for (const body of [m.text, visible(m.html)]) {
     assert.match(body, /You're approved\./i);
     assert.match(body, /What your Key opens/i);
-    // The five things the Key opens, in order, right after "You're approved" and before the button.
+    // What the Key opens, in order, right after "You're approved" and before the button: the money, the three stops of the path, the pot, The Big Win.
     const lines = [
       "Get paid on every bottle you sell: 15% through your link, 25% on Ulta receipts.",
-      "A gift box on the House: the LBH Traveler Gift Box (5 travelers + 1 stick fragrance).",
-      "$200 for a video filmed inside a Laurel Bath House Ulta store.",
-      `The pot: every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
+      "Pick your scent, on the House: we send it.",
+      "Sell 5 bottles: your VIP Ulta box unlocks.",
+      "$200 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
+      `The pot: Laurel Bath House adds 5% of every sale, and every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
       "The Big Win: if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.",
     ];
     let at = body.search(/You're approved\./i);
@@ -98,11 +101,17 @@ test("approval email: benefits first, the link once in the text and once in the 
     }
     assert.ok(body.indexOf("Open your Key") > at, "the benefits come before the button");
 
-    // The only figures: 15%, 25% and $200, once each. No other % or $ anywhere.
-    assert.deepEqual(body.match(/\d+(?:\.\d+)?\s?%/g), ["15%", "25%"]);
-    assert.equal(count(body, "%"), 2);
+    // The only figures: 15%, 25%, the pot's 5%, $200, "5 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
+    assert.deepEqual(body.match(/\d+(?:\.\d+)?\s?%/g), ["15%", "25%", "5%"]);
+    assert.equal(count(body, "%"), 3);
     assert.deepEqual(body.match(/\$\s?[\d,.]+/g), ["$200"]);
     assert.equal(count(body, "$"), 1);
+    assert.equal(count(body, "5 bottles"), 1);
+    assert.equal(count(body, `top ${KEY_CONFIG.quarterlyBonus.topN} sellers`), 1);
+    assert.doesNotMatch(body, /gift box|Traveler/i, "the gift box is now the VIP Ulta box, unlocked by selling");
+    // The video bonus never appears without the rule that only approved videos are paid.
+    assert.match(body, /\$200 per approved video/);
+    assert.match(body, /Only approved videos are paid\./);
     // Nothing promised: the sale stays an "if", there is a Terms line, and no outcome words.
     assert.match(body, /if Laurel Bath House is ever sold, in whole or in part,/);
     assert.match(body, /Terms apply\./);
@@ -117,7 +126,7 @@ test("approval email: benefits first, the link once in the text and once in the 
     assert.match(body, /If you didn't ask to join, you can ignore this email\./);
   }
   // Skimmable: the whole text version stays short.
-  assert.ok(m.text.split(/\s+/).length < 190, `text is ${m.text.split(/\s+/).length} words`);
+  assert.ok(m.text.split(/\s+/).length < 200, `text is ${m.text.split(/\s+/).length} words`);
 });
 
 test("approval email: the expiry date follows the link's own expiry, in Pacific time, and the handle is optional and cleaned", () => {
@@ -867,7 +876,7 @@ test("opening a Key link: waitlist approvals skip the pitch screen, Share Key in
   for (const validity of ["used", "expired", "revoked", "not_found", "malformed"]) assert.deepEqual(inviteDestination({ ...approved, validity }), { to: "invite_page" }, validity);
 });
 
-test("onboarding: a waitlist approval starts on the gift box with the applied handle saved, and sees two steps; Share Key sees three", () => {
+test("onboarding: a waitlist approval starts on Pick your scent with the applied handle saved, and sees three steps; Share Key sees four", () => {
   assert.deepEqual(memberSeedFromApplication({ tiktok: "jules.marin", instagram: null, email: "jules@example.com" }), { tiktokHandle: "jules.marin", igHandle: null, onboardingStep: 2 });
   assert.deepEqual(memberSeedFromApplication({ tiktok: null, instagram: "noa.reyes", email: "noa@example.com" }), { tiktokHandle: null, igHandle: "noa.reyes", onboardingStep: 2 });
   // Nothing to carry (Share Key invite, or an application with no handle): the profile step stays.
@@ -875,14 +884,19 @@ test("onboarding: a waitlist approval starts on the gift box with the applied ha
   assert.equal(memberSeedFromApplication({ tiktok: null, instagram: null, email: "x@y.co" }), null);
   assert.equal(memberSeedFromApplication(applicationPrefill({ inviterId: "33333333-3333-4333-8333-333333333333", waitlistId: null }, null)), null);
 
-  // Waitlist approval: gift box is "Step 1 of 2" with no Back, the code is "Step 2 of 2". Step 1 can't be reached.
-  assert.deepEqual(onboardingSteps(true, 2), { step: 2, shown: 1, of: 2, first: true });
-  assert.deepEqual(onboardingSteps(true, 3), { step: 3, shown: 2, of: 2, first: false });
-  assert.deepEqual(onboardingSteps(true, 1), { step: 2, shown: 1, of: 2, first: true });
-  // Share Key invite: the usual three.
-  assert.deepEqual(onboardingSteps(false, 1), { step: 1, shown: 1, of: 3, first: true });
-  assert.deepEqual(onboardingSteps(false, 2), { step: 2, shown: 2, of: 3, first: false });
-  assert.deepEqual(onboardingSteps(false, 3), { step: 3, shown: 3, of: 3, first: false });
+  // Waitlist approval: three steps (scent, code, path). "Pick your scent" is Step 1 of 3 with no Back; step 1 (profile) can't be reached.
+  assert.deepEqual(onboardingSteps(true, 2), { step: 2, shown: 1, of: 3, first: true });
+  assert.deepEqual(onboardingSteps(true, 3), { step: 3, shown: 2, of: 3, first: false });
+  assert.deepEqual(onboardingSteps(true, 4), { step: 4, shown: 3, of: 3, first: false });
+  assert.deepEqual(onboardingSteps(true, 1), { step: 2, shown: 1, of: 3, first: true });
+  // Share Key invite: four (handles, scent, code, path).
+  assert.deepEqual(onboardingSteps(false, 1), { step: 1, shown: 1, of: 4, first: true });
+  assert.deepEqual(onboardingSteps(false, 2), { step: 2, shown: 2, of: 4, first: false });
+  assert.deepEqual(onboardingSteps(false, 3), { step: 3, shown: 3, of: 4, first: false });
+  assert.deepEqual(onboardingSteps(false, 4), { step: 4, shown: 4, of: 4, first: false });
+  // Nothing past the last screen, nothing before the first.
+  assert.deepEqual(onboardingSteps(false, 9), { step: 4, shown: 4, of: 4, first: false });
+  assert.deepEqual(onboardingSteps(true, 0), { step: 2, shown: 1, of: 3, first: true });
 });
 
 test("waitlist form: a pasted profile link names its own platform and is cut down to the handle", () => {
@@ -931,7 +945,8 @@ test("migration 0011 only adds to key_invites and is safe to run on a live datab
   assert.match(statements[9], /WHERE i\."waitlist_id" IS NULL/);
   for (const col of ["waitlist_id", "email_status", "email_error", "emailed_at", "link_kind", "link_note", "clerk_invitation_id", "clerk_invitation_url"]) assert.ok(sql.includes(`ADD COLUMN IF NOT EXISTS "${col}"`), col);
   const journal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string; when: number }> };
-  const last = journal.entries.at(-1)!;
-  assert.equal(last.tag, "0011_key_approval_email");
-  assert.ok(last.when > journal.entries.at(-2)!.when, "runs after 0010");
+  // Found by name, not "the last one": later migrations (0013, 0014, 0015 …) are listed after it.
+  const at = journal.entries.findIndex((e) => e.tag === "0011_key_approval_email");
+  assert.ok(at > 0, "0011 is in the journal");
+  assert.ok(journal.entries[at].when > journal.entries[at - 1].when, "runs after 0010");
 });

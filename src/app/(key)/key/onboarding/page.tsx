@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
-import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps, heroGradient } from "@/components/key/key-ui";
+import { KeyIconDefs } from "@/components/key/key-icons";
+import { PathStops, ScentCards, ShipToBlock } from "@/components/key/path-parts";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
@@ -10,19 +11,21 @@ import { isWellFormedToken } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
 import { memberSeedFromApplication, onboardingHandleFields, onboardingSteps } from "@/lib/key/approval";
 import { getKeyUser, INVITE_COOKIE } from "@/lib/key/session";
-import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
+import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getMemberByClerkId, getMonthScents, getPath, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
+import { findMonthScent } from "@/lib/key/path";
 import { displayLink, fullLink } from "@/lib/key/vanity";
-import { changeWordAction, finishOnboardingAction, onboardGiftBoxAction, onboardHandlesAction } from "../actions";
+import { changeWordAction, finishOnboardingAction, onboardCodeAction, onboardHandlesAction, onboardScentAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 const ERR: Record<string, string> = {
   handle: "Add at least one handle.",
-  address: "We need a full ship-to address to send the box.",
+  address: "We need a full ship-to address to send it.",
+  scent: "Tap a scent first. Or tap Not now.",
   word: "We couldn't set up your code automatically. Pick a word below.",
 };
 
-export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string; err?: string; change?: string }> }) {
+export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string; err?: string; change?: string; scent?: string }> }) {
   const sp = await searchParams;
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
@@ -35,8 +38,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     inviteToken = token;
   }
   // Approved from the waitlist? The application already gave us their handle, so "Create Your
-  // Profile" is skipped: the handle is saved for them and they start on the gift box (two steps).
-  // A member's Share Key invite carries nothing and keeps all three steps.
+  // Profile" is skipped: the handle is saved for them and they start on "Pick your scent"
+  // (three steps: scent, code, path). A member's Share Key invite carries nothing and keeps all four.
   const applied = await (member ? applicationForInvite({ inviteId: member.inviteId }) : inviteToken ? applicationForInvite({ token: inviteToken, mustBeOpen: true }) : null);
   const seed = memberSeedFromApplication(applied);
   if (seed && !member && inviteToken) {
@@ -47,11 +50,50 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     await updateMember(member.id, seed);
     member = { ...member, ...seed };
   }
-  const maxStep = Math.min(member?.onboardingStep ?? 1, 3);
+  const maxStep = Math.min(member?.onboardingStep ?? 1, 4);
   const nav = onboardingSteps(Boolean(seed), Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep));
   const step = nav.step;
   const err = sp.err ? ERR[sp.err] ?? decodeURIComponent(sp.err) : null;
   const ship = (member?.shipTo ?? {}) as Record<string, string | null>;
+
+  /* ------------------------------------------------------ step 4 · Your path */
+  if (step === 4 && member) {
+    const [path, scents] = await Promise.all([getPath(member.id), getMonthScents()]);
+    const picked = path.scent.state === "pick" ? null : findMonthScent(scents, path.scent.scent);
+    return (
+      <KeyShell nav={false} background={heroGradient(60, [120, 190, 250, 310, 370])}>
+        <KeyIconDefs />
+        <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
+          <div className="flex items-center justify-between">
+            <BackLink href="/key/onboarding?step=3" light />
+            <Cap style={{ color: "#b3a998" }}>Step {nav.shown} of {nav.of}</Cap>
+          </div>
+          <div className="flex flex-col text-center" style={{ gap: 6, padding: "4px 0 6px" }}>
+            <Cap gold style={{ fontSize: 11 }}>
+              Three stops
+            </Cap>
+            <h1 className="k-ser" style={{ fontSize: 50, lineHeight: "50px" }}>
+              Your <span className="k-it">path.</span>
+            </h1>
+          </div>
+          <div style={{ color: "#1a1714" }}>
+            <PathStops state={path} scentImage={picked?.image} />
+          </div>
+          <div className="flex items-center justify-center" style={{ gap: 6, fontSize: 12, color: "#4f4840" }}>
+            <InfoDot />{" "}
+            <Link href="/key/details" className="k-u flex items-center" style={{ minHeight: 32 }}>
+              Terms apply
+            </Link>
+          </div>
+          <form action={finishOnboardingAction} style={{ marginTop: "auto" }}>
+            <button type="submit" className="k-pill">
+              Enter the House
+            </button>
+          </form>
+        </main>
+      </KeyShell>
+    );
+  }
 
   /* ------------------------------------------------ step 3 · Here's your Code */
   if (step === 3 && member) {
@@ -155,7 +197,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                   Save
                 </button>
               </form>
-              <p style={{ fontSize: 12, color: "#4f4840", paddingTop: 6 }}>Letters only. It becomes your link and your code. You can&apos;t change it after you enter.</p>
+              <p style={{ fontSize: 12, color: "#4f4840", paddingTop: 6 }}>Letters only. It becomes your link and your code. You can&apos;t change it after you enter the House.</p>
             </details>
             <div className="flex items-center justify-center" style={{ gap: 6, fontSize: 12, color: "#4f4840" }}>
               <InfoDot />{" "}
@@ -164,9 +206,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               </Link>
             </div>
           </div>
-          <form action={finishOnboardingAction} style={{ marginTop: "auto" }}>
+          <form action={onboardCodeAction} style={{ marginTop: "auto" }}>
             <button type="submit" className="k-pill" disabled={!word}>
-              Enter the House
+              Continue
             </button>
           </form>
         </main>
@@ -174,103 +216,44 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     );
   }
 
-  /* ------------------------------------------------------ step 2 · gift box */
+  /* ------------------------------------------------- step 2 · Pick your scent */
   if (step === 2 && member) {
-    const existing = await getGiftBox(member.id);
-    const hasAddress = Boolean(ship.address1 && ship.city && ship.zip);
+    const [scents, ship2] = await Promise.all([getMonthScents(), getShipRequests(member.id)]);
+    // What they tapped before an error, or what they already asked for (they came Back to change it).
+    const picked = findMonthScent(scents, sp.scent)?.name ?? (ship2.scent && ship2.scent.status !== "cancelled" ? ship2.scent.scent : null);
     return (
       <KeyShell nav={false}>
-        <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 20 }}>
+        <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
           <div className="flex items-center justify-between">
             {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
             <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
           </div>
           <Steps step={nav.shown} of={nav.of} />
-          <div className="flex flex-col" style={{ gap: 8 }}>
+          <div className="flex flex-col" style={{ gap: 6 }}>
             <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
-              Your <span className="k-it">gift box.</span>
+              Pick your <span className="k-it">scent.</span>
             </h1>
-            <p style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>A welcome gift, on the House. Want it, or skip for now?</p>
-          </div>
-          <div style={{ background: "#ece6dc", borderRadius: 20, overflow: "hidden" }}>
-            <Image src={KEY_CONFIG.giftBox.image} alt="LBH Traveler Gift Box: five traveler sprays and one stick fragrance" width={700} height={700} priority style={{ display: "block", width: "100%", height: 230, objectFit: "cover", objectPosition: "center 60%" }} />
-            <div className="flex flex-col" style={{ padding: "14px 18px 16px", gap: 4 }}>
-              <div className="k-ser k-it" style={{ fontSize: 24, lineHeight: "26px" }}>
-                {KEY_CONFIG.giftBox.displayName}
-              </div>
-              <div style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{KEY_CONFIG.giftBox.contents}. Try the whole lineup, find the one you&apos;d wear on camera.</div>
-            </div>
+            <p style={{ fontSize: 16, lineHeight: "22px", color: "#3a342d" }}>On the House. We&apos;ll send it.</p>
           </div>
           {err && <Notice tone="warn">{err}</Notice>}
-          <form action={onboardGiftBoxAction} className="k-box-form flex flex-1 flex-col" style={{ gap: 20 }}>
-            <div role="radiogroup" aria-label="Gift box choice" className="grid grid-cols-2" style={{ gap: 10 }}>
+          <form action={onboardScentAction} className="p-form flex flex-1 flex-col" style={{ gap: 16 }}>
+            <ScentCards scents={scents} picked={picked} />
+            <div className="p-skip-note text-center" style={{ fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
+              No problem. Pick it later from My Card.
+            </div>
+            <ShipToBlock ship={ship} memberName={member.name} note="US addresses only for now. We ship within a few days." />
+            <div className="flex flex-col" style={{ marginTop: "auto", gap: 4 }}>
+              <button type="submit" className="k-pill">
+                Continue
+              </button>
               <label style={{ display: "block" }}>
-                <input id="box-yes" className="k-sr" type="radio" name="box" value="yes" defaultChecked />
-                <span className="k-choice">Send me the box</span>
+                <input className="k-sr p-skip-box" type="checkbox" name="skip" value="1" />
+                <span className="p-skip">
+                  <Chk />
+                  Not now
+                </span>
               </label>
-              <label style={{ display: "block" }}>
-                <input id="box-no" className="k-sr" type="radio" name="box" value="no" />
-                <span className="k-choice">Skip for now</span>
-              </label>
             </div>
-            <div className="k-skip-note text-center" style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
-              No problem. You can ask for it later from My Card.
-            </div>
-            <div className="k-ship flex flex-col" style={{ background: "#ece6dc", borderRadius: 20, padding: "16px 18px", gap: 10 }}>
-              <div className="flex items-center justify-between" style={{ minHeight: 28 }}>
-                <span className="k-cap k-cap-b">Ship to</span>
-                {existing && <span style={{ fontSize: 12, color: "#4f4840" }}>Box already requested</span>}
-              </div>
-              {hasAddress && (
-                <div className="flex items-center justify-between" style={{ gap: 10 }}>
-                  <div style={{ fontSize: 15, lineHeight: "22px" }}>
-                    {ship.name}
-                    <br />
-                    {ship.address1}
-                    {ship.address2 ? `, ${ship.address2}` : ""}
-                    <br />
-                    {ship.city}, {ship.province} {ship.zip}
-                  </div>
-                  <Chk label="On file" />
-                </div>
-              )}
-              <details open={!hasAddress}>
-                <summary style={{ color: "#8a6420", fontSize: 14, fontWeight: 600, minHeight: 32, display: hasAddress ? "block" : "none" }}>Edit</summary>
-                <div className="flex flex-col" style={{ gap: 8, paddingTop: 4 }}>
-                  <label className="k-cap k-label">
-                    Full name
-                    <input className="k-input" name="shipName" defaultValue={ship.name ?? member.name ?? ""} autoComplete="name" />
-                  </label>
-                  <label className="k-cap k-label">
-                    Street address
-                    <input className="k-input" name="address1" defaultValue={ship.address1 ?? ""} autoComplete="address-line1" />
-                  </label>
-                  <label className="k-cap k-label">
-                    Apt, suite (optional)
-                    <input className="k-input" name="address2" defaultValue={ship.address2 ?? ""} autoComplete="address-line2" />
-                  </label>
-                  <label className="k-cap k-label">
-                    City
-                    <input className="k-input" name="city" defaultValue={ship.city ?? ""} autoComplete="address-level2" />
-                  </label>
-                  <div className="grid grid-cols-2" style={{ gap: 8 }}>
-                    <label className="k-cap k-label">
-                      State
-                      <input className="k-input" name="province" defaultValue={ship.province ?? ""} autoComplete="address-level1" maxLength={2} />
-                    </label>
-                    <label className="k-cap k-label">
-                      ZIP
-                      <input className="k-input" name="zip" defaultValue={ship.zip ?? ""} autoComplete="postal-code" inputMode="numeric" />
-                    </label>
-                  </div>
-                  <input type="hidden" name="country" value={ship.country ?? "US"} />
-                </div>
-              </details>
-              <div style={{ fontSize: 12, color: "#4f4840" }}>US addresses only for now. We ship within a few days.</div>
-            </div>
-            <button type="submit" className="k-pill" style={{ marginTop: "auto" }}>
-              Continue
-            </button>
           </form>
         </main>
       </KeyShell>
@@ -287,9 +270,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
         <div className="flex items-center justify-between">
           <span style={{ width: 44, height: 44 }} />
-          <Cap className="k-mute">Step 1 of 3</Cap>
+          <Cap className="k-mute">Step 1 of {nav.of}</Cap>
         </div>
-        <Steps step={1} />
+        <Steps step={1} of={nav.of} />
         <div className="flex flex-col" style={{ gap: 8 }}>
           <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
             Create Your Profile

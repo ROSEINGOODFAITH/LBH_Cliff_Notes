@@ -8,6 +8,8 @@ import { acceptInviteAction } from "../../actions";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { getMemberById } from "@/lib/key/service";
+import { IconBottle, IconGift, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
+import { pathCopy } from "@/lib/key/path";
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +63,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   const keyNo = memberNoLabel(await nextMemberNo());
   const sender = invite.inviterHandle ?? "Laurel Bath House";
+  const path = pathCopy();
   return (
     <KeyShell nav={false} background={heroGradient(182)}>
+      <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <div className="flex items-center justify-between">
           <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
@@ -90,6 +94,23 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               <span className="flex flex-col" style={{ gap: 4 }}>
                 <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
                 <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. On top of that, Laurel Bath House adds {potRateLabel()} of every sale to a pot. The top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</span>
+                {/* Your path, in a few words: the same three stops they see right after signing up. */}
+                <span className="flex flex-col" style={{ gap: 6, marginTop: 6, paddingTop: 10, borderTop: "1px solid #cfc6b8", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
+                  <span className="flex items-center" style={{ gap: 8 }}>
+                    <IconBottle label="Scent" quiet size={18} tone="deep" />
+                    {path.scent.title} {path.scent.sub}
+                  </span>
+                  <span className="flex items-center" style={{ gap: 8 }}>
+                    <IconGift label="VIP Ulta box" quiet size={18} tone="deep" />
+                    {path.box.title} {path.box.sub}
+                  </span>
+                  <span className="flex items-start" style={{ gap: 8 }}>
+                    <IconVideo label="Ulta video" quiet size={18} tone="deep" style={{ marginTop: 1 }} />
+                    <span>
+                      {path.video.title} {path.videoRule}
+                    </span>
+                  </span>
+                </span>
               </span>
             </li>
             <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #c39a4c", boxShadow: "0 0 28px rgba(255,212,130,.45)" }}>

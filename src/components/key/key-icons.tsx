@@ -387,3 +387,24 @@ export function LockGauge({ progress, label, size = 28, tone = "deep", id = "ki-
     </svg>
   );
 }
+
+/** A video camera: film a video (the in-store Ulta video on "Your path"). */
+export function IconVideo(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="2.75" y="6.5" width="12.5" height="11" rx="2.25" />
+      <path d="M15.25 10.4l5.1-2.9a.6.6 0 0 1 .9.52v7.96a.6.6 0 0 1-.9.52l-5.1-2.9" />
+      <path d="M6.25 10h2.5" />
+    </Svg>
+  );
+}
+
+/** A parcel on its way: something we are sending you. */
+export function IconParcel(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 2.75 20.25 7v10L12 21.25 3.75 17V7z" />
+      <path d="M3.75 7 12 11.25 20.25 7M12 11.25v10M7.9 4.85l8.2 4.3" />
+    </Svg>
+  );
+}

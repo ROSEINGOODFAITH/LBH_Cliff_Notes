@@ -1,0 +1,493 @@
+/**
+ * "Your path": pick your scent, sell 5 bottles to unlock the VIP Ulta box,
+ * film inside Ulta. The rules live in src/lib/key/path.ts (pure); the store
+ * here is an in-memory stand-in for key_gift_box_requests with the same
+ * "one row per member per kind" rule the database enforces.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  addressComplete,
+  boxCount,
+  boxUnlocked,
+  claimVipBoxWith,
+  cleanScentImage,
+  cleanVariantId,
+  defaultMonthScents,
+  findMonthScent,
+  monthScentRows,
+  monthScentsFrom,
+  onboardingSteps,
+  pathCopy,
+  pathFigures,
+  pathState,
+  pathStatusWords,
+  requestScentWith,
+  videoRules,
+  type PathShipTo,
+  type ShipKind,
+  type ShipStore,
+} from "../src/lib/key/path";
+import { creditedSellers, type LedgerGroup } from "../src/lib/key/bonus";
+import { giftBoxDraftOrderRequest } from "../src/lib/key/adapters/shopify";
+import { KEY_CONFIG } from "../src/lib/key/config";
+
+const ROOT = path.join(__dirname, "..");
+const JULES = "member-jules";
+const ADDRESS: PathShipTo = { name: "Jules Marin", address1: "1234 Sample St", address2: "Apt 5", city: "Los Angeles", province: "CA", zip: "90012", country: "US" };
+const MENU = defaultMonthScents();
+
+interface Row {
+  memberId: string;
+  kind: ShipKind;
+  scent: string | null;
+  scentVariantId: string | null;
+  shipTo: PathShipTo;
+  requestedFrom: string;
+  status: string;
+}
+
+/** The ledger as the app keeps it: one row per sale, refunds as negative rows, each with a status. */
+type Sale = { status: "credited" | "held" | "rejected"; bottles: number; source?: "shopify" | "ulta_receipt" | "adjustment" };
+
+function memoryStore(ledger: Sale[] = []) {
+  const rows: Row[] = [];
+  let inserts = 0;
+  const store: ShipStore = {
+    async get(memberId, kind) {
+      await Promise.resolve();
+      return rows.find((r) => r.memberId === memberId && r.kind === kind) ?? null;
+    },
+    // INSERT … ON CONFLICT (member_id, kind) DO NOTHING
+    async insert(row) {
+      await Promise.resolve();
+      inserts++;
+      if (rows.some((r) => r.memberId === row.memberId && r.kind === row.kind)) return false;
+      rows.push({ ...row, status: "requested" });
+      return true;
+    },
+    // UPDATE … WHERE member_id = ? AND kind = ? AND status IN ('requested', 'cancelled')
+    async amend(memberId, kind, patch) {
+      await Promise.resolve();
+      const r = rows.find((x) => x.memberId === memberId && x.kind === kind && (x.status === "requested" || x.status === "cancelled"));
+      if (!r) return false;
+      r.shipTo = patch.shipTo;
+      r.status = "requested";
+      if (patch.scent !== undefined) r.scent = patch.scent;
+      if (patch.scentVariantId !== undefined) r.scentVariantId = patch.scentVariantId;
+      if (patch.requestedFrom) r.requestedFrom = patch.requestedFrom;
+      return true;
+    },
+    // The same rule the leaderboard and the pot use (bonus.ts creditedSellers): credited rows only, refunds netted in.
+    async lifetimeBottles(memberId) {
+      const groups: LedgerGroup[] = ledger.map((s) => ({ memberId, status: s.status, netCents: 0, bottles: s.bottles }));
+      return creditedSellers(groups).sellers.find((s) => s.memberId === memberId)?.bottles ?? 0;
+    },
+  };
+  return { store, rows, ledger, inserts: () => inserts };
+}
+
+const credited = (bottles: number, source: Sale["source"] = "shopify"): Sale => ({ status: "credited", bottles, source });
+
+/* ------------------------------------------------------------------ scent */
+
+test("pick your scent: one request, with the scent and the address, on the ship list", async () => {
+  const m = memoryStore();
+  const res = await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  assert.deepEqual(res, { ok: true, created: true, scent: "Cannoli" });
+  assert.equal(m.rows.length, 1);
+  assert.deepEqual(m.rows[0], { memberId: JULES, kind: "scent", scent: "Cannoli", scentVariantId: null, shipTo: ADDRESS, requestedFrom: "onboarding", status: "requested" });
+});
+
+test("pick your scent: a double tap (or six at once) makes one request", async () => {
+  const m = memoryStore();
+  const all = await Promise.all(Array.from({ length: 6 }, () => requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "onboarding" })));
+  assert.equal(m.rows.length, 1, "one row, however many taps");
+  assert.equal(all.filter((r) => r.ok && r.created).length, 1, "exactly one tap created it");
+  assert.ok(all.every((r) => r.ok && r.scent === "Pulse"));
+  // And again later: still one.
+  await requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.equal(m.rows.length, 1);
+});
+
+test("pick your scent: skip at onboarding makes nothing, and the scent can be picked later from My Card", async () => {
+  const m = memoryStore();
+  // "Not now": the onboarding step never calls the request. Nothing is on the ship list, and the path says "pick".
+  assert.equal(m.rows.length, 0);
+  assert.deepEqual(pathState({ scent: await m.store.get(JULES, "scent"), box: null, lifetimeBottles: 0 }).scent, { state: "pick" });
+  // Later, from My Card.
+  const res = await requestScentWith(m.store, { memberId: JULES, scent: "E-Mochi", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.deepEqual(res, { ok: true, created: true, scent: "E-Mochi" });
+  assert.equal(m.rows.length, 1);
+  assert.equal(m.rows[0].requestedFrom, "card");
+  assert.deepEqual(pathState({ scent: await m.store.get(JULES, "scent"), box: null, lifetimeBottles: 0 }).scent, { state: "on_its_way", scent: "E-Mochi" });
+});
+
+test("pick your scent: the pick can change until it ships, never after; one scent per creator either way", async () => {
+  const m = memoryStore();
+  await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  // They went Back and tapped another card.
+  const changed = await requestScentWith(m.store, { memberId: JULES, scent: "Not Vanilla", menu: MENU, shipTo: { ...ADDRESS, address1: "99 New Rd" }, from: "onboarding" });
+  assert.deepEqual(changed, { ok: true, created: false, scent: "Not Vanilla" });
+  assert.equal(m.rows.length, 1);
+  assert.equal(m.rows[0].scent, "Not Vanilla");
+  assert.equal(m.rows[0].shipTo.address1, "99 New Rd");
+  // Sent: it stays what it was.
+  m.rows[0].status = "sent";
+  const late = await requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.deepEqual(late, { ok: true, created: false, scent: "Not Vanilla" });
+  assert.equal(m.rows.length, 1);
+  assert.equal(m.rows[0].scent, "Not Vanilla");
+  assert.equal(m.rows[0].shipTo.address1, "99 New Rd");
+  assert.deepEqual(pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0 }).scent, { state: "sent", scent: "Not Vanilla" });
+});
+
+test("pick your scent: only a scent on this month's list, and only with a full address", async () => {
+  const m = memoryStore();
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Rocket Man", menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: null, menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: { ...ADDRESS, zip: " " }, from: "onboarding" }), { ok: false, reason: "address" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: null, from: "onboarding" }), { ok: false, reason: "address" });
+  assert.equal(m.rows.length, 0);
+  assert.equal(m.inserts(), 0, "a refused request never reaches the table");
+  // Case and spacing are forgiven; the saved name is the list's own spelling.
+  const ok = await requestScentWith(m.store, { memberId: JULES, scent: "  e-mochi ", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  assert.deepEqual(ok, { ok: true, created: true, scent: "E-Mochi" });
+  // The Shopify variant David saved for that scent rides along on the request.
+  const m2 = memoryStore();
+  await requestScentWith(m2.store, { memberId: JULES, scent: "Pulse", menu: [{ name: "Pulse", image: null, shopifyVariantId: "44556677" }], shipTo: ADDRESS, from: "onboarding" });
+  assert.equal(m2.rows[0].scentVariantId, "44556677");
+});
+
+/* ---------------------------------------------------------------- VIP box */
+
+test("VIP box: 4 bottles does not unlock it, 5 does (David's number, from config)", async () => {
+  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 5);
+  assert.equal(boxUnlocked(4), false);
+  assert.equal(boxUnlocked(5), true);
+  assert.equal(boxUnlocked(4.9), false);
+
+  const four = memoryStore([credited(2), credited(2)]);
+  assert.deepEqual(await claimVipBoxWith(four.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
+  assert.equal(four.rows.length, 0, "nothing on the ship list");
+  assert.equal(four.inserts(), 0);
+
+  const five = memoryStore([credited(2), credited(2), credited(1)]);
+  assert.deepEqual(await claimVipBoxWith(five.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
+  assert.deepEqual(five.rows, [{ memberId: JULES, kind: "vip_box", scent: null, scentVariantId: null, shipTo: ADDRESS, requestedFrom: "path", status: "requested" }]);
+});
+
+test("VIP box: held sales and refunded bottles do not count; Ulta receipts do", async () => {
+  // 4 credited + 3 held (waiting for review) + 2 rejected = 4 that count.
+  const held = memoryStore([credited(4), { status: "held", bottles: 3 }, { status: "rejected", bottles: 2 }]);
+  assert.deepEqual(await claimVipBoxWith(held.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
+
+  // 6 sold, 2 refunded (a negative credited row) = 4 that count.
+  const refunded = memoryStore([credited(6), { status: "credited", bottles: -2, source: "adjustment" }]);
+  assert.deepEqual(await claimVipBoxWith(refunded.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
+  // A refund on a held sale is held with it: neither row counts.
+  const heldRefund = memoryStore([credited(5), { status: "held", bottles: 4 }, { status: "held", bottles: -4, source: "adjustment" }]);
+  assert.deepEqual(await claimVipBoxWith(heldRefund.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
+
+  // 3 through the link + 2 approved Ulta receipts = 5.
+  const receipts = memoryStore([credited(3), credited(2, "ulta_receipt")]);
+  assert.deepEqual(await claimVipBoxWith(receipts.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
+
+  // The held sale is approved later: now it counts.
+  held.ledger.push(credited(1));
+  assert.deepEqual(await claimVipBoxWith(held.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
+});
+
+test("VIP box: claimed once, however many taps; the count is read on the server at the moment of the claim", async () => {
+  const m = memoryStore([credited(5)]);
+  const all = await Promise.all(Array.from({ length: 6 }, () => claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS, from: "card" })));
+  assert.equal(m.rows.length, 1, "one box");
+  assert.ok(all.every((r) => r.ok));
+  assert.equal(all.filter((r) => r.ok && r.created).length, 1, "exactly one tap created it");
+  // Again tomorrow: still one, and still fine.
+  assert.deepEqual(await claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: false });
+  assert.equal(m.rows.length, 1);
+  // After a refund drops them back under 5, the box they already claimed stays theirs.
+  m.ledger.push({ status: "credited", bottles: -3, source: "adjustment" });
+  assert.deepEqual(await claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: false });
+  assert.equal(pathState({ scent: null, box: m.rows[0], lifetimeBottles: 2 }).box.state, "on_its_way");
+
+  // A screen that says "unlocked" cannot open it: with 5 on the screen and 3 in the ledger, the claim is refused.
+  const stale = memoryStore([credited(3)]);
+  assert.deepEqual(await claimVipBoxWith(stale.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 3, goal: 5 });
+  // Unlocked but no address: asked for the address, nothing created.
+  const noAddress = memoryStore([credited(7)]);
+  assert.deepEqual(await claimVipBoxWith(noAddress.store, { memberId: JULES, shipTo: { name: "Jules" } }), { ok: false, reason: "address", bottles: 7, goal: 5 });
+  assert.equal(noAddress.rows.length, 0);
+});
+
+test("VIP box: a box asked for before this rule is already theirs (never locked, never asked for twice)", async () => {
+  // The row the migration leaves behind: an old gift box request, now kind 'vip_box'. This member has sold nothing.
+  const m = memoryStore([]);
+  m.rows.push({ memberId: JULES, kind: "vip_box", scent: null, scentVariantId: null, shipTo: ADDRESS, requestedFrom: "onboarding", status: "requested" });
+  const shown = pathState({ scent: null, box: m.rows[0], lifetimeBottles: 0 });
+  assert.equal(shown.box.state, "on_its_way");
+  assert.equal(shown.box.progress, 1);
+  assert.deepEqual(await claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: false });
+  assert.equal(m.rows.length, 1);
+  // Already sent before the change: shown as sent.
+  assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 0 }).box.state, "sent");
+  // They can still pick a scent: the two requests sit side by side.
+  await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.deepEqual(m.rows.map((r) => r.kind).sort(), ["scent", "vip_box"]);
+});
+
+/* --------------------------------------------------------------- the path */
+
+test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and after", () => {
+  const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
+  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, videoDone: false, allDone: false });
+  assert.equal(boxCount(fresh.box), "0 of 5");
+  assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "approved videos only" });
+
+  const two = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "requested" }, box: null, lifetimeBottles: 2 });
+  assert.deepEqual(two.box, { state: "locked", bottles: 2, goal: 5, progress: 0.4 });
+  assert.deepEqual(pathStatusWords(two), { scent: "Cannoli · on its way", box: "2 of 5", video: "approved videos only" });
+
+  const five = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: null, lifetimeBottles: 5 });
+  assert.equal(five.box.state, "claim");
+  assert.equal(boxCount(five.box), "5 of 5");
+  // Past the goal the count never reads "12 of 5".
+  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: 12 }).box), "5 of 5");
+  // A refund can leave a negative total: it reads 0 of 5.
+  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: -1 }).box), "0 of 5");
+
+  const claimed = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "requested" }, lifetimeBottles: 5 });
+  assert.equal(claimed.box.state, "on_its_way");
+  assert.equal(claimed.allDone, false, "the video is still open");
+  // Home shrinks the strip only when all three are behind them.
+  assert.equal(pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, videoDone: true }).allDone, true);
+  assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, videoDone: true }).allDone, false, "a skipped scent keeps the strip open");
+  // A cancelled request does not hold the stop.
+  assert.equal(pathState({ scent: { kind: "scent", scent: "Pulse", status: "cancelled" }, box: { kind: "vip_box", scent: null, status: "cancelled" }, lifetimeBottles: 1 }).scent.state, "pick");
+});
+
+test("the path: the three lines, and every figure from config", () => {
+  const f = pathFigures();
+  assert.deepEqual(f, { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: 5 });
+  assert.equal(f.linkRate, `${KEY_CONFIG.commissionRate * 100}%`);
+  const c = pathCopy();
+  assert.deepEqual(c.scent, { title: "Pick your scent.", sub: "We send it." });
+  assert.deepEqual(c.box, { title: "Sell 5 bottles.", sub: "Your VIP Ulta box unlocks." });
+  assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $200." });
+  // David: "make sure it's clear that only approved videos will be paid out".
+  assert.equal(c.videoRule, "$200 per approved video. Only approved videos are paid.");
+  assert.deepEqual(c.videoDetail, ["One per creator.", "8 seconds or longer.", "Approved by Laurel Bath House first.", "We may share it on social.", "Pick your store on the Submit screen."]);
+  assert.deepEqual(videoRules(), { maxPerCreator: 1, minSeconds: 8, usage: "social only", where: "a Laurel Bath House Ulta store" });
+  assert.equal(c.boxDetail, "5 traveler sprays + 1 stick fragrance. On the House.");
+});
+
+test("the path is worded from config on every screen: no typed-in 5 bottles, $200, 25% or top 10", () => {
+  const files = [
+    "src/components/key/path-parts.tsx",
+    "src/components/key/path-strip.tsx",
+    "src/app/(key)/key/path/page.tsx",
+    "src/app/(key)/key/onboarding/page.tsx",
+    "src/app/(key)/key/card/page.tsx",
+    "src/app/(key)/key/details/page.tsx",
+    "src/app/(key)/key/i/[token]/page.tsx",
+    "src/app/key-admin/gift-boxes/page.tsx",
+    "src/app/key-admin/members/page.tsx",
+  ];
+  for (const f of files) {
+    const src = fs
+      .readFileSync(path.join(ROOT, f), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    assert.doesNotMatch(src, /\$200|\b25%|\b15%|top 10\b|Top 10\b/, `${f} types in a figure that config has`);
+    assert.doesNotMatch(src, /\b5 bottles\b|\bof 5\b/, `${f} types in the unlock count`);
+  }
+});
+
+/* ------------------------------------------------------ this month's scents */
+
+test("this month's scents: the starting four, then whatever David saves", () => {
+  assert.deepEqual(
+    MENU.map((s) => s.name),
+    ["Cannoli", "E-Mochi", "Not Vanilla", "Pulse"],
+  );
+  for (const s of MENU) assert.ok(s.image && fs.existsSync(path.join(ROOT, "public", s.image)), `${s.name} has its bottle picture in the repo`);
+  for (const s of KEY_CONFIG.path.scentImages) assert.ok(fs.existsSync(path.join(ROOT, "public", s.image)), `${s.label} picture exists`);
+  // Empty table → the starting list.
+  assert.deepEqual(monthScentsFrom([]), MENU);
+  assert.deepEqual(monthScentsFrom(null), MENU);
+  // Saved rows win, in slot order, never more than four.
+  const saved = monthScentsFrom([
+    { slot: 2, name: "Rocket Man", image: "/key/rocket-man.png", shopifyVariantId: null },
+    { slot: 1, name: "Pulse", image: "/key/scents/pulse.webp", shopifyVariantId: "44556677" },
+    { slot: 3, name: "  ", image: null, shopifyVariantId: null },
+    { slot: 4, name: "Cannoli", image: null, shopifyVariantId: null },
+    { slot: 5, name: "Extra", image: null, shopifyVariantId: null },
+    { slot: 6, name: "Extra 2", image: null, shopifyVariantId: null },
+  ]);
+  assert.deepEqual(
+    saved.map((s) => s.name),
+    ["Pulse", "Rocket Man", "Cannoli", "Extra"],
+  );
+  assert.equal(findMonthScent(saved, "pulse")?.shopifyVariantId, "44556677");
+  assert.equal(findMonthScent(saved, "E-Mochi"), null, "a scent that left the list can no longer be picked");
+
+  // The editor's rows: empty names are empty slots, a repeated name is kept once, slots are renumbered.
+  const rows = monthScentRows([
+    { name: " Cannoli ", image: "/key/scents/cannoli.webp", variantId: "gid://shopify/ProductVariant/123456" },
+    { name: "", image: "/key/scents/pulse.webp", variantId: null },
+    { name: "cannoli", image: null, variantId: null },
+    { name: "Vanilla   Sky", image: "javascript:alert(1)", customImage: "https://cdn.example.com/sky.webp", variantId: "not a number" },
+    { name: "Fifth", image: null, variantId: null },
+  ]);
+  assert.deepEqual(rows, [
+    { slot: 1, name: "Cannoli", image: "/key/scents/cannoli.webp", shopifyVariantId: "gid://shopify/ProductVariant/123456" },
+    { slot: 2, name: "Vanilla Sky", image: "https://cdn.example.com/sky.webp", shopifyVariantId: null },
+  ]);
+  // Pictures: a file under /public or an https address, nothing else.
+  assert.equal(cleanScentImage("/key/scents/pulse.webp"), "/key/scents/pulse.webp");
+  assert.equal(cleanScentImage("https://cdn.shopify.com/s/files/1/pulse.png?v=2"), "https://cdn.shopify.com/s/files/1/pulse.png?v=2");
+  for (const bad of ["http://plain.example.com/a.png", "javascript:alert(1)", "/key/../../etc/passwd.png", "data:image/png;base64,AAAA", '/key/a.png" onerror="x', "", null]) assert.equal(cleanScentImage(bad), null, String(bad));
+  assert.equal(cleanVariantId("44556677"), "44556677");
+  assert.equal(cleanVariantId("gid://shopify/ProductVariant/44556677"), "gid://shopify/ProductVariant/44556677");
+  assert.equal(cleanVariantId("12"), null);
+  assert.equal(cleanVariantId("gid://shopify/Product/44556677"), null);
+});
+
+test("a scent's draft order (only when Shopify is live) carries the scent, never the gift box variant", () => {
+  const scent = giftBoxDraftOrderRequest({ email: "jules@sample.com", shipTo: ADDRESS, memberNo: 418, handle: "jules.wears.it", item: { title: "Cannoli (creator scent)", variantId: null }, variantId: "999999" });
+  const input = scent.variables.input as { lineItems: Array<Record<string, unknown>>; tags: string[]; note: string };
+  assert.deepEqual(input.lineItems, [{ title: "Cannoli (creator scent)", quantity: 1, originalUnitPrice: "0.00", requiresShipping: true }]);
+  assert.deepEqual(input.tags, ["the-key", "creator-scent"]);
+  assert.match(input.note, /Cannoli \(creator scent\) for member No\. 0418 · @jules\.wears\.it/);
+  const withVariant = giftBoxDraftOrderRequest({ email: null, shipTo: ADDRESS, memberNo: 1, handle: null, item: { title: "Pulse (creator scent)", variantId: "44556677" } });
+  assert.deepEqual((withVariant.variables.input as { lineItems: unknown[] }).lineItems, [{ variantId: "gid://shopify/ProductVariant/44556677", quantity: 1 }]);
+  // The VIP box is unchanged.
+  const box = giftBoxDraftOrderRequest({ email: null, shipTo: ADDRESS, memberNo: 1, handle: null });
+  assert.deepEqual((box.variables.input as { tags: string[] }).tags, ["the-key", "gift-box"]);
+});
+
+/* ----------------------------------------------------------- step counters */
+
+test("step counters: a waitlist approval sees three steps (scent, code, path); a Share Key invitee sees four (handles, scent, code, path)", () => {
+  const names = ["", "handles", "scent", "code", "path"];
+  const walk = (skipsProfile: boolean) => [1, 2, 3, 4].map((s) => onboardingSteps(skipsProfile, s)).filter((v, i, a) => i === 0 || v.step !== a[i - 1].step).map((v) => `${names[v.step]} ${v.shown}/${v.of}`);
+  assert.deepEqual(walk(true), ["scent 1/3", "code 2/3", "path 3/3"]);
+  assert.deepEqual(walk(false), ["handles 1/4", "scent 2/4", "code 3/4", "path 4/4"]);
+  // The first screen has no Back.
+  assert.equal(onboardingSteps(true, 2).first, true);
+  assert.equal(onboardingSteps(false, 1).first, true);
+  assert.equal(onboardingSteps(false, 2).first, false);
+});
+
+/* --------------------------------------------------------------- migration */
+
+function migrationStatements(): string[] {
+  return fs
+    .readFileSync(path.join(ROOT, "drizzle", "0015_key_scent_path.sql"), "utf8")
+    .split("--> statement-breakpoint")
+    .map((s) => s.replace(/^\s*--.*$/gm, "").trim())
+    .filter(Boolean);
+}
+
+test("migration 0015 only touches key_* tables, adds, is safe twice, and runs after everything already applied", () => {
+  const statements = migrationStatements();
+  assert.equal(statements.length, 6);
+  const allowed = [
+    /^ALTER TABLE "key_gift_box_requests" ADD COLUMN IF NOT EXISTS "kind" text DEFAULT 'vip_box' NOT NULL$/,
+    /^ALTER TABLE "key_gift_box_requests" ADD COLUMN IF NOT EXISTS "scent" text$/,
+    /^ALTER TABLE "key_gift_box_requests" ADD COLUMN IF NOT EXISTS "scent_variant_id" text$/,
+    /^CREATE UNIQUE INDEX IF NOT EXISTS "key_gift_box_requests_member_kind_unique" ON "key_gift_box_requests" USING btree \("member_id","kind"\)$/,
+    // The one thing removed is an index (no data): "one request per member" becomes "one per member per kind".
+    /^DROP INDEX IF EXISTS "key_gift_box_requests_member_unique"$/,
+    /^CREATE TABLE IF NOT EXISTS "key_month_scents" \(/,
+  ];
+  statements.forEach((s, i) => assert.match(s.replace(/;$/, ""), allowed[i], s));
+  for (const s of statements) {
+    assert.doesNotMatch(s, /\b(DROP TABLE|DROP COLUMN|DELETE|TRUNCATE|RENAME|ALTER COLUMN|UPDATE)\b/i, s);
+    assert.match(s, /IF (NOT )?EXISTS/, `safe to run twice: ${s}`);
+    const tables = [...s.matchAll(/(?:TABLE(?: IF NOT EXISTS)?|ON) "([a-z_]+)"/g)].map((m) => m[1]);
+    assert.ok(tables.length > 0 || /^DROP INDEX/.test(s), s);
+    assert.ok(tables.every((t) => t.startsWith("key_")), s);
+  }
+  // The new rule exists before the old one is removed.
+  assert.ok(statements.findIndex((s) => s.startsWith("CREATE UNIQUE INDEX")) < statements.findIndex((s) => s.startsWith("DROP INDEX")));
+  // Existing rows become VIP box requests through the default: no backfill statement is needed (or present).
+  assert.match(statements[0], /DEFAULT 'vip_box' NOT NULL/);
+
+  const journal = JSON.parse(fs.readFileSync(path.join(ROOT, "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; tag: string; when: number }> };
+  const mine = journal.entries.find((e) => e.tag === "0015_key_scent_path");
+  assert.ok(mine, "0015 is in the journal");
+  assert.equal(mine.idx, 15);
+  // drizzle skips a migration whose `when` is older than the last one applied, so this one must be the newest.
+  for (const e of journal.entries) if (e !== mine) assert.ok(mine.when > e.when, `0015 runs after ${e.tag}`);
+  assert.ok(mine.when > 1796624000000, "after 0013 (1796620400000) and 0014 (1796624000000) on the in-store video branch");
+});
+
+test("migration 0015 on a database that already has gift box requests: every one is kept, as a VIP box already theirs", async (t) => {
+  // Runs against a real Postgres (PGlite, in memory) when it is installed; it is a local dev tool, not a dependency.
+  const mod = await import("@electric-sql/pglite" as string).catch(() => null);
+  if (!mod) return t.skip("@electric-sql/pglite is not installed (npm install --no-save @electric-sql/pglite)");
+  const pg = new mod.PGlite();
+  const run = async (file: string) => {
+    for (const stmt of fs.readFileSync(path.join(ROOT, "drizzle", file), "utf8").split("--> statement-breakpoint")) if (stmt.trim()) await pg.exec(stmt.trim());
+  };
+  const files = fs
+    .readdirSync(path.join(ROOT, "drizzle"))
+    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
+    .sort();
+  for (const f of files.filter((f) => f < "0015")) await run(f);
+  // The live database as it is today: two members asked for the gift box (one already sent), one never did.
+  await pg.exec(`
+    insert into key_members (id, member_no, clerk_user_id, status) values
+      ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 1, 'user_1', 'active'),
+      ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 2, 'user_2', 'active'),
+      ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 3, 'user_3', 'active');
+    insert into key_gift_box_requests (id, member_id, status, ship_to, requested_from, created_at) values
+      ('cccccccc-cccc-4ccc-8ccc-ccccccccccc1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'requested', '{"address1":"1 First St","city":"LA","zip":"90001"}', 'onboarding', '2026-12-01T18:00:00Z'),
+      ('cccccccc-cccc-4ccc-8ccc-ccccccccccc2', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'sent', '{"address1":"2 Second St","city":"LA","zip":"90002"}', 'card', '2026-12-02T18:00:00Z');
+  `);
+  const before = (await pg.query(`select id, member_id, status, ship_to, requested_from, created_at from key_gift_box_requests order by id`)).rows;
+  await run("0015_key_scent_path.sql");
+  const snap = async () => (await pg.query(`select id, member_id, status, ship_to, requested_from, created_at, kind, scent, scent_variant_id from key_gift_box_requests order by id`)).rows as Array<Record<string, unknown>>;
+  const first = await snap();
+  await run("0015_key_scent_path.sql"); // twice: must not error or change anything
+  const second = await snap();
+  assert.deepEqual(second, first, "the second run changes nothing");
+  assert.equal(first.length, 2, "no request was lost or added");
+  // Every old column is untouched…
+  assert.deepEqual(
+    first.map(({ kind: _k, scent: _s, scent_variant_id: _v, ...rest }) => rest),
+    before,
+  );
+  // …and each old request now reads as a VIP box request, with its status kept (still to send / already sent).
+  assert.deepEqual(
+    first.map((r) => [r.kind, r.status, r.scent]),
+    [
+      ["vip_box", "requested", null],
+      ["vip_box", "sent", null],
+    ],
+  );
+  // The same member can now also have a scent request, but still only one of each.
+  await pg.exec(`insert into key_gift_box_requests (member_id, kind, scent, ship_to) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'scent', 'Cannoli', '{}')`);
+  await assert.rejects(pg.exec(`insert into key_gift_box_requests (member_id, kind, scent, ship_to) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'scent', 'Pulse', '{}')`), /unique|duplicate/i);
+  await assert.rejects(pg.exec(`insert into key_gift_box_requests (member_id, ship_to) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', '{}')`), /unique|duplicate/i, "the default kind is vip_box, and they already have one");
+  // Old code running for a moment against the new table (the deploy window): its insert has no kind and no conflict target.
+  await pg.exec(`insert into key_gift_box_requests (member_id, ship_to, requested_from) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', '{}', 'onboarding') on conflict do nothing`);
+  await pg.exec(`insert into key_gift_box_requests (member_id, ship_to, requested_from) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', '{}', 'onboarding') on conflict do nothing`);
+  assert.equal(Number((await pg.query(`select count(*) c from key_gift_box_requests where member_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3'`)).rows[0].c), 1);
+  // The scents table starts empty (the app shows the starting list from config until David saves his own).
+  assert.equal(Number((await pg.query(`select count(*) c from key_month_scents`)).rows[0].c), 0);
+  const idx = (await pg.query(`select indexname from pg_indexes where tablename = 'key_gift_box_requests' order by 1`)).rows.map((r: { indexname: string }) => r.indexname);
+  assert.deepEqual(idx, ["key_gift_box_requests_member_kind_unique", "key_gift_box_requests_pkey", "key_gift_box_requests_status_idx"]);
+  await pg.close();
+});
+
+test("address: a street, a city and a ZIP make it complete", () => {
+  assert.equal(addressComplete(ADDRESS), true);
+  assert.equal(addressComplete({ ...ADDRESS, address2: null, province: null }), true);
+  for (const k of ["address1", "city", "zip"] as const) assert.equal(addressComplete({ ...ADDRESS, [k]: "" }), false, k);
+  assert.equal(addressComplete(null), false);
+});
