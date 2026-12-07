@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BackLink, Cap, InfoDot, KeyShell } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
+import { potRateLabel } from "@/lib/key/bonus";
 import { getKeyUser } from "@/lib/key/session";
 import { getMemberByClerkId } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -23,8 +24,8 @@ function Row({ title, children, first }: { title: string; children: ReactNode; f
 
 /**
  * "The details" — the ONE creator screen that shows percentages and the
- * formula, all read from src/lib/key/config.ts (placeholders). The pot is the
- * exception: it is explained in words here, never with its rate.
+ * formula, all read from src/lib/key/config.ts (placeholders), including the
+ * rate Laurel Bath House adds to the pot.
  */
 export default async function DetailsPage() {
   const user = await getKeyUser();
@@ -58,7 +59,10 @@ export default async function DetailsPage() {
           </Row>
           <Row title={`The pot · ${c.terms.quarterlyBonus}`}>
             <span>
-              <b>Laurel Bath House adds to the pot</b> with every bottle the army sells.
+              <b>Laurel Bath House adds {potRateLabel()}</b> of every sale the army makes to the pot.
+            </span>
+            <span>
+              That is <b>on top of</b> the {pctLabel(c.commissionRate)} you earn. Nothing comes out of your commission.
             </span>
             <span>
               The <b>top {c.quarterlyBonus.topN} sellers</b> split it each quarter, by {c.terms.metric}.

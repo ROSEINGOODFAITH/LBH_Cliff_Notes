@@ -75,7 +75,8 @@ test("approval email: benefits first, the link once in the text and once in the 
   assert.equal(count(m.html, "href="), 1, "one button, no other link");
   assert.match(m.html, new RegExp(`<a href="${LINK.replace(/[.]/g, "\\.")}"[^>]*>Open your Key</a>`));
 
-  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: 10 });
+  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN });
+  assert.equal(KEY_CONFIG.quarterlyBonus.topN, 5, "David's decision (Dec 2026): the top 5 split the pot");
   assert.equal(approvalEmailBenefits().length, 5);
 
   for (const body of [m.text, visible(m.html)]) {
@@ -86,7 +87,7 @@ test("approval email: benefits first, the link once in the text and once in the 
       "Get paid on every bottle you sell: 15% through your link, 25% on Ulta receipts.",
       "A gift box on the House: the LBH Traveler Gift Box (5 travelers + 1 stick fragrance).",
       "$200 for a video filmed inside a Laurel Bath House Ulta store.",
-      "The pot: every quarter the top 10 sellers split it.",
+      `The pot: every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
       "The Big Win: if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.",
     ];
     let at = body.search(/You're approved\./i);

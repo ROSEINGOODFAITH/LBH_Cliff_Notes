@@ -354,7 +354,7 @@ async function postSystem(v: { type: LoungeSystemType; key: string; body: string
 
 /**
  * After a sale is credited: post army milestones it crossed and a shoutout if
- * the member moved up inside the top 10 this quarter. Never throws — a
+ * the member moved up inside the top group (config: rankShoutoutTop) this quarter. Never throws — a
  * Lounge hiccup must not fail a sale.
  */
 export async function announceSale(memberId: string, bottles: number, now = new Date()): Promise<void> {

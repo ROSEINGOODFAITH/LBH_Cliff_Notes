@@ -909,7 +909,7 @@ export const keyAttributedOrders = pgTable(
   }),
 );
 
-/** LBH Funded Quarterly Bonus ("the pot"): one row per calendar quarter, created on a top-up or at approval. The pot itself is computed from the sales ledger; the top 10 sellers split it. */
+/** LBH Funded Quarterly Bonus ("the pot"): one row per calendar quarter, created on a top-up or at approval. The pot itself is computed from the sales ledger; the top sellers (config: topN) split it. */
 export const keyBonusPools = pgTable(
   "key_bonus_pools",
   {
