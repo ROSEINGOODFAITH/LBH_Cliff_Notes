@@ -203,7 +203,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                   Save
                 </button>
               </form>
-              <p style={{ fontSize: 12, color: "#4f4840", paddingTop: 6 }}>Letters only. It becomes your link and your code. You can&apos;t change it after you enter the House.</p>
+              <p style={{ fontSize: 12, color: "#4f4840", paddingTop: 6 }}>Letters only. {link?.carriedFrom ? `It becomes your link. Your code stays ${link.code}.` : "It becomes your link and your code."} You can&apos;t change it after you enter the House.</p>
             </details>
             <div className="flex items-center justify-center" style={{ gap: 6, fontSize: 12, color: "#4f4840" }}>
               <InfoDot />{" "}

@@ -98,7 +98,7 @@ export default async function AddCreatorPage({ searchParams }: { searchParams: P
             </div>
             <div className="flex flex-col" style={{ gap: 2 }}>
               <dt className="a-mute" style={{ fontSize: 12 }}>Their link</dt>
-              <dd className="k-mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{shown.pre.presetWord ? `${KEY_CONFIG.storefrontHost}/${shown.pre.presetWord}` : "Picked when they sign up"}</dd>
+              <dd className="k-mono" style={{ margin: 0, fontSize: 13, overflowWrap: "anywhere" }}>{shown.pre.presetWord ? `${KEY_CONFIG.storefrontHost}/${shown.pre.presetWord}` : "Picked when they sign up"}</dd>
             </div>
             <div className="flex flex-col" style={{ gap: 2 }}>
               <dt className="a-mute" style={{ fontSize: 12 }}>They earn</dt>
