@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
-import { shortDate } from "@/lib/key/bonus";
+import { potRateLabel, shortDate } from "@/lib/key/bonus";
 import { formatMoney } from "@/lib/key/money";
 import { listDrops, nextDropNumber } from "@/lib/key/service";
 import { closeDropAction, createDropAction } from "../actions";
@@ -57,7 +57,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
               <label className="a-label">Store credit bonus<input className="a-input" value={`+${pctLabel(c.payouts.storeCreditBonus)}`} readOnly aria-describedby="rules" /></label>
             </div>
             <div id="rules" className="a-mute" style={{ marginTop: 12, padding: "14px 16px", borderRadius: 14, background: "#141210", fontSize: 13, lineHeight: "19px" }}>
-              <b style={{ color: "#f2e8d5" }}>Program rules · same for every Drop.</b> Commission and the store credit bonus come from the config file. The pot (quarterly bonus): {pctLabel(c.quarterlyBonus.potRateOfArmySales)} of army sales plus any top-up you add, split among the top {c.quarterlyBonus.topN} sellers who sold at least one bottle. The Big Win: unlocks at {c.bigWin.unlockBottles.toLocaleString("en-US")} army bottles, cap {pctLabel(c.bigWin.hardCapPct)}. One Ulta receipt bottle = one bottle. The budget cap is a note for you — it does not stop payouts.
+              <b style={{ color: "#f2e8d5" }}>Program rules · same for every Drop.</b> Commission and the store credit bonus come from the config file. The pot (quarterly bonus): {potRateLabel()} of army sales plus any top-up you add, split among the top {c.quarterlyBonus.topN} sellers who sold at least one bottle. The Big Win: unlocks at {c.bigWin.unlockBottles.toLocaleString("en-US")} army bottles, cap {pctLabel(c.bigWin.hardCapPct)}. One Ulta receipt bottle = one bottle. The budget cap is a note for you — it does not stop payouts.
             </div>
           </fieldset>
           <fieldset className="flex flex-col" style={{ ...fs(), gap: 12 }}>

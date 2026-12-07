@@ -19,12 +19,15 @@ every screen, calculator and ledger follows.
     until you release them.
   - You can add an optional **top-up** for a quarter on the Command Center
     (pot = 5% of sales + top-up). It defaults to $0.
-  - To share, a member needs **at least 1 Bottle Sold in that quarter**. The top 10 of those
-    members split the pot, in proportion to their bottles within the top 10. Fewer than 10
-    sellers: only they split it. Nobody sold: nothing is paid and the pot does not carry over.
+  - To share, a member needs **at least 1 Bottle Sold in that quarter**. The **top 5** of those
+    members split the pot (your decision, Dec 2026; it was 10), in proportion to their bottles
+    within the top 5. Fewer than 5 sellers: only they split it. Nobody sold: nothing is paid
+    and the pot does not carry over.
   - Every screen shows the live number until you approve the quarter. Approving (only after
     the quarter ends) locks the pot and the split. It pays 3 days after the quarter ends.
-  - Creators see the pot in dollars only. The 5% is on the Command Center and nowhere else.
+  - Creators see the 5% (your decision, Dec 2026): wherever the pot is explained it says
+    Laurel Bath House adds 5% of every sale the army makes, on top of what creators earn.
+    The number comes from the config, so changing the rate there changes every screen.
 - Payout: PayPal, Venmo, or store credit (+25%).
 
 **Part 2 · The Big Win**
@@ -34,8 +37,8 @@ every screen, calculator and ledger follows.
 - Admin only: unlocks at 15,000 army bottles; the army's share grows with sales, capped at 5%.
 
 Creators never see percentages or formulas, except on "The details" (`/key/details`), the
-"10% off" line on the code screen, and "+25%" on My Card. The pot's 5% is not on any creator
-screen, including "The details": there it is explained in words.
+"10% off" line on the code screen, "+25%" on My Card, and the pot's 5% wherever the pot is
+explained (Army, Home, The details, the invite page).
 
 ## Heads-up before you push
 
@@ -161,14 +164,14 @@ It follows rotations (returns the new code) and reports an expired per-post code
   nothing on file stays "pay by hand". Each batch uses one fixed id with PayPal, so a retry
   can't pay twice. "Refresh PayPal status" pulls the per-person result.
 - Quarterly bonus (the pot): it builds on its own; add a top-up on the Command Center if you
-  want → approve after the quarter ends (this locks the pot and the split) → the top-10
+  want → approve after the quarter ends (this locks the pot and the split) → the top-5
   payouts join the batch from quarter end + 3 days.
 
 ## 8. The Lounge
 
 Built into the app as a feed (not live chat): posts with optional photo and Drop, key
 reactions, replies one level deep, one pinned post, automatic posts (rank moves into the top
-10, army milestones), and "Report", which pulls a post aside until you decide. A new Drop is
+5, army milestones), and "Report", which pulls a post aside until you decide. A new Drop is
 pinned automatically and lights the badge. "Send as alert" lights the badge and the Home
 card — it does not send a push, text or email. Run it from **Back Room → The Lounge**.
 

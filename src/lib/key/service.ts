@@ -503,7 +503,7 @@ export async function leaderboard(period: BoardPeriod, limit = 25, now = new Dat
   };
 }
 
-/** A member's own standing on a board: rank (null = not on it yet), bottles, and bottles to the top 10. */
+/** A member's own standing on a board: rank (null = not on it yet), bottles, and bottles to the top group that splits the pot. */
 export function standing(board: Board, memberId: string) {
   const me = board.ranked.find((r) => r.memberId === memberId) ?? null;
   const bottles = me?.bottles ?? 0;

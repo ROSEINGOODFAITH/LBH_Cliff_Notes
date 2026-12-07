@@ -10,7 +10,7 @@ test("removed mechanics are gone from config and code", () => {
   for (const gone of ["ultaBottleMultiplier", "armyPool", "bigWinPool", "loungeUrl"]) assert.equal(gone in cfg, false, `${gone} should be removed`);
   assert.deepEqual(Object.keys(pools), []); // the old pool math module is an empty pointer
   // What replaced them:
-  assert.equal(KEY_CONFIG.quarterlyBonus.topN, 10);
+  assert.equal(KEY_CONFIG.quarterlyBonus.topN, 5);
   assert.equal(KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd, 3);
   assert.equal(KEY_CONFIG.bigWin.unlockBottles, 15_000);
   assert.equal(KEY_CONFIG.bigWin.hardCapPct, 0.05);

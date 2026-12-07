@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * The Army: one idea — the pot. The LBH Funded Quarterly Bonus drawn as a
  * literal pot that fills as the army sells, then the leaderboard ("This
  * quarter" by default: the board the pot is split on, with an "All time"
- * toggle). Creator copy rule: dollars only, never the rate.
+ * toggle). The pot's rate is shown, as what Laurel Bath House adds on top.
  */
 export default async function ArmyPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { member } = await requireKeyMember();

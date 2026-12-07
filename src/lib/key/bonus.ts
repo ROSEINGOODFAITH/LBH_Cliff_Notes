@@ -1,7 +1,7 @@
 /**
  * Pure math for the LBH Funded Quarterly Bonus ("the pot"): calendar quarters,
  * the payout date, how the pot builds from army sales, who can share it, the
- * top-10 split, and leaderboard helpers.
+ * split among the top sellers, and leaderboard helpers.
  * Unit tested in tests/key-bonus.test.ts.
  */
 import { KEY_CONFIG } from "./config";
@@ -60,7 +60,7 @@ export function bonusTiming(q: Quarter, now: Date = new Date()): { quarterOver: 
   return { quarterOver: now.getTime() >= q.end.getTime(), payable: now.getTime() >= q.paysOn.getTime() };
 }
 
-/* ------------------------------------------------------------- the top 10 */
+/* ------------------------------------------------------- the top sellers */
 
 export interface SellerBottles {
   memberId: string;
@@ -198,6 +198,11 @@ export function potBreakdown(armyNetCents: number, topupCents: number | null | u
   const salesCents = potFromSalesCents(armyNetCents, rate);
   const topup = typeof topupCents === "number" && Number.isFinite(topupCents) ? Math.max(0, Math.round(topupCents)) : 0;
   return { armyNetCents, salesCents, topupCents: topup, potCents: salesCents + topup };
+}
+
+/** The pot's rate as people read it: "5%" (or "2.5%"). Every screen and email shows the rate through this. */
+export function potRateLabel(rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): string {
+  return `${Math.round(rate * 1000) / 10}%`;
 }
 
 /** @deprecated The pot is no longer suggested, it is built: use potFromSalesCents. Kept so older callers still work. */

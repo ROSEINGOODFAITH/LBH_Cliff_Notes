@@ -11,6 +11,7 @@ import {
   potBreakdown,
   potFillLevel,
   potFromSalesCents,
+  potRateLabel,
   potStanding,
   previousQuarter,
   quarterOf,
@@ -64,19 +65,35 @@ const board = [
   { memberId: "nobody", bottles: 0 },
 ];
 
-test("only the top 10 split the pool, in proportion to their bottles within the top 10", () => {
-  assert.equal(KEY_CONFIG.quarterlyBonus.topN, 10);
+const TOP = KEY_CONFIG.quarterlyBonus.topN;
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+test("only the top sellers split the pot (five, David's decision), in proportion to their bottles within that group", () => {
+  assert.equal(TOP, 5);
   const pool = 670_000; // a $6,700 pot
   const alloc = splitTopSellers(pool, board);
-  assert.equal(alloc.length, 10);
-  assert.equal(alloc.reduce((s, a) => s + a.cents, 0), pool); // adds up exactly
-  assert.deepEqual(alloc.map((a) => a.memberId), ["lena", "dani", "maya", "theo", "rae", "kofi", "bea", "noor", "sam", "ivy"]);
-  assert.equal(alloc.some((a) => a.memberId === "eleven" || a.memberId === "jules"), false);
-  const top10Bottles = 212 + 188 + 171 + 140 + 126 + 109 + 97 + 88 + 80 + 74; // 1,285 — rank 11+ is not in the base
-  assert.equal(alloc[0].share, 212 / top10Bottles);
-  assert.ok(Math.abs(alloc[0].cents - (pool * 212) / top10Bottles) < 1);
-  assert.ok(alloc[0].cents > alloc[9].cents);
-  assert.deepEqual(alloc.map((a) => a.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(alloc.length, TOP);
+  assert.equal(sum(alloc.map((a) => a.cents)), pool); // adds up exactly
+  assert.deepEqual(alloc.map((a) => a.memberId), ["lena", "dani", "maya", "theo", "rae"]);
+  assert.deepEqual(alloc.map((a) => a.memberId), board.slice(0, TOP).map((m) => m.memberId));
+  assert.equal(alloc.some((a) => ["kofi", "ivy", "eleven", "jules"].includes(a.memberId)), false); // 6th place and below get nothing
+  const top5Bottles = 212 + 188 + 171 + 140 + 126; // 837 — rank 6+ is not in the base
+  assert.equal(alloc[0].share, 212 / top5Bottles);
+  assert.ok(Math.abs(alloc[0].cents - (pool * 212) / top5Bottles) < 1);
+  assert.ok(alloc[0].cents > alloc[TOP - 1].cents);
+  assert.deepEqual(alloc.map((a) => a.rank), [1, 2, 3, 4, 5]);
+  assert.equal(sum(alloc.map((a) => a.share)).toFixed(9), "1.000000000");
+  // The group size is one number: ask for ten and the same rule splits among ten.
+  const ten = splitTopSellers(pool, board, 10);
+  assert.equal(ten.length, 10);
+  assert.equal(sum(ten.map((a) => a.cents)), pool);
+  assert.deepEqual(ten.map((a) => a.memberId), ["lena", "dani", "maya", "theo", "rae", "kofi", "bea", "noor", "sam", "ivy"]);
+  assert.equal(ten.some((a) => a.memberId === "eleven" || a.memberId === "jules"), false);
+  const top10Bottles = top5Bottles + 109 + 97 + 88 + 80 + 74; // 1,285
+  assert.equal(ten[0].share, 212 / top10Bottles);
+  assert.deepEqual(ten.map((a) => a.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  // A smaller group means a bigger share for those in it.
+  assert.ok(alloc[0].cents > ten[0].cents);
 });
 
 test("largest-remainder rounding: an uneven pool still sums to the cent", () => {
@@ -89,7 +106,7 @@ test("largest-remainder rounding: an uneven pool still sums to the cent", () => 
   assert.deepEqual(alloc.map((a) => a.cents).sort(), [333, 333, 334]);
 });
 
-test("fewer than 10 sellers split it all; nobody sold → nothing allocated; ties are stable", () => {
+test("fewer sellers than seats split it all; nobody sold → nothing allocated; ties are stable", () => {
   const two = splitTopSellers(10_000, [
     { memberId: "a", bottles: 3 },
     { memberId: "b", bottles: 1 },
@@ -98,7 +115,7 @@ test("fewer than 10 sellers split it all; nobody sold → nothing allocated; tie
   assert.deepEqual(two.map((a) => [a.memberId, a.cents]), [["a", 7_500], ["b", 2_500]]);
   assert.deepEqual(splitTopSellers(10_000, [{ memberId: "a", bottles: 0 }]), []);
   assert.deepEqual(splitTopSellers(0, [{ memberId: "a", bottles: 5 }]).map((a) => a.cents), [0]);
-  // 10th place tie: higher net sales wins the last spot, then member id.
+  // A tie for the last spot: higher net sales wins it, then member id.
   const tie = rankSellers([
     { memberId: "b", bottles: 5, netCents: 100 },
     { memberId: "a", bottles: 5, netCents: 100 },
@@ -115,13 +132,22 @@ test("the old suggestedPoolCents name still works and now returns the slice of s
   assert.equal(suggestedPoolCents(-100), 0);
 });
 
-test("bottles needed to reach the top 10", () => {
+test("bottles needed to reach the top group (five by default; any size when asked)", () => {
   const ranked = rankSellers(board);
-  assert.equal(bottlesToTopN(26, ranked, "jules"), 49); // 10th has 74 → needs 75
-  assert.equal(bottlesToTopN(74, ranked, "ivy"), 0); // already in
-  assert.equal(bottlesToTopN(0, ranked, "nobody"), 75);
-  const short = rankSellers(board.slice(0, 4));
-  assert.equal(bottlesToTopN(0, short, "new"), 1); // board not full yet
+  const last = ranked[TOP - 1]; // whoever holds the last seat
+  assert.deepEqual([last.memberId, last.bottles], ["rae", 126]);
+  assert.equal(bottlesToTopN(26, ranked, "jules"), last.bottles - 26 + 1); // pass the last seat by one bottle
+  assert.equal(bottlesToTopN(26, ranked, "jules"), 101);
+  assert.equal(bottlesToTopN(109, ranked, "kofi"), 18); // 6th place: 127 − 109
+  assert.equal(bottlesToTopN(126, ranked, "rae"), 0); // already in
+  assert.equal(bottlesToTopN(0, ranked, "nobody"), 127);
+  // The same rule with ten seats: 10th has 74 → needs 75.
+  assert.equal(bottlesToTopN(26, ranked, "jules", 10), 49);
+  assert.equal(bottlesToTopN(74, ranked, "ivy", 10), 0);
+  assert.equal(bottlesToTopN(0, ranked, "nobody", 10), 75);
+  const short = rankSellers(board.slice(0, TOP - 1));
+  assert.equal(bottlesToTopN(0, short, "new"), 1); // a seat is still empty: one bottle takes it
+  assert.equal(bottlesToTopN(0, rankSellers(board.slice(0, TOP)), "new"), 127); // full: has to pass the last seat
 });
 
 test("rising = last week's pace ranks well above the period standing", () => {
@@ -200,7 +226,7 @@ test("eligibility: only members with a Bottle Sold in the quarter can share; a z
   assert.deepEqual(splitTopSellers(900, [{ memberId: "a", bottles: 5 }, { memberId: "b", bottles: 1 }], 10, 2).map((a) => [a.memberId, a.cents]), [["a", 900]]);
 });
 
-test("fewer than 10 eligible: only they split the whole pot; a tie for 10th place is settled the same way every time", () => {
+test("fewer eligible sellers than seats: only they split the whole pot; a tie for the last seat is settled the same way every time", () => {
   const four = splitTopSellers(142_000, [
     { memberId: "a", bottles: 40 },
     { memberId: "b", bottles: 30 },
@@ -208,15 +234,27 @@ test("fewer than 10 eligible: only they split the whole pot; a tie for 10th plac
     { memberId: "d", bottles: 10 },
     { memberId: "e", bottles: 0 },
   ]);
+  assert.ok(4 < TOP);
   assert.deepEqual(four.map((a) => [a.memberId, a.cents]), [["a", 56_800], ["b", 42_600], ["c", 28_400], ["d", 14_200]]);
-  // Eleven sellers; 10th and 11th both sold 5. Higher net sales takes the last spot, then member id.
-  const eleven = [...Array.from({ length: 9 }, (_, i) => ({ memberId: `top${i}`, bottles: 20 - i, netCents: 0 })), { memberId: "tie-low", bottles: 5, netCents: 15_000 }, { memberId: "tie-high", bottles: 5, netCents: 17_100 }];
-  const split = splitTopSellers(100_000, eleven);
-  assert.equal(split.length, 10);
-  assert.equal(split[9].memberId, "tie-high");
-  assert.equal(split.some((a) => a.memberId === "tie-low"), false);
-  assert.deepEqual(splitTopSellers(100_000, [...eleven].reverse()).map((a) => a.memberId), split.map((a) => a.memberId)); // input order never matters
-  // Equal bottles inside the top 10 get equal money (to the cent).
+  // One more seller than seats, and the last seat is tied: two members both sold 5.
+  // Higher net sales takes the last seat, then member id. Built for any group size, checked for 5 and for 10.
+  const tied = (seats: number) => [...Array.from({ length: seats - 1 }, (_, i) => ({ memberId: `top${String(i).padStart(2, "0")}`, bottles: 40 - i, netCents: 0 })), { memberId: "tie-low", bottles: 5, netCents: 15_000 }, { memberId: "tie-high", bottles: 5, netCents: 17_100 }];
+  for (const seats of [TOP, 5, 10]) {
+    const field = tied(seats);
+    assert.equal(field.length, seats + 1);
+    const split = splitTopSellers(100_000, field, seats);
+    assert.equal(split.length, seats);
+    assert.equal(split[seats - 1].memberId, "tie-high");
+    assert.equal(split.some((a) => a.memberId === "tie-low"), false);
+    assert.equal(sum(split.map((a) => a.cents)), 100_000);
+    assert.deepEqual(splitTopSellers(100_000, [...field].reverse(), seats).map((a) => a.memberId), split.map((a) => a.memberId)); // input order never matters
+  }
+  // With the default group size the config decides who is tied for the last seat.
+  assert.equal(splitTopSellers(100_000, tied(TOP))[TOP - 1].memberId, "tie-high");
+  // Same net sales too: member id settles it, the same way every time.
+  const dead = splitTopSellers(900, [{ memberId: "b", bottles: 5, netCents: 100 }, { memberId: "a", bottles: 5, netCents: 100 }, { memberId: "top", bottles: 9, netCents: 0 }], 2);
+  assert.deepEqual(dead.map((a) => a.memberId), ["top", "a"]);
+  // Equal bottles inside the group get equal money (to the cent).
   const even = splitTopSellers(1_001, [{ memberId: "x", bottles: 7 }, { memberId: "y", bottles: 7 }]);
   assert.deepEqual(even.map((a) => a.cents).sort(), [500, 501]);
 });
@@ -228,9 +266,10 @@ test("rounding to cents: the shares always add up to the pot — nothing lost, n
     const sellers = Array.from({ length: 1 + Math.floor(rnd() * 14) }, (_, i) => ({ memberId: `m${i}`, bottles: Math.floor(rnd() * 60), netCents: Math.floor(rnd() * 200_000) }));
     const armyNet = sellers.reduce((s, m) => s + m.netCents, 0);
     const pot = potBreakdown(armyNet, run % 3 ? 0 : Math.floor(rnd() * 100_000)).potCents;
-    const alloc = splitTopSellers(pot, sellers);
+    const seats = run % 4 === 0 ? 10 : run % 4 === 1 ? 3 : TOP; // the config's group size, and two other sizes
+    const alloc = run % 4 > 1 ? splitTopSellers(pot, sellers) : splitTopSellers(pot, sellers, seats);
     const eligible = sellers.filter((m) => m.bottles >= 1).length;
-    assert.equal(alloc.length, Math.min(10, eligible));
+    assert.equal(alloc.length, Math.min(seats, eligible));
     if (!alloc.length) continue;
     assert.equal(alloc.reduce((s, a) => s + a.cents, 0), pot);
     const topBottles = alloc.reduce((s, a) => s + a.bottles, 0);
@@ -258,40 +297,63 @@ test("quarter boundaries: a sale belongs to the quarter its timestamp falls in (
 
 test("a member's place in the pot: locked until they sell, then their rank, then their estimated share", () => {
   const pot = potBreakdown(2_840_000).potCents; // $1,420
-  // Brand-new army: one member, nobody has sold. Locked — and no "1 bottle to reach the top 10" nonsense state.
+  const last = rankSellers(board)[TOP - 1]; // rae, 126 bottles, holds the last seat
+  // Brand-new army: one member, nobody has sold. Locked — and no "1 bottle to reach the top" nonsense state.
   const alone = potStanding(0, [], "me");
   assert.deepEqual(alone, { state: "locked", bottles: 0, bottlesToGetIn: 1, bottlesToTop: 1, topFull: false });
-  // Others have sold, I haven't; the top 10 is full, so it takes more than one bottle to share.
+  // Others have sold, I haven't; every seat is taken, so it takes more than one bottle to share.
   const zero = potStanding(pot, board, "nobody");
-  assert.deepEqual(zero, { state: "locked", bottles: 0, bottlesToGetIn: 1, bottlesToTop: 75, topFull: true });
-  // Selling, outside the top 10.
-  assert.deepEqual(potStanding(pot, board, "jules"), { state: "chasing", bottles: 26, rank: 12, bottlesToTop: 49 });
-  // In the top 10: my estimate is exactly my line of the split, and the ten estimates add up to the pot.
+  assert.deepEqual(zero, { state: "locked", bottles: 0, bottlesToGetIn: 1, bottlesToTop: last.bottles + 1, topFull: true });
+  assert.equal(zero.state === "locked" && zero.bottlesToTop, 127);
+  // Seats still open (fewer sellers than seats): locked, but one bottle is all it takes.
+  assert.deepEqual(potStanding(pot, board.slice(0, TOP - 1), "nobody"), { state: "locked", bottles: 0, bottlesToGetIn: 1, bottlesToTop: 1, topFull: false });
+  // Selling, outside the group: 12th overall, and 6th place just outside it.
+  assert.deepEqual(potStanding(pot, board, "jules"), { state: "chasing", bottles: 26, rank: 12, bottlesToTop: 101 });
+  assert.deepEqual(potStanding(pot, board, "kofi"), { state: "chasing", bottles: 109, rank: TOP + 1, bottlesToTop: 18 });
+  // In the group: my estimate is exactly my line of the split, and the estimates add up to the pot.
   const lena = potStanding(pot, board, "lena");
   assert.equal(lena.state, "in");
   const split = splitTopSellers(pot, board);
+  assert.equal(split.length, TOP);
   assert.equal(lena.state === "in" && lena.estimateCents, split[0].cents);
+  assert.deepEqual(potStanding(pot, board, last.memberId), { state: "in", bottles: 126, rank: TOP, estimateCents: split[TOP - 1].cents }); // the last seat is in
   const estimates = split.map((a) => potStanding(pot, board, a.memberId)).map((p) => (p.state === "in" ? p.estimateCents : Number.NaN));
-  assert.equal(estimates.reduce((s, c) => s + c, 0), pot);
+  assert.equal(sum(estimates), pot);
+  // With ten seats the same member in 6th place is in.
+  assert.equal(potStanding(pot, board, "kofi", 10).state, "in");
   // The only seller takes the whole pot.
   assert.deepEqual(potStanding(171, [{ memberId: "me", bottles: 1 }, { memberId: "you", bottles: 0 }], "me"), { state: "in", bottles: 1, rank: 1, estimateCents: 171 });
 });
 
-test("worked example: $28,400 of army sales in a quarter", () => {
-  const sellers = [
-    { memberId: "lena", bottles: 212 },
-    { memberId: "theo", bottles: 140 },
-    { memberId: "ivy", bottles: 74 },
-    { memberId: "others", bottles: 404 }, // the other seven of the top 10, lumped for the example
-  ];
+/** $1,420.00 split by 212 / 188 / 171 / 140 / 126 bottles (837 in all), worked out by hand: floors 35,966 + 31,894 + 29,010 + 23,751 + 21,376 = 141,997, and the 3 cents left go to the largest remainders (dani .86, maya .75, lena .55). */
+const WORKED = [35_967, 31_895, 29_011, 23_751, 21_376];
+
+test("worked example: $28,400 of army sales in a quarter, split by the top 5", () => {
   const pot = potBreakdown(2_840_000);
-  assert.equal(pot.potCents, 142_000); // $1,420.00
-  const split = splitTopSellers(pot.potCents, sellers);
-  const cents = Object.fromEntries(split.map((a) => [a.memberId, a.cents]));
-  assert.equal(cents.lena, 36_270); // 212 of 830 bottles → $362.70
-  assert.equal(cents.theo, 23_952); // $239.52
-  assert.equal(cents.ivy, 12_660); // $126.60
-  assert.equal(split.reduce((s, a) => s + a.cents, 0), 142_000);
+  assert.equal(pot.potCents, 142_000); // 5% → $1,420.00
+  const split = splitTopSellers(pot.potCents, board);
+  assert.deepEqual(
+    split.map((a) => [a.memberId, a.bottles, a.cents]),
+    [
+      ["lena", 212, WORKED[0]],
+      ["dani", 188, WORKED[1]],
+      ["maya", 171, WORKED[2]],
+      ["theo", 140, WORKED[3]],
+      ["rae", 126, WORKED[4]],
+    ],
+  );
+  assert.equal(sum(split.map((a) => a.cents)), 142_000);
+  assert.equal(split.some((a) => a.memberId === "kofi"), false); // 6th place, 109 bottles: $0
+});
+
+test("the rate creators and the owner read comes from config, as one label", () => {
+  assert.equal(potRateLabel(), "5%");
+  assert.equal(potRateLabel(KEY_CONFIG.quarterlyBonus.potRateOfArmySales), "5%");
+  assert.equal(potRateLabel(0.025), "2.5%"); // a fractional rate is not rounded away
+  assert.equal(potRateLabel(0.1), "10%");
+  assert.equal(potRateLabel(0.075), "7.5%");
+  // The Lounge shouts out moves into the same group that splits the pot.
+  assert.equal(KEY_CONFIG.lounge.rankShoutoutTop, KEY_CONFIG.quarterlyBonus.topN);
 });
 
 test("the pot drawing gets fuller as the pot grows", () => {

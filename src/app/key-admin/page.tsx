@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { daysLeftInQuarter, parseQuarter, previousQuarter, quarterOf, shortDate } from "@/lib/key/bonus";
+import { daysLeftInQuarter, parseQuarter, potRateLabel, previousQuarter, quarterOf, shortDate } from "@/lib/key/bonus";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { adapterStatus } from "@/lib/key/adapters";
@@ -61,7 +61,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
   const month = now.toLocaleDateString("en-US", { month: "long" });
   const approved = bonus.locked;
   const canApprove = !approved && bonus.timing.quarterOver;
-  const rate = pctLabel(bonus.rate);
+  const rate = potRateLabel(bonus.rate);
   const minBottles = KEY_CONFIG.quarterlyBonus.minBottlesToShare;
   const flags = cc.held + cc.pendingReceipts + lounge.flagged;
   const topN = KEY_CONFIG.quarterlyBonus.topN;
@@ -105,7 +105,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
               The pot · {q.label.replace("-", " ")}
             </h2>
             <span className="a-mute" style={{ fontSize: 12 }}>
-              {KEY_CONFIG.terms.quarterlyBonus}. It builds itself: {rate} of army sales, plus any top-up you add. Split among the top {topN} sellers by {KEY_CONFIG.terms.metric} (a member needs at least {minBottles} {minBottles === 1 ? "bottle" : "bottles"} sold in the quarter) · paid {KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends, only after you approve. Creators see dollars only, never the {rate}.
+              {KEY_CONFIG.terms.quarterlyBonus}. It builds itself: {rate} of army sales, plus any top-up you add. Split among the top {topN} sellers by {KEY_CONFIG.terms.metric} (a member needs at least {minBottles} {minBottles === 1 ? "bottle" : "bottles"} sold in the quarter) · paid {KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends, only after you approve. Creators see the {rate} too, as what Laurel Bath House adds on top of their own earnings.
             </span>
             <div className="flex flex-wrap" style={{ gap: 6, paddingTop: 6 }}>
               {[prev, cur].map((p) => (

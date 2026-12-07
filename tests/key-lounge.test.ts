@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { KEY_CONFIG } from "../src/lib/key/config";
 import { autoFlagReason, canSee, initials, isDue, isTopic, milestonesCrossed, pacificTime, rankShoutout, systemKey, unreadCount, validateBody } from "../src/lib/key/lounge";
 
 test("post bodies are trimmed, capped, and may be empty only with a photo", () => {
@@ -34,16 +35,26 @@ test("scheduled posts go out when due", () => {
   assert.equal(isDue({ status: "visible", scheduledFor: new Date("2027-01-01T00:00:00Z") }, now), false);
 });
 
-test("system posts: army milestones and rank moves into the top 10", () => {
+test("system posts: army milestones and rank moves into the top group that splits the pot", () => {
   assert.deepEqual(milestonesCrossed(13_390, 13_402, 100), [13_400]);
   assert.deepEqual(milestonesCrossed(13_402, 13_410, 100), []);
   assert.deepEqual(milestonesCrossed(95, 305, 100), [100, 200, 300]);
   assert.deepEqual(milestonesCrossed(10, 5, 100), []);
+  // The shoutout group is the group that splits the pot (config), five today.
+  const top = KEY_CONFIG.lounge.rankShoutoutTop;
+  assert.equal(top, KEY_CONFIG.quarterlyBonus.topN);
+  assert.equal(top, 5);
   assert.equal(rankShoutout(3, 2), 2);
-  assert.equal(rankShoutout(null, 9), 9); // first time on the board
+  assert.equal(rankShoutout(null, top), top); // first time on the board, straight into the last seat
+  assert.equal(rankShoutout(top + 1, top), top); // moved up into the group
+  assert.equal(rankShoutout(null, top + 1), null); // on the board, but outside the group
   assert.equal(rankShoutout(2, 2), null);
   assert.equal(rankShoutout(2, 4), null); // moved down
-  assert.equal(rankShoutout(14, 11), null); // still outside the top 10
+  assert.equal(rankShoutout(top + 9, top + 6), null); // moved up, still outside
+  assert.equal(rankShoutout(null, 9), null); // 9th is not in a top 5
+  // The group size is one number: with ten, 9th counts and 11th does not.
+  assert.equal(rankShoutout(null, 9, 10), 9);
+  assert.equal(rankShoutout(14, 11, 10), null);
   assert.equal(systemKey.milestone(13_400), "milestone:13400");
   assert.equal(systemKey.rank("m1", 2, "2026-Q4"), "rank:2026-Q4:m1:2");
 });
