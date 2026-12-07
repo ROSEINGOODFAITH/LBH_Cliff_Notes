@@ -235,7 +235,7 @@ export async function assignVanity(member: KeyMember): Promise<string | null> {
   return null;
 }
 
-async function switchOffLink(link: KeyLink, reason: "disabled" | "rotated"): Promise<boolean> {
+export async function switchOffLink(link: KeyLink, reason: "disabled" | "rotated" | "member"): Promise<boolean> {
   const [off] = await db
     .update(keyLinks)
     .set({ disabledAt: new Date(), disabledReason: reason })
