@@ -7,7 +7,7 @@ import { appOrigin } from "@/lib/key/session";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
-import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents, setMemberStatus } from "@/lib/key/service";
+import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents, setMemberStatus } from "@/lib/key/service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
@@ -234,6 +234,18 @@ export async function giftBoxAction(fd: FormData) {
   }
   revalidatePath("/key-admin/gift-boxes");
   go(`/key-admin/gift-boxes${tab}`, msg);
+}
+
+/** "Change scent": the creator reached out before it shipped. Only an unsent scent request; who and when go in its note. */
+export async function changeScentAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const res = id ? await changeScentRequest(id, s(fd, "scent"), by) : ({ ok: false, reason: "missing" } as const);
+  revalidatePath("/key-admin/gift-boxes");
+  revalidatePath("/key/card");
+  revalidatePath("/key");
+  const msg = res.ok ? (res.changed ? `Scent changed to ${res.scent}.` : "No change.") : res.reason === "sent" ? "Already sent: the scent can't change now." : res.reason === "scent" ? "Pick one of this month's scents." : "Request not found.";
+  go("/key-admin/gift-boxes", msg);
 }
 
 /** This month's scents: the four the "Pick your scent" screen offers (name, picture, optional Shopify variant). */

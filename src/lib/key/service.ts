@@ -21,7 +21,7 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
-import { addressComplete, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, type BoxClaimResult, type MonthScent, type PathState, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
+import { addressComplete, changeScentWith, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, scentOffered, type BoxClaimResult, type MonthScent, type PathState, type ScentChangeResult, type ScentChangeStore, type ScentOfferMember, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -802,8 +802,9 @@ export async function getShipRequests(memberId: string): Promise<{ scent: KeyGif
   return { scent: rows.find((r) => r.kind === "scent") ?? null, box: rows.find((r) => r.kind === "vip_box") ?? null };
 }
 
-/** Where a member stands on the path: their scent, the box and the lifetime count it unlocks on. */
-export async function getPath(memberId: string): Promise<PathState & { lifetimeBottles: number }> {
+/** Where a member stands on the path: their scent (only offered to new people), the box and the lifetime count it unlocks on. */
+export async function getPath(member: { id: string } & ScentOfferMember): Promise<PathState & { lifetimeBottles: number }> {
+  const memberId = member.id;
   const [ship, lifetimeBottles, videos] = await Promise.all([
     getShipRequests(memberId),
     memberBottles(memberId),
@@ -811,7 +812,7 @@ export async function getPath(memberId: string): Promise<PathState & { lifetimeB
     db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(and(eq(keyInstoreVideos.memberId, memberId), inArray(keyInstoreVideos.status, ["requested", "approved"]))),
   ]);
   const video = videos.some((v) => v.status === "approved") ? "approved" : videos.length ? "in_review" : "open";
-  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles, video }), lifetimeBottles };
+  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles, video, scentOffered: scentOffered(member) }), lifetimeBottles };
 }
 
 /** The member's VIP box request, if any (kept under its old name for callers that only ask "is there a box?"). */
@@ -819,9 +820,13 @@ export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
   return (await getShipRequests(memberId)).box;
 }
 
-/** "Pick your scent": one per member, from this month's list. Also remembered on the member as their scent. */
+/**
+ * "Pick your scent": one per member, from this month's list, for new people only
+ * (scentOffered, decided here on the server). Once picked it cannot be changed from
+ * the app. Also remembered on the member as their scent.
+ */
 export async function requestScent(member: KeyMember, scent: string | null, shipTo: ShipTo | null, from: "onboarding" | "card" | "path"): Promise<ScentRequestResult> {
-  const res = await requestScentWith(shipStore, { memberId: member.id, scent, menu: await getMonthScents(), shipTo, from });
+  const res = await requestScentWith(shipStore, { memberId: member.id, offered: scentOffered(member), scent, menu: await getMonthScents(), shipTo, from });
   if (res.ok) await db.update(keyMembers).set({ scentPick: res.scent }).where(eq(keyMembers.id, member.id));
   return res;
 }
@@ -888,6 +893,28 @@ export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; mes
     return { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify.` };
   }
   return { ok: false, message: res.mock ? "Shopify isn't connected (mock mode) — ship this one by hand, then mark it sent." : `Shopify said: ${res.message}` };
+}
+
+/** Ship list → "Change scent": each method is one guarded statement. */
+const scentChangeStore: ScentChangeStore = {
+  async getById(rowId) {
+    const [g] = await db.select({ kind: keyGiftBoxRequests.kind, scent: keyGiftBoxRequests.scent, status: keyGiftBoxRequests.status }).from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.id, rowId)).limit(1);
+    return g ?? null;
+  },
+  async setScent(rowId, patch) {
+    const changed = await db
+      .update(keyGiftBoxRequests)
+      .set({ scent: patch.scent, scentVariantId: patch.scentVariantId, note: patch.note })
+      .where(and(eq(keyGiftBoxRequests.id, rowId), eq(keyGiftBoxRequests.kind, "scent"), eq(keyGiftBoxRequests.status, "requested")))
+      .returning({ memberId: keyGiftBoxRequests.memberId });
+    if (changed[0]) await db.update(keyMembers).set({ scentPick: patch.scent }).where(eq(keyMembers.id, changed[0].memberId));
+    return changed.length > 0;
+  },
+};
+
+/** Team only: switch the scent on a request that has not been sent (the creator reached out in time). */
+export async function changeScentRequest(rowId: string, scent: string | null, by: string): Promise<ScentChangeResult> {
+  return changeScentWith(scentChangeStore, { rowId, scent, menu: await getMonthScents(), by, at: new Date() });
 }
 
 export async function markGiftBoxSent(id: string, by: string): Promise<void> {

@@ -9,14 +9,15 @@ import { getPath } from "@/lib/key/service";
 /**
  * Home: "Your path" in one compact strip. Three small icons in a row: the
  * scent (a check once it is on its way), the lock that fills ("2 of 5"), and
- * the Ulta video. A tap opens /key/path, where the same three stops are shown
- * in full. When the lock opens the strip turns gold and offers the claim right
- * there; once all three are behind them it shrinks to one quiet line.
+ * the Ulta video; just the last two for a member the free scent is not
+ * offered to. A tap opens /key/path, where the same stops are shown in full.
+ * When the lock opens the strip turns gold and offers the claim right there;
+ * once every stop is behind them it shrinks to one quiet line.
  *
  * It loads its own numbers, so Home only has to render <PathStrip member={member} />.
  */
-export async function PathStrip({ member }: { member: { id: string } }) {
-  return <PathStripView state={await getPath(member.id)} />;
+export async function PathStrip({ member }: { member: Parameters<typeof getPath>[0] }) {
+  return <PathStripView state={await getPath(member)} />;
 }
 
 export function PathStripView({ state }: { state: PathState }) {
@@ -33,10 +34,10 @@ export function PathStripView({ state }: { state: PathState }) {
           <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
             Your path
           </span>
-          <span className="flex items-center" style={{ gap: 4 }} role="img" aria-label="All three done">
+          <span className="flex items-center" style={{ gap: 4 }} role="img" aria-label={state.stops === 3 ? "All three done" : "Both done"}>
             <Chk />
             <Chk />
-            <Chk />
+            {state.stops === 3 && <Chk />}
           </span>
           <span style={{ flex: 1, fontSize: 13, color: "#4f4840" }}>All done</span>
           <span style={{ color: "#8a6420", lineHeight: 0 }}>{chevron}</span>
@@ -52,17 +53,19 @@ export function PathStripView({ state }: { state: PathState }) {
           <span className="k-cap k-cap-b">Your path</span>
           {chevron}
         </span>
-        <span className="p-cells">
-          <span aria-hidden="true" className={`p-rail ${scentDone ? "is-done" : ""}`} />
+        <span className={`p-cells ${state.stops === 2 ? "is-two" : ""}`}>
+          {state.stops === 3 && <span aria-hidden="true" className={`p-rail ${scentDone ? "is-done" : ""}`} />}
           <span aria-hidden="true" className={`p-rail ${boxMine ? "is-done" : ""}`} />
-          <span className="p-cell">
-            <span className="p-orb">
-              <IconBottle label="Your scent" quiet size={22} />
-              {scentDone && <Chk label="Done" />}
+          {scent.state !== "none" && (
+            <span className="p-cell">
+              <span className="p-orb">
+                <IconBottle label="Your scent" quiet size={22} />
+                {scentDone && <Chk label="Done" />}
+              </span>
+              <span className="p-cell-val">{scent.state === "on_its_way" || scent.state === "sent" ? scent.scent : "Pick scent"}</span>
+              <span className="k-cap p-cell-cap">{scentDone ? (scent.state === "sent" ? "Sent" : "On its way") : "We send it"}</span>
             </span>
-            <span className="p-cell-val">{scentDone ? scent.scent : "Pick scent"}</span>
-            <span className="k-cap p-cell-cap">{scentDone ? (scent.state === "sent" ? "Sent" : "On its way") : "We send it"}</span>
-          </span>
+          )}
           <span className="p-cell">
             {boxMine ? (
               <span className="p-orb">

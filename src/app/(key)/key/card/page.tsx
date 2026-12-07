@@ -16,7 +16,7 @@ import { displayLink, fullLink } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { claimVipBoxAction, pickScentAction, saveCardAction } from "../actions";
 import { ClaimBoxForm, ScentPickForm } from "@/components/key/path-parts";
-import { boxCount, findMonthScent, pathCopy } from "@/lib/key/path";
+import { boxCount, findMonthScent, pathCopy, scentReachOut } from "@/lib/key/path";
 
 export const dynamic = "force-dynamic";
 
@@ -28,10 +28,12 @@ const ERR: Record<string, string> = {
   boxlocked: "Not unlocked yet. Keep selling: it opens on its own.",
   scent: "Tap a scent first.",
   scentaddress: "We need a street, city and ZIP to send your scent.",
+  scentpicked: "Your scent is already picked.",
+  scentnew: "The free scent is for new members.",
 };
 
 /** Which row an error belongs to, so it opens with the message showing. */
-const ERR_ROW: Record<string, string> = { paypal: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent" };
+const ERR_ROW: Record<string, string> = { paypal: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent", scentpicked: "c-scent", scentnew: "c-scent" };
 
 /** ok = gold check, fix = "Fix" badge (hoisted to the top), add = a badge ("Add" unless the row names its own, like "Pick" or "Claim"), none = nothing to do. */
 type RowState = "ok" | "fix" | "add" | "none";
@@ -62,7 +64,7 @@ const Fix = () => <span className="k-fix">Needs a fix</span>;
 export default async function CardPage({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string; open?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
-  const [path, scents, earnings, lounge, link] = await Promise.all([getPath(member.id), getMonthScents(), memberEarnings(member.id), loungeUnread(member), mainLink(member)]);
+  const [path, scents, earnings, lounge, link] = await Promise.all([getPath(member), getMonthScents(), memberEarnings(member.id), loungeUnread(member), mainLink(member)]);
   const ship = (member.shipTo ?? {}) as Record<string, string | null>;
   const hasAddress = Boolean(ship.address1 && ship.city && ship.zip);
   const method = member.payoutMethod as PayoutMethod;
@@ -231,9 +233,12 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
   });
 
   // Your path, stop 1: the scent we send. Skipped at onboarding? Pick it here (one per creator).
+  // New people only: no row for a member it is not offered to (state "none", dropped below).
+  // Once picked it is shown as it is; a switch goes through us ("Reach out before it ships").
   const copy = pathCopy();
   const scentDone = path.scent.state !== "pick";
-  const scentShot = path.scent.state === "pick" ? null : findMonthScent(scents, path.scent.scent)?.image;
+  const scentShot = path.scent.state === "on_its_way" || path.scent.state === "sent" ? findMonthScent(scents, path.scent.scent)?.image : null;
+  const reach = scentReachOut(member.memberNo);
   rows.push({
     key: "scent",
     state: scentDone ? "ok" : "add",
@@ -243,12 +248,12 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
         id="c-scent"
         icon={<IconBottle label="Your scent" quiet size={20} />}
         label="Your scent"
-        value={path.scent.state === "pick" ? "Not picked yet" : `${path.scent.scent} · ${path.scent.state === "sent" ? "sent" : "on its way"}`}
+        value={path.scent.state === "on_its_way" || path.scent.state === "sent" ? `${path.scent.scent} · ${path.scent.state === "sent" ? "sent" : "on its way"}` : "Not picked yet"}
         state={scentDone ? "ok" : "add"}
         badge="Pick"
         open={openRow === "c-scent"}
       >
-        {path.scent.state === "pick" ? (
+        {path.scent.state !== "on_its_way" && path.scent.state !== "sent" ? (
           <ScentPickForm scents={scents} ship={ship} memberName={member.name} action={pickScentAction} />
         ) : (
           <div className="flex items-center" style={{ gap: 12 }}>
@@ -259,6 +264,14 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>{path.scent.scent}</span>
               <span style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>{path.scent.state === "sent" ? "Sent. On the House." : "On its way. On the House."}</span>
+              {path.scent.state === "on_its_way" && (
+                <span style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>
+                  {reach.line}{" "}
+                  <a href={reach.href} className="k-u" style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                    {reach.email}
+                  </a>
+                </span>
+              )}
             </span>
           </div>
         )}
@@ -308,7 +321,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
   });
 
   const toFix = rows.filter((r) => r.state === "fix");
-  const rest = rows.filter((r) => r.state !== "fix");
+  const rest = rows.filter((r) => r.state !== "fix" && !(r.key === "scent" && path.scent.state === "none"));
 
   return (
     <KeyShell active="/key/card" loungeNew={lounge.count}>

@@ -3,7 +3,8 @@ import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyShopify } from "@/lib/key/adapters";
 import { getMonthScents, listShipRequests, shipCounts } from "@/lib/key/service";
-import { giftBoxAction, saveMonthScentsAction } from "../actions";
+import { scentChoices } from "@/lib/key/path";
+import { changeScentAction, giftBoxAction, saveMonthScentsAction } from "../actions";
 import { Card, Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,9 @@ const FROM: Record<string, string> = { onboarding: "sign-up", card: "My Card", p
 
 /**
  * Ship list: what to send, and to whom.
- *   Scents to send     the scent a creator picked at sign-up (or later from My Card)
+ *   Scents to send     the scent a creator picked at sign-up (or later from My Card).
+ *                      Creators cannot change a pick in the app; "Change scent" here
+ *                      is the only way, and only until it is marked sent.
  *   VIP boxes to send  the VIP Ulta box, claimed after the unlock count of Bottles Sold
  *   This month's scents  the four scents the "Pick your scent" screen offers
  */
@@ -106,7 +109,7 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
       ) : (
         <>
           <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
-            {tab === "scents" && "One scent per creator, picked at sign-up or later from My Card. "}
+            {tab === "scents" && "One scent per creator, picked at sign-up or later from My Card. Creators can't change it in the app: if one writes in before it ships, use Change scent. "}
             {tab === "boxes" && `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents}). A creator can claim it after ${goal} lifetime Bottles Sold; boxes asked for before that rule are here too. `}
             {tab === "sent" && "Everything marked sent, newest first. "}
             {tab !== "sent" && (live ? "“Create draft order” makes a free draft order in Shopify for your warehouse." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
@@ -126,6 +129,7 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                   <div style={{ flex: "1 1 150px", minWidth: 0 }}>
                     <div className="a-dim" style={{ fontSize: 11 }}>Send</div>
                     <div className="a-gold" style={{ fontWeight: 600 }}>{g.kind === "scent" ? (g.scent ?? "Scent") : "VIP Ulta box"}</div>
+                    {g.kind === "scent" && g.note && <div className="a-dim" style={{ fontSize: 11, lineHeight: "15px", overflowWrap: "anywhere" }}>{g.note}</div>}
                   </div>
                   <div style={{ flex: "2 1 260px", minWidth: 0 }}>
                     <div className="a-dim" style={{ fontSize: 11 }}>Ship to</div>
@@ -138,6 +142,22 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                     </div>
                     {g.shopifyDraftOrderName && <div className="a-dim" style={{ fontSize: 12 }}>Draft {g.shopifyDraftOrderName}</div>}
                   </div>
+                  {tab !== "sent" && g.kind === "scent" && g.status === "requested" && (
+                    <form action={changeScentAction} className="flex items-end" style={{ gap: 8 }}>
+                      <input type="hidden" name="rowId" value={g.id} />
+                      <label className="a-label" style={{ minWidth: 0 }}>
+                        Change scent
+                        <select className="a-input a-input-sm" name="scent" defaultValue={g.scent ?? ""} style={{ width: 150 }}>
+                          {scentChoices(scents, g.scent).map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button type="submit" className="a-btn a-btn-lg">Save</button>
+                    </form>
+                  )}
                   {tab !== "sent" && (
                     <form action={giftBoxAction} className="flex flex-wrap justify-end" style={{ gap: 8, marginLeft: "auto" }}>
                       <input type="hidden" name="rowId" value={g.id} />

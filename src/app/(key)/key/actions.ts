@@ -108,7 +108,8 @@ export async function onboardHandlesAction(fd: FormData) {
 /**
  * Step 2 · Pick your scent. One of this month's scents plus a ship-to address
  * puts a request on the "Scents to send" list. "Not now" skips it: nothing is
- * created, and they can pick later from My Card.
+ * created, and they can pick later from My Card. Once picked, step 2 only shows
+ * the pick and Continue (posts skip=1): switching goes through Laurel Bath House.
  */
 export async function onboardScentAction(fd: FormData) {
   const member = await onboardingMember();
@@ -120,6 +121,7 @@ export async function onboardScentAction(fd: FormData) {
     const shipTo = shipToFrom(fd);
     if (!shipToComplete(shipTo)) back("address");
     await updateMember(member.id, { shipTo });
+    // Already picked (they came Back): the pick stands. A different scent is refused on the server.
     const res = await requestScent(member, scent, shipTo, "onboarding");
     if (!res.ok) back(res.reason);
   }
@@ -211,15 +213,19 @@ export async function saveCardAction(fd: FormData) {
   redirect("/key/card?saved=1");
 }
 
-/** Skipped "Pick your scent" at onboarding? Pick it later from My Card. One scent per creator. */
+/**
+ * Skipped "Pick your scent" at onboarding? Pick it later from My Card. One scent per
+ * creator, new people only, and no changing it here once picked: both are checked on
+ * the server inside requestScent (a stale screen cannot get around them).
+ */
 export async function pickScentAction(fd: FormData) {
   const { member } = await requireKeyMember();
   const shipTo = shipToFrom(fd);
   if (!s(fd, "scent")) redirect("/key/card?err=scent#c-scent");
   if (!shipToComplete(shipTo)) redirect("/key/card?err=scentaddress#c-scent");
-  await updateMember(member.id, { shipTo });
   const res = await requestScent(member, s(fd, "scent"), shipTo, "card");
-  if (!res.ok) redirect(`/key/card?err=${res.reason === "scent" ? "scent" : "scentaddress"}#c-scent`);
+  if (!res.ok) redirect(`/key/card?err=${res.reason === "scent" ? "scent" : res.reason === "picked" ? "scentpicked" : res.reason === "not_offered" ? "scentnew" : "scentaddress"}#c-scent`);
+  await updateMember(member.id, { shipTo });
   revalidatePath("/key/card");
   revalidatePath("/key");
   redirect("/key/card?saved=scent");

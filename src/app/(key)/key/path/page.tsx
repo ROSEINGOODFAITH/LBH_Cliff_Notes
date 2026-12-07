@@ -14,13 +14,13 @@ const ERR: Record<string, string> = {
   boxaddress: "We need a street, city and ZIP to send your box.",
 };
 
-/** "Your path" in full: the same three stops as onboarding and the Home strip, with this member's progress. */
+/** "Your path" in full: the same stops as onboarding and the Home strip (two for members the scent is not offered to), with this member's progress. */
 export default async function PathPage({ searchParams }: { searchParams: Promise<{ claim?: string; saved?: string; err?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
-  const [path, scents, lounge] = await Promise.all([getPath(member.id), getMonthScents(), loungeUnread(member)]);
+  const [path, scents, lounge] = await Promise.all([getPath(member), getMonthScents(), loungeUnread(member)]);
   const ship = (member.shipTo ?? {}) as Record<string, string | null>;
-  const picked = path.scent.state === "pick" ? null : findMonthScent(scents, path.scent.scent);
+  const picked = path.scent.state === "on_its_way" || path.scent.state === "sent" ? findMonthScent(scents, path.scent.scent) : null;
   const claimable = path.box.state === "claim";
   return (
     <KeyShell loungeNew={lounge.count}>

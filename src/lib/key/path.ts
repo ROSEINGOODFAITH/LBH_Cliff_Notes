@@ -10,7 +10,13 @@
  *
  * Rules the tests pin down (tests/key-path.test.ts):
  *   - one scent request per member, one VIP box per member; a double tap makes one;
+ *   - the free scent is for new people only (David, Dec 2026: "Only offer it to new
+ *     people"): see scentOffered(). Everyone else sees two stops and the server
+ *     refuses their scent request. A scent request that already exists is kept;
  *   - skipping at onboarding makes nothing, and the scent can still be picked later;
+ *   - once picked, the creator cannot change it in the app (David: "Allow scent
+ *     switching if they reach out in time"): only Laurel Bath House changes it,
+ *     from the Ship list, and only before it is sent (changeScentWith);
  *   - the VIP box needs the unlock count of lifetime Bottles Sold (config), checked
  *     here on the server side of the claim, never trusted from the screen;
  *   - a box somebody asked for before this change is theirs: it is never locked again;
@@ -160,6 +166,36 @@ export function addressComplete(s: PathShipTo | null | undefined): boolean {
   return Boolean(s?.address1?.trim() && s.city?.trim() && s.zip?.trim());
 }
 
+/** What scentOffered needs to know about a member. */
+export interface ScentOfferMember {
+  joinedAt: Date | string | null | undefined;
+  status: string;
+  onboardingStep?: number | null;
+}
+
+/**
+ * Is the free scent offered to this member? David: "Only offer it to new people".
+ * New means any one of:
+ *   - they joined on or after the moment the scent pick went live (path.scentOfferStartsAt);
+ *   - they have not finished onboarding yet (the scent step is still ahead of them);
+ *   - they finished onboarding through the scent-first flow, which ends on step 5
+ *     (the flow before it ended on step 4), so someone who was mid-onboarding when it
+ *     went live and tapped "Not now" can still pick it from My Card as promised.
+ * Members who had finished onboarding before it went live are not offered it. A scent
+ * request that already exists is never taken away: the screens show it whatever this says.
+ */
+export function scentOffered(member: ScentOfferMember | null | undefined, startsAt: string = KEY_CONFIG.path.scentOfferStartsAt): boolean {
+  if (!member) return false;
+  if (member.status === "onboarding") return true;
+  if ((member.onboardingStep ?? 0) >= SCENT_FLOW_DONE_STEP) return true;
+  const joined = member.joinedAt instanceof Date ? member.joinedAt.getTime() : Date.parse(String(member.joinedAt ?? ""));
+  const start = Date.parse(startsAt);
+  return Number.isFinite(joined) && Number.isFinite(start) && joined >= start;
+}
+
+/** The onboarding step a member is left on when they finish the scent-first flow ("Enter the House"). */
+export const SCENT_FLOW_DONE_STEP = 5;
+
 /** Every method is ONE guarded statement in the real store (Neon HTTP has no transactions). */
 export interface ShipStore {
   /** The member's row of this kind, if there is one. */
@@ -172,25 +208,91 @@ export interface ShipStore {
   lifetimeBottles(memberId: string): Promise<number>;
 }
 
-export type ScentRequestResult = { ok: true; created: boolean; scent: string } | { ok: false; reason: "scent" | "address" };
+export type ScentRequestResult =
+  | { ok: true; created: boolean; scent: string }
+  | { ok: false; reason: "scent" | "address" | "not_offered" }
+  | { ok: false; reason: "picked"; scent: string };
+
+const sameScent = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /**
  * "Pick your scent": one request per member, for a scent on this month's list,
- * with a full address. Asking again before it ships changes the pick (they
- * went Back and tapped another card); once it is sent it stays as it is.
+ * with a full address, and only for a member the scent is offered to (`offered`,
+ * from scentOffered on the server; never from the screen).
+ * Once picked it is theirs as it is: the same scent again (a double tap) is
+ * fine; any other scent is refused ("picked"). Switching goes through Laurel
+ * Bath House (Ship list → Change scent) while it has not been sent.
+ * A request Laurel Bath House cancelled does not hold the pick.
  */
-export async function requestScentWith(store: ShipStore, args: { memberId: string; scent: string | null | undefined; menu: MonthScent[]; shipTo: PathShipTo | null | undefined; from: "onboarding" | "card" | "path" }): Promise<ScentRequestResult> {
+export async function requestScentWith(store: ShipStore, args: { memberId: string; offered: boolean; scent: string | null | undefined; menu: MonthScent[]; shipTo: PathShipTo | null | undefined; from: "onboarding" | "card" | "path" }): Promise<ScentRequestResult> {
+  const settled = (row: ShipRequest): ScentRequestResult =>
+    sameScent(row.scent, args.scent) ? { ok: true, created: false, scent: row.scent ?? "" } : { ok: false, reason: "picked", scent: row.scent ?? "" };
+  const existing = await store.get(args.memberId, "scent");
+  if (live(existing)) return settled(existing);
+  if (!args.offered) return { ok: false, reason: "not_offered" };
   const pick = findMonthScent(args.menu, args.scent);
   if (!pick) return { ok: false, reason: "scent" };
   if (!addressComplete(args.shipTo)) return { ok: false, reason: "address" };
   const shipTo = args.shipTo as PathShipTo;
   const created = await store.insert({ memberId: args.memberId, kind: "scent", scent: pick.name, scentVariantId: pick.shopifyVariantId, shipTo, requestedFrom: args.from });
   if (created) return { ok: true, created: true, scent: pick.name };
-  // Already asked. Not shipped yet: the newest pick and address stand. Shipped: nothing changes.
-  const changed = await store.amend(args.memberId, "scent", { scent: pick.name, scentVariantId: pick.shopifyVariantId, shipTo });
-  if (changed) return { ok: true, created: false, scent: pick.name };
-  const existing = await store.get(args.memberId, "scent");
-  return { ok: true, created: false, scent: existing?.scent ?? pick.name };
+  // Lost the race to our own double tap: whatever that tap picked stands.
+  const now = await store.get(args.memberId, "scent");
+  if (live(now)) return settled(now);
+  // A cancelled row was in the way: bring it back with this pick.
+  await store.amend(args.memberId, "scent", { scent: pick.name, scentVariantId: pick.shopifyVariantId, shipTo, requestedFrom: args.from });
+  return { ok: true, created: false, scent: pick.name };
+}
+
+/** The one line under a scent that has not shipped yet (My Card, onboarding), and where it goes. */
+export function scentReachOut(memberNo: number): { line: string; email: string; href: string } {
+  const email = KEY_CONFIG.contact.creatorEmail;
+  const subject = `Scent change, member No. ${String(memberNo).padStart(4, "0")}`;
+  return { line: "Want a different one? Reach out before it ships.", email, href: `mailto:${email}?subject=${encodeURIComponent(subject)}` };
+}
+
+/* ------------------------------------------- Ship list: "Change scent" (team) */
+
+/** One scent request as the Ship list's "Change scent" sees it. */
+export interface ScentChangeRow {
+  kind: string;
+  scent: string | null;
+  status: string;
+}
+
+/** Both methods are ONE guarded statement in the real store. */
+export interface ScentChangeStore {
+  getById(rowId: string): Promise<ScentChangeRow | null>;
+  /** UPDATE … WHERE id = ? AND kind = 'scent' AND status = 'requested'. True if the row changed. */
+  setScent(rowId: string, patch: { scent: string; scentVariantId: string | null; note: string }): Promise<boolean>;
+}
+
+/** The choices on the Ship list's "Change scent": this month's scents, plus the one the request has now if it left the list. */
+export function scentChoices(menu: MonthScent[], current: string | null | undefined): string[] {
+  const names = menu.map((s) => s.name);
+  const cur = (current ?? "").trim();
+  return cur && !names.some((n) => sameScent(n, cur)) ? [cur, ...names] : names;
+}
+
+export type ScentChangeResult = { ok: true; changed: boolean; scent: string } | { ok: false; reason: "missing" | "sent" | "scent" };
+
+/**
+ * Laurel Bath House switches a creator's scent (she reached out before it shipped).
+ * Only a scent request that has not been sent; only to a scent on this month's
+ * list (or the one it already has). Who changed it and when goes in the row's note.
+ */
+export async function changeScentWith(store: ScentChangeStore, args: { rowId: string; scent: string | null | undefined; menu: MonthScent[]; by: string; at: Date }): Promise<ScentChangeResult> {
+  const row = await store.getById(args.rowId);
+  if (!row || row.kind !== "scent" || row.status === "cancelled") return { ok: false, reason: "missing" };
+  if (row.status !== "requested") return { ok: false, reason: "sent" };
+  if (sameScent(row.scent, args.scent)) return { ok: true, changed: false, scent: row.scent ?? "" };
+  const pick = findMonthScent(args.menu, args.scent);
+  if (!pick) return { ok: false, reason: "scent" };
+  const note = `Scent changed from ${row.scent ?? "none"} to ${pick.name} by ${args.by} on ${args.at.toISOString()}`.slice(0, 500);
+  const changed = await store.setScent(args.rowId, { scent: pick.name, scentVariantId: pick.shopifyVariantId, note });
+  // Marked sent a moment ago, in another tab: nothing changes.
+  if (!changed) return { ok: false, reason: "sent" };
+  return { ok: true, changed: true, scent: pick.name };
 }
 
 export type BoxClaimResult = { ok: true; created: boolean } | { ok: false; reason: "locked" | "address"; bottles: number; goal: number };
@@ -225,7 +327,8 @@ export function boxUnlocked(lifetimeBottles: number, goal: number = KEY_CONFIG.p
 
 /* ----------------------------------------------------------- what to show */
 
-export type ScentStop = { state: "pick" } | { state: "on_its_way" | "sent"; scent: string };
+/** none = the scent is not offered to this member and they never asked for one: no scent stop at all (two stops). */
+export type ScentStop = { state: "none" } | { state: "pick" } | { state: "on_its_way" | "sent"; scent: string };
 
 export interface BoxStop {
   /** locked = still selling toward it · claim = unlocked, not asked for yet · on_its_way / sent = theirs. */
@@ -246,20 +349,26 @@ export interface PathState {
   video: VideoStop;
   /** True once their in-store video is approved. */
   videoDone: boolean;
-  /** All three stops behind them: Home shows the small "all done" line. */
+  /** Every stop behind them: Home shows the small "all done" line. */
   allDone: boolean;
+  /** How many stops this member's path has: 3, or 2 when the scent is not offered to them. */
+  stops: 2 | 3;
 }
 
-export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; video?: VideoStop | null; goal?: number }): PathState {
+/**
+ * Where a member stands. `scentOffered` (scentOffered() above; default true) only
+ * matters when they have no scent request: offered → "pick", not offered → no stop.
+ */
+export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; video?: VideoStop | null; goal?: number; scentOffered?: boolean }): PathState {
   const goal = args.goal ?? KEY_CONFIG.path.vipBoxUnlockBottles;
-  const scent: ScentStop = live(args.scent) ? { state: args.scent.status === "sent" ? "sent" : "on_its_way", scent: args.scent.scent ?? "Your scent" } : { state: "pick" };
+  const scent: ScentStop = live(args.scent) ? { state: args.scent.status === "sent" ? "sent" : "on_its_way", scent: args.scent.scent ?? "Your scent" } : args.scentOffered === false ? { state: "none" } : { state: "pick" };
   const shown = Math.max(0, Math.min(goal, Math.floor(args.lifetimeBottles)));
   const box: BoxStop = live(args.box)
     ? { state: args.box.status === "sent" ? "sent" : "on_its_way", bottles: goal, goal, progress: 1 }
     : { state: boxUnlocked(args.lifetimeBottles, goal) ? "claim" : "locked", bottles: shown, goal, progress: goal > 0 ? shown / goal : 1 };
   const video: VideoStop = args.video ?? "open";
   const videoDone = video === "approved";
-  return { scent, box, video, videoDone, allDone: scent.state !== "pick" && (box.state === "on_its_way" || box.state === "sent") && videoDone };
+  return { scent, box, video, videoDone, allDone: scent.state !== "pick" && (box.state === "on_its_way" || box.state === "sent") && videoDone, stops: scent.state === "none" ? 2 : 3 };
 }
 
 /** "2 of 5" */
@@ -268,7 +377,7 @@ export const boxCount = (b: BoxStop) => `${b.bottles.toLocaleString("en-US")} of
 /** The few words under each stop for where this member is right now. */
 export function pathStatusWords(s: PathState): { scent: string; box: string; video: string } {
   return {
-    scent: s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
+    scent: s.scent.state === "none" ? "" : s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
     box: s.box.state === "locked" ? boxCount(s.box) : s.box.state === "claim" ? "Unlocked" : s.box.state === "sent" ? "Sent" : "On its way",
     video: s.video === "approved" ? "Approved" : s.video === "in_review" ? "In review" : "approved videos only",
   };

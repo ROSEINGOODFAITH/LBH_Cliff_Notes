@@ -25,7 +25,13 @@ import {
   pathState,
   pathStatusWords,
   requestScentWith,
+  changeScentWith,
+  scentChoices,
+  scentOffered,
+  scentReachOut,
+  SCENT_FLOW_DONE_STEP,
   type PathShipTo,
+  type ScentChangeStore,
   type ShipKind,
   type ShipStore,
 } from "../src/lib/key/path";
@@ -95,7 +101,7 @@ const credited = (bottles: number, source: Sale["source"] = "shopify"): Sale => 
 
 test("pick your scent: one request, with the scent and the address, on the ship list", async () => {
   const m = memoryStore();
-  const res = await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  const res = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
   assert.deepEqual(res, { ok: true, created: true, scent: "Cannoli" });
   assert.equal(m.rows.length, 1);
   assert.deepEqual(m.rows[0], { memberId: JULES, kind: "scent", scent: "Cannoli", scentVariantId: null, shipTo: ADDRESS, requestedFrom: "onboarding", status: "requested" });
@@ -103,12 +109,12 @@ test("pick your scent: one request, with the scent and the address, on the ship 
 
 test("pick your scent: a double tap (or six at once) makes one request", async () => {
   const m = memoryStore();
-  const all = await Promise.all(Array.from({ length: 6 }, () => requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "onboarding" })));
+  const all = await Promise.all(Array.from({ length: 6 }, () => requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "onboarding" })));
   assert.equal(m.rows.length, 1, "one row, however many taps");
   assert.equal(all.filter((r) => r.ok && r.created).length, 1, "exactly one tap created it");
   assert.ok(all.every((r) => r.ok && r.scent === "Pulse"));
   // And again later: still one.
-  await requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
+  await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
   assert.equal(m.rows.length, 1);
 });
 
@@ -118,46 +124,197 @@ test("pick your scent: skip at onboarding makes nothing, and the scent can be pi
   assert.equal(m.rows.length, 0);
   assert.deepEqual(pathState({ scent: await m.store.get(JULES, "scent"), box: null, lifetimeBottles: 0 }).scent, { state: "pick" });
   // Later, from My Card.
-  const res = await requestScentWith(m.store, { memberId: JULES, scent: "E-Mochi", menu: MENU, shipTo: ADDRESS, from: "card" });
+  const res = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "E-Mochi", menu: MENU, shipTo: ADDRESS, from: "card" });
   assert.deepEqual(res, { ok: true, created: true, scent: "E-Mochi" });
   assert.equal(m.rows.length, 1);
   assert.equal(m.rows[0].requestedFrom, "card");
   assert.deepEqual(pathState({ scent: await m.store.get(JULES, "scent"), box: null, lifetimeBottles: 0 }).scent, { state: "on_its_way", scent: "E-Mochi" });
 });
 
-test("pick your scent: the pick can change until it ships, never after; one scent per creator either way", async () => {
+test("pick your scent: once picked, the creator cannot change it (the server refuses); one scent per creator either way", async () => {
   const m = memoryStore();
-  await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
-  // They went Back and tapped another card.
-  const changed = await requestScentWith(m.store, { memberId: JULES, scent: "Not Vanilla", menu: MENU, shipTo: { ...ADDRESS, address1: "99 New Rd" }, from: "onboarding" });
-  assert.deepEqual(changed, { ok: true, created: false, scent: "Not Vanilla" });
+  await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  // They went Back and tapped another card (or a stale My Card form): refused, nothing changes.
+  const changed = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Not Vanilla", menu: MENU, shipTo: { ...ADDRESS, address1: "99 New Rd" }, from: "onboarding" });
+  assert.deepEqual(changed, { ok: false, reason: "picked", scent: "Cannoli" });
   assert.equal(m.rows.length, 1);
-  assert.equal(m.rows[0].scent, "Not Vanilla");
-  assert.equal(m.rows[0].shipTo.address1, "99 New Rd");
-  // Sent: it stays what it was.
+  assert.equal(m.rows[0].scent, "Cannoli");
+  assert.equal(m.rows[0].shipTo.address1, "1234 Sample St");
+  // The same scent again (Continue on the read-only step, a double tap) is fine and changes nothing.
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "cannoli", menu: MENU, shipTo: ADDRESS, from: "card" }), { ok: true, created: false, scent: "Cannoli" });
+  // Sent: still refused, still what it was.
   m.rows[0].status = "sent";
-  const late = await requestScentWith(m.store, { memberId: JULES, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
-  assert.deepEqual(late, { ok: true, created: false, scent: "Not Vanilla" });
+  const late = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.deepEqual(late, { ok: false, reason: "picked", scent: "Cannoli" });
   assert.equal(m.rows.length, 1);
-  assert.equal(m.rows[0].scent, "Not Vanilla");
-  assert.equal(m.rows[0].shipTo.address1, "99 New Rd");
-  assert.deepEqual(pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0 }).scent, { state: "sent", scent: "Not Vanilla" });
+  assert.equal(m.rows[0].scent, "Cannoli");
+  assert.deepEqual(pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0 }).scent, { state: "sent", scent: "Cannoli" });
+  // Two taps at once on different cards: one wins, the other is refused, never a switch.
+  const race = memoryStore();
+  const both = await Promise.all(["Pulse", "E-Mochi"].map((scent) => requestScentWith(race.store, { memberId: JULES, offered: true, scent, menu: MENU, shipTo: ADDRESS, from: "onboarding" })));
+  assert.equal(race.rows.length, 1);
+  assert.deepEqual(both.map((r) => r.ok), [true, false]);
+  assert.equal(race.rows[0].scent, "Pulse");
+});
+
+/* -------------------------------------------- the free scent: new people only */
+
+const CUTOFF = KEY_CONFIG.path.scentOfferStartsAt;
+const before = new Date(Date.parse(CUTOFF) - 60_000);
+const after = new Date(Date.parse(CUTOFF) + 60_000);
+
+test("new people only: the cutoff is the moment the scent pick went live (a96297e, Dec 6 2026 23:29:25 Pacific)", () => {
+  assert.equal(new Date(CUTOFF).toISOString(), "2026-12-07T07:29:25.000Z");
+  // Exactly at the cutoff counts as new.
+  assert.equal(scentOffered({ joinedAt: new Date(CUTOFF), status: "active", onboardingStep: 4 }), true);
+});
+
+test("new people only: an existing member (joined before, onboarded) is never offered the scent, and the server refuses her request", async () => {
+  const existing = { joinedAt: before, status: "active", onboardingStep: 4 };
+  assert.equal(scentOffered(existing), false);
+  for (const status of ["paused", "removed"]) assert.equal(scentOffered({ ...existing, status }), false, status);
+  const m = memoryStore();
+  const res = await requestScentWith(m.store, { memberId: JULES, offered: scentOffered(existing), scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "card" });
+  assert.deepEqual(res, { ok: false, reason: "not_offered" });
+  assert.equal(m.rows.length, 0);
+  assert.equal(m.inserts(), 0, "a refused request never reaches the table");
+  // Her path: two stops, no empty or locked scent stop.
+  const path = pathState({ scent: null, box: null, lifetimeBottles: 2, scentOffered: false });
+  assert.deepEqual(path.scent, { state: "none" });
+  assert.equal(path.stops, 2);
+  assert.deepEqual(path.box, { state: "locked", bottles: 2, goal: 5, progress: 0.4 });
+  // The box and the video are hers like everyone's: all done once both are.
+  assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, video: "approved", scentOffered: false }).allDone, true);
+  // A cancelled row does not open the offer either.
+  m.rows.push({ memberId: JULES, kind: "scent", scent: "Pulse", scentVariantId: null, shipTo: ADDRESS, requestedFrom: "card", status: "cancelled" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: false, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "card" }), { ok: false, reason: "not_offered" });
+  assert.deepEqual(pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0, scentOffered: false }).scent, { state: "none" });
+});
+
+test("new people only: a member who signs up after the cutoff is offered it, while onboarding and after", async () => {
+  assert.equal(scentOffered({ joinedAt: after, status: "onboarding", onboardingStep: 1 }), true);
+  assert.equal(scentOffered({ joinedAt: after, status: "active", onboardingStep: 5 }), true);
+  assert.equal(scentOffered({ joinedAt: after.toISOString(), status: "active" }), true, "a date as text works too");
+  const m = memoryStore();
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: true, created: true, scent: "Pulse" });
+  // Her path: three stops.
+  const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0, scentOffered: true });
+  assert.deepEqual(fresh.scent, { state: "pick" });
+  assert.equal(fresh.stops, 3);
+});
+
+test("new people only: someone mid-onboarding at the cutoff is offered it, and keeps the offer after she finishes", () => {
+  // Joined before the cutoff, still signing up when it went live.
+  assert.equal(scentOffered({ joinedAt: before, status: "onboarding", onboardingStep: 3 }), true);
+  // Finished through the scent-first flow ("Enter the House" leaves step 5): "Not now" → "Pick it later from My Card" still holds.
+  assert.equal(scentOffered({ joinedAt: before, status: "active", onboardingStep: SCENT_FLOW_DONE_STEP }), true);
+  // The flow before it ended on step 4: those members finished before the scent existed.
+  assert.equal(scentOffered({ joinedAt: before, status: "active", onboardingStep: 4 }), false);
+  assert.equal(scentOffered(null), false);
+  assert.equal(scentOffered({ joinedAt: null, status: "active" }), false);
+  // The onboarding code really does leave step 5 on finish, and the older flow left 4.
+  const actions = fs.readFileSync(path.join(ROOT, "src/app/(key)/key/actions.ts"), "utf8");
+  assert.match(actions, new RegExp(`status: "active", onboardingStep: ${SCENT_FLOW_DONE_STEP}`));
+});
+
+test("new people only: an existing member's scent request is untouched and still shown", async () => {
+  const m = memoryStore();
+  m.rows.push({ memberId: JULES, kind: "scent", scent: "E-Mochi", scentVariantId: null, shipTo: ADDRESS, requestedFrom: "card", status: "requested" });
+  const snapshot = JSON.stringify(m.rows);
+  // Not offered any more, yet her request stays exactly as it was and her path shows it (three stops).
+  const shown = pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0, scentOffered: false });
+  assert.deepEqual(shown.scent, { state: "on_its_way", scent: "E-Mochi" });
+  assert.equal(shown.stops, 3);
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: false, scent: "E-Mochi", menu: MENU, shipTo: ADDRESS, from: "card" }), { ok: true, created: false, scent: "E-Mochi" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: false, scent: "Pulse", menu: MENU, shipTo: { ...ADDRESS, zip: "11111" }, from: "card" }), { ok: false, reason: "picked", scent: "E-Mochi" });
+  assert.equal(JSON.stringify(m.rows), snapshot, "nothing about the row changed");
+  m.rows[0].status = "sent";
+  assert.deepEqual(pathState({ scent: m.rows[0], box: null, lifetimeBottles: 0, scentOffered: false }).scent, { state: "sent", scent: "E-Mochi" });
+});
+
+/* ----------------------------------------- Ship list: "Change scent" (team) */
+
+function changeStore(rows: Record<string, { kind: string; scent: string | null; status: string; scentVariantId?: string | null; note?: string | null }>) {
+  const store: ScentChangeStore = {
+    async getById(id) {
+      await Promise.resolve();
+      const r = rows[id];
+      return r ? { kind: r.kind, scent: r.scent, status: r.status } : null;
+    },
+    // UPDATE … WHERE id = ? AND kind = 'scent' AND status = 'requested'
+    async setScent(id, patch) {
+      await Promise.resolve();
+      const r = rows[id];
+      if (!r || r.kind !== "scent" || r.status !== "requested") return false;
+      Object.assign(r, patch);
+      return true;
+    },
+  };
+  return store;
+}
+
+test("change scent (Ship list, team only): an unsent request can be switched, a sent one cannot", async () => {
+  const at = new Date("2026-12-08T18:00:00Z");
+  const rows = {
+    a: { kind: "scent", scent: "Cannoli", status: "requested" },
+    b: { kind: "scent", scent: "Cannoli", status: "sent" },
+    c: { kind: "vip_box", scent: null, status: "requested" },
+  } as Record<string, { kind: string; scent: string | null; status: string; scentVariantId?: string | null; note?: string | null }>;
+  const store = changeStore(rows);
+  const menu = [...MENU.slice(0, 3), { name: "Pulse", image: null, shopifyVariantId: "44556677" }];
+  assert.deepEqual(await changeScentWith(store, { rowId: "a", scent: "pulse", menu, by: "david@lbh.test", at }), { ok: true, changed: true, scent: "Pulse" });
+  assert.equal(rows.a.scent, "Pulse");
+  assert.equal(rows.a.scentVariantId, "44556677", "the variant on file for the new scent rides along");
+  assert.equal(rows.a.note, "Scent changed from Cannoli to Pulse by david@lbh.test on 2026-12-08T18:00:00.000Z", "who and when");
+  // Sent: no change.
+  assert.deepEqual(await changeScentWith(store, { rowId: "b", scent: "Pulse", menu, by: "x", at }), { ok: false, reason: "sent" });
+  assert.equal(rows.b.scent, "Cannoli");
+  // Not a scent request, or not there.
+  assert.deepEqual(await changeScentWith(store, { rowId: "c", scent: "Pulse", menu, by: "x", at }), { ok: false, reason: "missing" });
+  assert.deepEqual(await changeScentWith(store, { rowId: "zzz", scent: "Pulse", menu, by: "x", at }), { ok: false, reason: "missing" });
+  // Only this month's scents (or the one it has now).
+  assert.deepEqual(await changeScentWith(store, { rowId: "a", scent: "Rocket Man", menu, by: "x", at }), { ok: false, reason: "scent" });
+  assert.deepEqual(await changeScentWith(store, { rowId: "a", scent: "Pulse", menu, by: "x", at }), { ok: true, changed: false, scent: "Pulse" });
+  // Marked sent in another tab between the read and the write: refused, nothing changes.
+  const racy = { kind: "scent", scent: "Cannoli", status: "requested" };
+  const r2: ScentChangeStore = { getById: async () => ({ ...racy }), setScent: async () => false };
+  assert.deepEqual(await changeScentWith(r2, { rowId: "r", scent: "Pulse", menu, by: "x", at }), { ok: false, reason: "sent" });
+  // The select: this month's four, plus the current scent when it has left the list.
+  assert.deepEqual(scentChoices(MENU, "Cannoli"), ["Cannoli", "E-Mochi", "Not Vanilla", "Pulse"]);
+  assert.deepEqual(scentChoices(MENU, "Rocket Man"), ["Rocket Man", "Cannoli", "E-Mochi", "Not Vanilla", "Pulse"]);
+});
+
+test("change scent: the creator side has no change control left; the team form names its row rowId", () => {
+  const strip = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
+  const card = strip("src/app/(key)/key/card/page.tsx");
+  // My Card shows the pick form only while nothing is picked, and the reach-out line while it is on its way.
+  assert.match(card, /path\.scent\.state !== "on_its_way" && path\.scent\.state !== "sent" \? \(\s*<ScentPickForm/);
+  assert.match(card, /scentReachOut\(member\.memberNo\)/);
+  const reach = scentReachOut(418);
+  assert.equal(reach.line, "Want a different one? Reach out before it ships.");
+  assert.equal(reach.email, KEY_CONFIG.contact.creatorEmail);
+  assert.equal(reach.href, `mailto:${KEY_CONFIG.contact.creatorEmail}?subject=Scent%20change%2C%20member%20No.%200418`);
+  // Onboarding step 2 shows a pick as it is (no cards) once there is one.
+  assert.match(strip("src/app/(key)/key/onboarding/page.tsx"), /if \(mine\) \{/);
+  const ship = strip("src/app/key-admin/gift-boxes/page.tsx");
+  assert.match(ship, /action=\{changeScentAction\}/);
+  assert.doesNotMatch(ship, /name="id"/, "a hidden field named id makes React drop which button was pressed");
 });
 
 test("pick your scent: only a scent on this month's list, and only with a full address", async () => {
   const m = memoryStore();
-  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Rocket Man", menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
-  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: null, menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
-  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: { ...ADDRESS, zip: " " }, from: "onboarding" }), { ok: false, reason: "address" });
-  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: null, from: "onboarding" }), { ok: false, reason: "address" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Rocket Man", menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: null, menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: false, reason: "scent" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: { ...ADDRESS, zip: " " }, from: "onboarding" }), { ok: false, reason: "address" });
+  assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: null, from: "onboarding" }), { ok: false, reason: "address" });
   assert.equal(m.rows.length, 0);
   assert.equal(m.inserts(), 0, "a refused request never reaches the table");
   // Case and spacing are forgiven; the saved name is the list's own spelling.
-  const ok = await requestScentWith(m.store, { memberId: JULES, scent: "  e-mochi ", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
+  const ok = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "  e-mochi ", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
   assert.deepEqual(ok, { ok: true, created: true, scent: "E-Mochi" });
   // The Shopify variant David saved for that scent rides along on the request.
   const m2 = memoryStore();
-  await requestScentWith(m2.store, { memberId: JULES, scent: "Pulse", menu: [{ name: "Pulse", image: null, shopifyVariantId: "44556677" }], shipTo: ADDRESS, from: "onboarding" });
+  await requestScentWith(m2.store, { memberId: JULES, offered: true, scent: "Pulse", menu: [{ name: "Pulse", image: null, shopifyVariantId: "44556677" }], shipTo: ADDRESS, from: "onboarding" });
   assert.equal(m2.rows[0].scentVariantId, "44556677");
 });
 
@@ -235,7 +392,7 @@ test("VIP box: a box asked for before this rule is already theirs (never locked,
   // Already sent before the change: shown as sent.
   assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 0 }).box.state, "sent");
   // They can still pick a scent: the two requests sit side by side.
-  await requestScentWith(m.store, { memberId: JULES, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "card" });
+  await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "card" });
   assert.deepEqual(m.rows.map((r) => r.kind).sort(), ["scent", "vip_box"]);
 });
 
@@ -243,7 +400,7 @@ test("VIP box: a box asked for before this rule is already theirs (never locked,
 
 test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and after", () => {
   const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
-  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false });
+  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3 });
   assert.equal(boxCount(fresh.box), "0 of 5");
   assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "approved videos only" });
 

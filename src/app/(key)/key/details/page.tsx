@@ -3,9 +3,9 @@ import { BackLink, Cap, InfoDot, KeyShell } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
 import { potRateLabel } from "@/lib/key/bonus";
-import { pathCopy } from "@/lib/key/path";
+import { pathCopy, scentOffered } from "@/lib/key/path";
 import { getKeyUser } from "@/lib/key/session";
-import { getMemberByClerkId } from "@/lib/key/service";
+import { getMemberByClerkId, getShipRequests } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { inStoreBonusLabel } from "@/lib/key/instore";
 import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
@@ -39,8 +39,9 @@ export default async function DetailsPage() {
   const c = KEY_CONFIG;
   const ex = c.bigWin.example;
   const w = bigWinWhatIf(ex.saleCents, ex.armyPct, ex.memberShare);
-  /** The three stops, word for word as on Home and in onboarding. */
+  /** The stops, word for word as on Home and in onboarding. The free scent is for new people: no scent line for a member it is not offered to (unless she already has one). */
   const path = pathCopy();
+  const showScent = !member || scentOffered(member) || Boolean((await getShipRequests(member.id)).scent);
   const inviteLive = inviteOfferLive();
   return (
     <KeyShell nav={isMember} loungeNew={lounge.count}>
@@ -65,9 +66,11 @@ export default async function DetailsPage() {
             </span>
           </Row>
           <Row title="Your path">
-            <span>
-              <b>{path.scent.title}</b> {path.scent.sub}
-            </span>
+            {showScent && (
+              <span>
+                <b>{path.scent.title}</b> {path.scent.sub}
+              </span>
+            )}
             <span>
               <b>{path.box.title}</b> {path.box.sub}
             </span>

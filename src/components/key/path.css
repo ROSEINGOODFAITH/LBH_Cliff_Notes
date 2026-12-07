@@ -67,6 +67,9 @@
 .key-app .p-rail { position: absolute; top: 21px; left: 16.667%; width: 33.333%; height: 2px; background: #c9b78f; }
 .key-app .p-rail + .p-rail { left: 50%; }
 .key-app .p-rail.is-done { background: #b48a3e; }
+/* two stops (no scent): two columns, one rail between their centres */
+.key-app .p-cells.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.key-app .p-cells.is-two .p-rail { left: 25%; width: 50%; }
 .key-app .p-cell { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 0 2px; text-align: center; }
 .key-app .p-cell .p-orb .k-chk { box-shadow: 0 0 0 2px var(--k-greige-2); }
 .key-app .p-cell-val { max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }

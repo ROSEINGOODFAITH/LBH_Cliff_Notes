@@ -296,6 +296,14 @@ export const KEY_CONFIG = {
     /** How many scents the "Pick your scent" screen offers. */
     scentSlots: 4,
     /**
+     * DAVID'S DECISION (Dec 2026): "Only offer it to new people." The moment the
+     * scent pick went live (the commit time of a96297e, the merge that put it on
+     * main). Members who joined on or after it, or had not finished onboarding by
+     * then, are offered the free scent; see scentOffered() in path.ts. An exact
+     * instant (Pacific offset written out), not a day.
+     */
+    scentOfferStartsAt: "2026-12-06T23:29:25-08:00",
+    /**
      * DAVID'S DECISION (Dec 2026): this month's scents. This is the starting
      * list; David changes it in the Back Room (Ship list → This month's
      * scents) and what he saves there wins over this.
@@ -315,6 +323,17 @@ export const KEY_CONFIG = {
       { label: "Contact Sports", image: "/key/contact-sports.png" },
       { label: "Rocket Man", image: "/key/rocket-man.png" },
     ],
+  },
+
+  /* ------------------------------------------------------------- contact */
+
+  contact: {
+    /**
+     * Where a creator writes to Laurel Bath House about the program (the mailbox
+     * David uses for creator program emails). My Card's "Your scent" row links
+     * here: "Want a different one? Reach out before it ships."
+     */
+    creatorEmail: "davidt@laurelbathhouse.com",
   },
 
   /* -------------------------------------------------------------- lounge */

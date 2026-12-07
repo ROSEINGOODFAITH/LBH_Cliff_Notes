@@ -12,7 +12,7 @@ import { FindYourStore, InStoreFinePrint } from "./gift-key-points";
  * the three stops look and read the same everywhere:
  *   ScentCards   the month's scents, two by two (radio cards)
  *   ShipToBlock  the address on file, or the fields to type one
- *   PathStops    the three stops with the line between them; detail opens on tap
+ *   PathStops    the stops (three, or two without the scent) with the line between them; detail opens on tap
  *   ScentPickForm / ClaimBoxForm   the two small forms (My Card, /key/path)
  * No client JavaScript: picking is a radio input, opening is <details>.
  */
@@ -170,25 +170,27 @@ export function PathStops({
   const boxMine = box.state === "on_its_way" || box.state === "sent";
   return (
     <ol className="p-stops" aria-label="Your path">
-      <Stop
-        id="p-scent"
-        done={scentDone}
-        open={open === "scent"}
-        orb={
-          <span className="p-orb">
-            <IconBottle label="Your scent" quiet size={22} />
-            {scentDone && <Chk label="Done" />}
-          </span>
-        }
-        title={copy.scent.title}
-        sub={scentDone ? `${scent.scent}. ${scent.state === "sent" ? "Sent." : "On its way."}` : copy.scent.sub}
-        chip={scentDone ? null : <span className="p-chip is-plain">Pick</span>}
-      >
-        {scentDone ? (
-          <div className="flex items-center" style={{ gap: 12 }}>
-            {scentImage && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="p-thumb" src={scentImage} alt="" width={64} height={64} />
+      {/* No scent stop for a member the free scent is not offered to (David: "Only offer it to new people"). */}
+      {scent.state !== "none" && (
+        <Stop
+          id="p-scent"
+          done={scentDone}
+          open={open === "scent"}
+          orb={
+            <span className="p-orb">
+              <IconBottle label="Your scent" quiet size={22} />
+              {scentDone && <Chk label="Done" />}
+            </span>
+          }
+          title={copy.scent.title}
+          sub={scent.state === "on_its_way" || scent.state === "sent" ? `${scent.scent}. ${scent.state === "sent" ? "Sent." : "On its way."}` : copy.scent.sub}
+          chip={scentDone ? null : <span className="p-chip is-plain">Pick</span>}
+        >
+          {scent.state === "on_its_way" || scent.state === "sent" ? (
+            <div className="flex items-center" style={{ gap: 12 }}>
+              {scentImage && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="p-thumb" src={scentImage} alt="" width={64} height={64} />
             )}
             <span>
               <b>{scent.scent}</b>, on the House. {scent.state === "sent" ? "We sent it." : "We are packing it."}
@@ -198,6 +200,7 @@ export function PathStops({
           scentBody ?? <span>Pick it any time from My Card. On the House.</span>
         )}
       </Stop>
+      )}
       <Stop
         id="p-box"
         done={boxMine}
