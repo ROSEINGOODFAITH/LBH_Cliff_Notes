@@ -125,10 +125,11 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
           <div style={{ fontSize: 12, color: "#4f4840" }}>
             Cash goes out after sign-off. Store credit: {formatMoney(10_000, { whole: true })} earned = {formatMoney(storeCreditValue(10_000), { whole: true })} in LBH store credit.
           </div>
-          {/* MERGE SLOT 1 — PayPal email suggested from the account email: it attaches to the payoutHandle field just below. */}
+          {/* Nothing on file yet: the box starts with their login email as a suggestion. A starting value only; nothing is saved until they tap Save. */}
           <label className="c-field c-when-cash">
             PayPal email, or Venmo phone / @handle
-            <input name="payoutHandle" className="k-input" defaultValue={member.payoutHandle ?? ""} placeholder="you@email.com" autoCapitalize="none" autoCorrect="off" />
+            <input name="payoutHandle" className="k-input" defaultValue={member.payoutHandle ?? member.email ?? ""} placeholder="you@email.com" autoCapitalize="none" autoCorrect="off" />
+            {!member.payoutHandle && member.email && <span style={{ color: "#8a6420" }}>Suggested from your login email. Change it if your PayPal is different, then tap Save.</span>}
           </label>
           <div className="flex items-center justify-between" style={{ gap: 10 }}>
             <span style={{ fontSize: 12, color: "#4f4840", minWidth: 0 }}>

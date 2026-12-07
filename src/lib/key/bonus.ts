@@ -1,66 +1,88 @@
 /**
  * Pure math for the LBH Funded Quarterly Bonus ("the pot"): calendar quarters,
  * the payout date, how the pot builds from army sales, who can share it, the
- * top-10 split, and leaderboard helpers.
+ * split among the top sellers, and leaderboard helpers.
  * Unit tested in tests/key-bonus.test.ts.
  */
 import { KEY_CONFIG } from "./config";
 import { roundCents } from "./money";
+import { addDays, daysBetween, keyIsoDay, startOfKeyDay } from "./time";
 
 /* ------------------------------------------------------------------ quarters */
 
+/**
+ * A calendar quarter in the business time zone (Pacific — David's decision,
+ * Dec 2026). It starts at midnight in Los Angeles on the 1st and ends at
+ * midnight there after its last day, so a sale at 11:59 pm Pacific on Dec 31
+ * is a Q4 sale and one at 12:00 am is a Q1 sale. Daylight saving comes from
+ * the real time zone (time.ts), so the boundary is 08:00 UTC in winter and
+ * 07:00 UTC in summer.
+ */
 export interface Quarter {
   year: number;
   q: 1 | 2 | 3 | 4;
   /** "2026-Q4" */
   label: string;
-  /** Inclusive start (UTC midnight). */
+  /** Inclusive start: midnight Pacific on the first day. */
   start: Date;
-  /** Exclusive end (UTC midnight of the next quarter). */
+  /** Exclusive end: midnight Pacific after the last day (the next quarter's start). */
   end: Date;
-  /** Payout date: quarter end + payDaysAfterQuarterEnd (Dec 31 → Jan 3). */
+  /** The last calendar day of the quarter, "2026-12-31". */
+  lastDay: string;
+  /** The pay day, "2027-01-03": last day + payDaysAfterQuarterEnd. */
+  payDay: string;
+  /** The first instant of the pay day (midnight Pacific). Admin approval is still required. */
   paysOn: Date;
 }
 
+const isoDay = (year: number, month: number, day: number) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+function quarterFor(year: number, q: 1 | 2 | 3 | 4, payDays: number = KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd): Quarter {
+  const first = isoDay(year, (q - 1) * 3 + 1, 1);
+  const nextFirst = q === 4 ? isoDay(year + 1, 1, 1) : isoDay(year, q * 3 + 1, 1);
+  const lastDay = addDays(nextFirst, -1);
+  const payDay = addDays(lastDay, payDays);
+  return { year, q, label: `${year}-Q${q}`, start: startOfKeyDay(first), end: startOfKeyDay(nextFirst), lastDay, payDay, paysOn: startOfKeyDay(payDay) };
+}
+
+/** The quarter a moment belongs to, by the Pacific calendar. */
 export function quarterOf(d: Date, payDays: number = KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd): Quarter {
-  const year = d.getUTCFullYear();
-  const q = (Math.floor(d.getUTCMonth() / 3) + 1) as 1 | 2 | 3 | 4;
-  const start = new Date(Date.UTC(year, (q - 1) * 3, 1));
-  const end = new Date(Date.UTC(year, q * 3, 1));
-  return { year, q, label: `${year}-Q${q}`, start, end, paysOn: bonusPayDate(end, payDays) };
+  const [year, month] = keyIsoDay(d).split("-").map(Number);
+  return quarterFor(year, (Math.floor((month - 1) / 3) + 1) as 1 | 2 | 3 | 4, payDays);
 }
 
 /**
  * The bonus pays N days after the quarter ends. `quarterEndExclusive` is the
- * first instant of the next quarter (Jan 1 00:00 UTC for Q4), so the last day
- * of the quarter is the day before: Dec 31 + 3 days = Jan 3.
+ * first instant of the next quarter (midnight Pacific on Jan 1 for Q4), so the
+ * last day of the quarter is the day before: Dec 31 + 3 days = Jan 3. Returns
+ * the first instant of that pay day, Pacific.
  */
 export function bonusPayDate(quarterEndExclusive: Date, payDays: number = KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd): Date {
-  return new Date(quarterEndExclusive.getTime() + (payDays - 1) * 86_400_000);
+  return startOfKeyDay(addDays(keyIsoDay(quarterEndExclusive), payDays - 1));
 }
 
 export function parseQuarter(label: string): Quarter | null {
   const m = /^(\d{4})-Q([1-4])$/.exec(label.trim());
   if (!m) return null;
-  return quarterOf(new Date(Date.UTC(Number(m[1]), (Number(m[2]) - 1) * 3, 1)));
+  return quarterFor(Number(m[1]), Number(m[2]) as 1 | 2 | 3 | 4);
 }
 
 export function previousQuarter(d: Date): Quarter {
   const cur = quarterOf(d);
-  return quarterOf(new Date(cur.start.getTime() - 86_400_000));
+  return cur.q === 1 ? quarterFor(cur.year - 1, 4) : quarterFor(cur.year, (cur.q - 1) as 1 | 2 | 3);
 }
 
+/** Calendar days left in the quarter, counting today (Pacific): 1 on the last day, 2 the day before. */
 export function daysLeftInQuarter(d: Date): number {
-  const { end } = quarterOf(d);
-  return Math.max(0, Math.ceil((end.getTime() - d.getTime()) / 86_400_000));
+  return Math.max(0, daysBetween(keyIsoDay(d), quarterOf(d).lastDay) + 1);
 }
 
-/** A quarter's bonus can be approved once the quarter is over, and paid from its pay date. */
+/** A quarter's bonus can be approved once the quarter is over (midnight Pacific), and paid from the start of its pay day. */
 export function bonusTiming(q: Quarter, now: Date = new Date()): { quarterOver: boolean; payable: boolean } {
   return { quarterOver: now.getTime() >= q.end.getTime(), payable: now.getTime() >= q.paysOn.getTime() };
 }
 
-/* ------------------------------------------------------------- the top 10 */
+/* ------------------------------------------------------- the top sellers */
 
 export interface SellerBottles {
   memberId: string;
@@ -198,6 +220,11 @@ export function potBreakdown(armyNetCents: number, topupCents: number | null | u
   const salesCents = potFromSalesCents(armyNetCents, rate);
   const topup = typeof topupCents === "number" && Number.isFinite(topupCents) ? Math.max(0, Math.round(topupCents)) : 0;
   return { armyNetCents, salesCents, topupCents: topup, potCents: salesCents + topup };
+}
+
+/** The pot's rate as people read it: "5%" (or "2.5%"). Every screen and email shows the rate through this. */
+export function potRateLabel(rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): string {
+  return `${Math.round(rate * 1000) / 10}%`;
 }
 
 /** @deprecated The pot is no longer suggested, it is built: use potFromSalesCents. Kept so older callers still work. */

@@ -679,11 +679,20 @@ export const keyInvites = pgTable(
     usedById: uuid("used_by_id").references(() => keyMembers.id, { onDelete: "set null" }),
     usedAt: timestamp("used_at", { withTimezone: true }),
     note: text("note"),
+    waitlistId: uuid("waitlist_id"), // the key_waitlist entry this house invite was approved from (null = member invite)
+    emailStatus: text("email_status"), // approval email: null = never tried | sending | sent | failed
+    emailError: text("email_error"), // why the approval email did not go, in plain words
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    linkKind: text("link_kind"), // what the emailed link does at sign-up: ticket (Clerk invitation, no code) | plain (normal sign-up) | null = older link
+    linkNote: text("link_note"), // why the link is plain, in plain words (only when it matters)
+    clerkInvitationId: text("clerk_invitation_id"), // Clerk invitation behind a ticket link (revoked on Resend)
+    clerkInvitationUrl: text("clerk_invitation_url"), // where a ticket link sends them: Clerk's own accept URL
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     tokenUnique: uniqueIndex("key_invites_token_unique").on(t.token),
     inviterIdx: index("key_invites_inviter_idx").on(t.inviterId),
+    waitlistIdx: index("key_invites_waitlist_idx").on(t.waitlistId),
   }),
 );
 
@@ -902,7 +911,7 @@ export const keyAttributedOrders = pgTable(
   }),
 );
 
-/** LBH Funded Quarterly Bonus ("the pot"): one row per calendar quarter, created on a top-up or at approval. The pot itself is computed from the sales ledger; the top 10 sellers split it. */
+/** LBH Funded Quarterly Bonus ("the pot"): one row per calendar quarter, created on a top-up or at approval. The pot itself is computed from the sales ledger; the top sellers (config: topN) split it. */
 export const keyBonusPools = pgTable(
   "key_bonus_pools",
   {

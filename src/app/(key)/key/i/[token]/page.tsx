@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { potRateLabel } from "@/lib/key/bonus";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { expiresInLabel, isWellFormedToken, inviteValidity } from "@/lib/key/invites";
 import { getInviteByToken, memberNoLabel, nextMemberNo } from "@/lib/key/service";
 import { acceptInviteAction } from "../../actions";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
+import { getMemberById } from "@/lib/key/service";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +25,15 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const invite = isWellFormedToken(token) ? await getInviteByToken(token) : null;
   const validity = isWellFormedToken(token) ? inviteValidity(invite) : "malformed";
 
+  // Approved from the waitlist: no pitch screen. They applied, so the emailed link goes straight on (see ./open/route.ts).
+  if (validity === "ok" && invite && !invite.inviterId && invite.waitlistId) redirect(`/key/i/${token}/open`);
+  // Their own Key, already used, opened again while signed in: just take them onward.
+  if (validity === "used" && invite?.usedById) {
+    const { userId } = await auth();
+    if (userId && (await getMemberById(invite.usedById))?.clerkUserId === userId) redirect("/key");
+  }
+  const why = validity === "revoked" && invite?.waitlistId ? "That Key was replaced by a newer one. Open the latest email from us." : null;
+
   if (validity !== "ok" || !invite) {
     return (
       <KeyShell nav={false} background={heroGradient(150)}>
@@ -36,7 +49,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             <KeyHero width={260} id="ik" />
           </div>
           <p className="text-center" style={{ color: "#1a1714", fontSize: 15, lineHeight: "22px" }}>
-            {WHY[validity] ?? WHY.not_found} Ask whoever sent it for a fresh one, or join the waitlist.
+            {why ?? `${WHY[validity] ?? WHY.not_found} Ask whoever sent it for a fresh one, or join the waitlist.`}
           </p>
           <Link href="/key/apply" className="k-pill" style={{ marginTop: "auto" }}>
             Join the waitlist
@@ -76,7 +89,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               </span>
               <span className="flex flex-col" style={{ gap: 4 }}>
                 <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
-                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. Every bottle adds to the pot. The top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</span>
+                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. On top of that, Laurel Bath House adds {potRateLabel()} of every sale to a pot. The top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</span>
               </span>
             </li>
             <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #c39a4c", boxShadow: "0 0 28px rgba(255,212,130,.45)" }}>

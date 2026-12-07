@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { KEY_CONFIG } from "@/lib/key/config";
-import type { PotStanding } from "@/lib/key/bonus";
-import { ruleDay } from "@/lib/key/time";
+import { potRateLabel, type PotStanding } from "@/lib/key/bonus";
+import { keyDay, startOfKeyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 
 /**
@@ -10,8 +10,9 @@ import { formatMoney } from "@/lib/key/money";
  * three-step explanation, the pay-date chip, the member's own place, and the
  * "How the pot works" disclosure.
  *
- * CREATOR COPY RULE: dollars only. The rate the pot is built at is never shown
- * here (or on any creator screen).
+ * CREATOR COPY RULE (David, Dec 2026): show the pot's rate, read from config
+ * through potRateLabel(), and always say that Laurel Bath House adds it on top
+ * of what creators earn. Other members' dollars are still never shown.
  */
 
 const SERIF = "'Instrument Serif', Georgia, serif";
@@ -166,7 +167,12 @@ export function PotHero({ potCents, level }: { potCents: number; level: number }
       <div className="k-glow" style={{ marginTop: 14, lineHeight: 0 }}>
         <PotArt level={level} />
       </div>
-      {empty && <p style={{ margin: "12px 0 0", fontSize: 15, lineHeight: "20px", color: "#f2e8d5" }}>The first bottle starts the pot.</p>}
+      <p style={{ margin: "12px 0 0", fontSize: 15, lineHeight: "21px", color: "#f2e8d5", textWrap: "balance" }}>
+        Laurel Bath House adds <b className="k-goldt">{potRateLabel()}</b> of every army sale.
+        <br />
+        On top of what you earn.
+      </p>
+      {empty && <p style={{ margin: "6px 0 0", fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>The first bottle starts the pot.</p>}
     </div>
   );
 }
@@ -214,7 +220,7 @@ function IconLaurel() {
   );
 }
 
-/** A winners' podium with 10 on it. */
+/** A winners' podium with the number of sellers who split the pot on it (from config). */
 function IconPodium() {
   return (
     <svg {...ICON}>
@@ -227,10 +233,13 @@ function IconPodium() {
   );
 }
 
+/** The pot's rate as creators see it, e.g. "5%". */
+const potPct = potRateLabel();
+
 /** The whole explanation: three icons, a few words each. */
 export function PotSteps() {
   const steps: Array<[ReactNode, string]> = [
-    [<IconBottleIn key="a" />, "Every bottle sold adds to the pot"],
+    [<IconBottleIn key="a" />, `Every bottle sold adds ${potPct} to the pot`],
     [<IconLaurel key="b" />, "Laurel Bath House funds it"],
     [<IconPodium key="c" />, `Top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it`],
   ];
@@ -255,7 +264,7 @@ export function PotPayChip({ paysOn, daysLeft }: { paysOn: Date; daysLeft: numbe
         <path d="M8 4.4V8l2.4 1.6" />
       </svg>
       <span>
-        Pays {ruleDay(paysOn)}
+        Pays {keyDay(paysOn)}
         <span style={{ color: "#cfc5b4", fontWeight: 500 }}> · {plural(daysLeft, "day")} left</span>
       </span>
     </span>
@@ -287,7 +296,7 @@ const checkIcon = (
 /**
  * The viewer's own place in the pot, as one card:
  *  locked  → "Sell 1 bottle to get in"
- *  chasing → "No. 18" + bottles to the top 10
+ *  chasing → "No. 18" + bottles to the top group
  *  in      → "You're in" + their estimated share in dollars
  */
 export function PotStatus({ standing }: { standing: PotStanding }) {
@@ -342,13 +351,13 @@ export function PotStatus({ standing }: { standing: PotStanding }) {
 /* --------------------------------------------------------------- disclosure */
 
 /** The extra detail, behind one tap. Native <details>, so it works with a keyboard and a screen reader. */
-export function HowPotWorks({ paysOn }: { paysOn: Date }) {
+export function HowPotWorks({ paysOn, lastDay }: { paysOn: Date; lastDay: string }) {
   const c = KEY_CONFIG.quarterlyBonus;
   const points = [
-    "Every bottle the army sells adds to the pot. Laurel Bath House pays for it. It is on top of what you earn on your own sales.",
-    `When the quarter ends, the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
+    `Laurel Bath House adds ${potPct} of every sale the army makes to the pot. It is on top of what you earn on your own sales. Nothing comes out of your commission.`,
+    `The quarter ends ${keyDay(startOfKeyDay(lastDay))} at midnight Pacific. Then the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
     `You need at least ${plural(c.minBottlesToShare, "bottle")} sold this quarter to be in.`,
-    `It pays ${ruleDay(paysOn)}, after Laurel Bath House signs off.`,
+    `It pays ${keyDay(paysOn)}, after Laurel Bath House signs off.`,
     "Your share is an estimate until then. Refunds and new sales can change it.",
   ];
   return (

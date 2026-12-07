@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { Avatar, Chk, GoldKey, RankKey } from "./key-ui";
 import { IconBanknote, IconBottle, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy, IconUnlock, LockGauge } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { ruleDay } from "@/lib/key/time";
+import { potRateLabel } from "@/lib/key/bonus";
+import { keyDay } from "@/lib/key/time";
 import type { BigWinStatus } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
@@ -11,7 +12,8 @@ import type { LeaderRow } from "@/lib/key/service";
 /**
  * Home dashboard cards. One idea per card: an icon, one number or status, and a
  * few words. Everything else sits inside the card and opens in place (<details>).
- * Creator-facing rule holds: counts, dollars and rank only — no percentages.
+ * Creator-facing rule: counts, dollars and rank. The one percentage here is the
+ * pot's rate (David, Dec 2026), shown as what Laurel Bath House adds on top.
  */
 
 const num = (v: number) => v.toLocaleString("en-US");
@@ -29,8 +31,9 @@ function Row({ icon, label, value }: { icon: ReactNode; label: string; value: Re
 /* ----------------------------------------------------------- quarterly bonus */
 
 /**
- * Ten seats = the ten sellers who split the pot. Taken seats are filled; the
- * member's own seat glows. Outside the ten, their marker sits past a dotted gap.
+ * One seat per seller who splits the pot (topN from config: five). Taken seats
+ * are filled; the member's own seat glows. Outside the group, their marker
+ * sits past a dotted gap.
  */
 function Seats({ topN, taken, rank }: { topN: number; taken: number; rank: number | null }) {
   const inside = rank !== null && rank <= topN;
@@ -58,6 +61,7 @@ export function BonusCard({
   taken,
   daysLeft,
   paysOn,
+  lastPotPaysOn,
   top3,
   memberId,
 }: {
@@ -71,6 +75,8 @@ export function BonusCard({
   taken: number;
   daysLeft: number;
   paysOn: Date;
+  /** Set for the first days of a new quarter while last quarter's pot is still waiting to be paid. */
+  lastPotPaysOn?: Date | null;
   top3: LeaderRow[];
   memberId: string;
 }) {
@@ -102,6 +108,11 @@ export function BonusCard({
             {num(daysLeft)} {daysLeft === 1 ? "day" : "days"}
           </span>
         </div>
+        {lastPotPaysOn && (
+          <div style={{ marginTop: 10, fontSize: 13, lineHeight: "18px", color: "#cfc5b4" }}>
+            Last quarter&apos;s pot is closed. It pays {keyDay(lastPotPaysOn)}, after Laurel Bath House signs off.
+          </div>
+        )}
         <div className="flex items-center justify-between" style={{ gap: 8, marginTop: 12 }}>
           {rank === null ? (
             <span className="h-chip h-chip-lg">
@@ -127,10 +138,10 @@ export function BonusCard({
           {KEY_CONFIG.terms.quarterlyBonus}
         </div>
         <ul style={{ margin: 0, padding: "6px 0 8px", listStyle: "none" }}>
-          {line(<IconBottle label="Bottles Sold" quiet size={20} />, "Every bottle sold adds to the pot.")}
-          {line(<IconPot label="The pot" quiet size={20} />, "Laurel Bath House funds it.")}
+          {line(<IconBottle label="Bottles Sold" quiet size={20} />, `Every bottle sold adds ${potRateLabel()} to the pot.`)}
+          {line(<IconPot label="The pot" quiet size={20} />, "Laurel Bath House pays it, on top of what you earn.")}
           {line(<IconPodium label="Top sellers" quiet size={20} />, `Top ${topN} sellers split it.`)}
-          {line(<IconBanknote label="Pay date" quiet size={20} />, `Pays ${ruleDay(paysOn)}.`)}
+          {line(<IconBanknote label="Pay date" quiet size={20} />, `Pays ${keyDay(paysOn)}.`)}
         </ul>
         {rank !== null && !inTop && <Row icon={<IconBottle label="Bottles" quiet size={20} />} label={`To reach the top ${topN}`} value={`${num(toTop)} ${toTop === 1 ? "bottle" : "bottles"}`} />}
         {top3.length > 0 && (

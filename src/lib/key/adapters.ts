@@ -8,6 +8,11 @@
  *  payouts  → PayPal Payouts (KEY_PAYOUTS_LIVE=true + PAYPAL_CLIENT_*) | "ready — pay by hand"
  *  ocr      → Claude vision (ANTHROPIC_API_KEY)                      | manual fields
  *  adcheck  → TikTok oEmbed (public) / Instagram (token)             | manual
+ *  email    → Gmail (GMAIL_CLIENT_ID + _SECRET + _REFRESH_TOKEN)      | "copy the link and send it yourself"
+ *             The approval email is the one adapter KEY_MOCK does NOT hold back.
+ *             Its own off switch is KEY_EMAIL=off (and the repo-wide MOCK=1).
+ *  clerk-invite → Clerk invitation (CLERK_SECRET_KEY)                 | normal sign-up link (with a code)
+ *             Rides on the approval email; also not held back by KEY_MOCK. Off switch: KEY_CLERK_INVITE=off.
  */
 export * from "./adapters/mode";
 export * from "./adapters/storage";
@@ -15,10 +20,14 @@ export * from "./adapters/shopify";
 export * from "./adapters/payouts";
 export * from "./adapters/ocr";
 export * from "./adapters/adcheck";
+export * from "./adapters/email";
+export * from "./adapters/clerk-invite";
 
 import { envSet, keyMockMode } from "./adapters/mode";
 import { payoutsLive } from "./adapters/payouts";
 import { instagramCheckConfigured } from "./adapters/adcheck";
+import { keyEmailLive } from "./adapters/email";
+import { clerkInviteLive } from "./adapters/clerk-invite";
 
 /** What is live right now — shown on the admin Command Center. */
 export function adapterStatus() {
@@ -32,5 +41,9 @@ export function adapterStatus() {
     tiktokAdCheck: !mock && process.env.KEY_AD_CHECK !== "off",
     instagramAdCheck: !mock && instagramCheckConfigured(),
     webhook: envSet("SHOPIFY_WEBHOOK_SECRET"),
+    /** The approval email. Not tied to KEY_MOCK — see adapters/email.ts. */
+    email: keyEmailLive(),
+    /** The no-code sign-up link (Clerk invitation behind the approval email). Also not tied to KEY_MOCK. */
+    clerkInvite: clerkInviteLive(),
   };
 }

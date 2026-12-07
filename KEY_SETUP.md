@@ -20,12 +20,24 @@ every screen, calculator and ledger follows.
     until you release them.
   - You can add an optional **top-up** for a quarter on the Command Center
     (pot = 5% of sales + top-up). It defaults to $0.
-  - To share, a member needs **at least 1 Bottle Sold in that quarter**. The top 10 of those
-    members split the pot, in proportion to their bottles within the top 10. Fewer than 10
-    sellers: only they split it. Nobody sold: nothing is paid and the pot does not carry over.
+  - To share, a member needs **at least 1 Bottle Sold in that quarter**. The **top 5** of those
+    members split the pot (your decision, Dec 2026; it was 10), in proportion to their bottles
+    within the top 5. Fewer than 5 sellers: only they split it. Nobody sold: nothing is paid
+    and the pot does not carry over.
   - Every screen shows the live number until you approve the quarter. Approving (only after
     the quarter ends) locks the pot and the split. It pays 3 days after the quarter ends.
-  - Creators see the pot in dollars only. The 5% is on the Command Center and nowhere else.
+  - **A quarter ends at midnight Pacific** (your decision, Dec 2026). A sale at 11:59 pm in
+    Los Angeles on Dec 31 is a Q4 sale; 12:00 am is Q1. Which quarter a sale, receipt or
+    refund belongs to, "days left", the leaderboard's "This quarter", and when
+    "Approve payout" opens all follow that line. The pay date is the start of the third day
+    after, Pacific (Dec 31 → Jan 3). Daylight saving is handled by the real time zone
+    (`KEY_CONFIG.timeZone`). Before this the line was midnight UTC (4 pm Pacific, 5 pm in
+    summer).
+  - **The day before a quarter ends you get an email** with the pot, the top 5 and what is
+    waiting on you. See "Quarter-end alert" below.
+  - Creators see the 5% (your decision, Dec 2026): wherever the pot is explained it says
+    Laurel Bath House adds 5% of every sale the army makes, on top of what creators earn.
+    The number comes from the config, so changing the rate there changes every screen.
 - Payout: PayPal, Venmo, or store credit (+25%).
 
 **Part 2 · The Big Win**
@@ -35,9 +47,10 @@ every screen, calculator and ledger follows.
 - Admin only: unlocks at 15,000 army bottles; the army's share grows with sales, capped at 5%.
 
 Creators never see percentages or formulas, except on "The details" (`/key/details`), the
-"10% off" line on the code screen, "+25%" on My Card, and the gift box step of onboarding
-(link 15% vs Ulta receipt 25%, and the $200 in-store video bonus). The pot's 5% is not on any
-creator screen, including "The details": there it is explained in words.
+"10% off" line on the code screen, "+25%" on My Card, the pot's 5% wherever the pot is
+explained (Army, Home, The details, the invite page), the Submit tracker ("You earn 15%" on
+orders, "You earn 25%" on Ulta receipts), and the gift box step of onboarding (link 15% vs
+Ulta receipt 25%, and the $200 in-store video bonus).
 
 ## Heads-up before you push
 
@@ -52,6 +65,11 @@ creator screen, including "The details": there it is explained in words.
    member gets their code or a post link, and will read receipt photos with Claude.
    To keep everything on mocks until you're ready, set **`KEY_MOCK=1`**.
 3. Payouts never send on their own. See "Payouts" below.
+4. **The approval email is the one thing `KEY_MOCK=1` does not hold back.** If the Gmail
+   values CLIFF NOTES already uses are set, tapping **Approve** on the Waitlist sends a real
+   email to that person. To stop it, set **`KEY_EMAIL=off`**. See "Approving the waitlist".
+5. Pushing also applies `drizzle/0011_key_approval_email.sql`: eight new columns and one index
+   on `key_invites`, nothing removed. Safe on a database that already has rows.
 
 ## 1. What is live vs mock
 
@@ -70,15 +88,25 @@ default, and always in tests). The Command Center shows which is which at the bo
 | #ad check, Instagram | `KEY_INSTAGRAM_OEMBED_TOKEN` | You mark #ad by hand in Posts |
 | Photo storage (receipts, Lounge) | `BLOB_READ_WRITE_TOKEN` | Photo isn't kept. The row still saves |
 | Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
+| Approval email (Waitlist → Approve) | `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (already set for CLIFF NOTES), and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. The Waitlist says "Couldn't email — copy the link and send it yourself" and shows the link |
+| Quarter-end alert email | Gmail vars (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`) + the Inngest vars above | No email. The Command Center says "Quarter-end alert: off" and why |
 
-`KEY_MOCK=1` forces every row above to mock.
+| No-code sign-up link (rides on the approval email) | `CLERK_SECRET_KEY` (already set), and not `KEY_CLERK_INVITE=off`, and not `MOCK=1` | The emailed link uses the normal sign-up, so Clerk asks them for an emailed code |
+
+`KEY_MOCK=1` forces every row above to mock **except the approval email and its no-code
+sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_INVITE=off`).
 
 ## 2. Env vars (Vercel → Settings → Environment Variables)
 
 | Var | For |
 |---|---|
 | `KEY_MOCK` | `1` = everything stays a mock |
-| `KEY_APP_URL` | Public URL of this app, used in invite links. Optional (falls back to the request host) |
+| `KEY_APP_URL` | Public URL of this app, used in invite links (including the emailed one). Optional: without it the link uses the address you are on when you tap Approve, which is right on the live site |
+| `KEY_EMAIL` | `off` = never send the approval email. Anything else (or unset) = send it when Gmail is connected |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Already set for CLIFF NOTES. The approval email goes out through the same Gmail connection |
+| `GMAIL_SENDER` | Optional. The From address. Unset = the connected Gmail mailbox |
+| `KEY_CLERK_INVITE` | `off` = approval links use the normal sign-up (Clerk asks for a code). Anything else (or unset) = the emailed link carries a Clerk invitation, so no code is asked |
+| `KEY_ALERT_EMAIL` | Where the quarter-end alert goes. Owner only: it shows the 5% and every share. Optional: if empty it goes to the first email in `teamEmails` in `brand.config.ts`. Several addresses can be separated by commas |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
 | `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
@@ -98,6 +126,11 @@ default, and always in tests). The Command Center shows which is which at the bo
   rotate, gift box requests, The Lounge (posts, replies, reactions, flags, scheduled),
   quarterly bonus pools with your amount and the top-10 split. Drops the 2× and kicker
   columns and `key_pool_snapshots`.
+- `drizzle/0011_key_approval_email.sql` — `key_invites` learns which waitlist application it
+  came from (`waitlist_id`), how its approval email went (`email_status`, `email_error`,
+  `emailed_at`) and what its link does at sign-up (`link_kind`, `link_note`,
+  `clerk_invitation_id`, `clerk_invitation_url`). Adds only; existing waitlist invites are
+  linked to their application.
 - The pot (Dec 2026) needs **no migration**. The pot is computed from the sales ledger, and
   the top-up reuses the existing `key_bonus_pools.amount_cents` column (empty = $0). A
   quarter gets a row there only when you save a top-up or approve it.
@@ -131,9 +164,64 @@ it comes out of the creator's next earnings. If the sale was held, the refund is
 ## 5. Clerk
 
 Creators sign up at `/key/sign-up`. Turn sign-ups on in Clerk, and remove the Clerk-level
-allowlist if one is set. The CRM is still team-only: middleware checks
+allowlist if one is set. Waitlist approvals arrive there through a Clerk invitation (made by
+the app with the Backend API; no setting to change, but `https://<your-domain>/key/sign-up`
+must be a URL Clerk is willing to redirect to). The CRM is still team-only: middleware checks
 `brand.config.ts → teamEmails` on every non-`/key` page and every API route. A creator login
 that hits the CRM is sent to `/key`, or gets a 403 on API calls.
+
+### Approving the waitlist
+
+**Back Room → Waitlist → Approve** does this, in this order:
+
+1. Makes that person's one-time Key link (works once, expires after 7 days) and marks them
+   invited. This is saved first, so nothing below can lose it.
+2. Asks Clerk for an invitation for the same email (Clerk's own email is turned off). This is
+   what lets the emailed link count as proof of their address, so they are not sent a second
+   "verification code" email. If Clerk says no, the link simply uses the normal sign-up.
+3. Emails them: "You're approved. Here's what your Key opens." — the five things the Key opens,
+   then one button, **Open your Key**. HTML and plain text, from the Gmail mailbox CLIFF NOTES
+   already uses. The only figures in it are the link rate, the Ulta receipt rate and the
+   in-store video bonus; "Terms apply." is always there.
+4. Tells you what happened at the top of the page: **"Emailed to name@example.com"**, or
+   **"Couldn't email — copy the link and send it yourself"** with the reason. The link and
+   the copy button are always there. One more line appears only when it matters, for example
+   "They'll be asked for a code when they make their login."
+
+What the approved person does: taps **Open your Key** → makes a password (email already
+filled in and already proven) → gift box → "Here's your Code" → Home. No pitch screen, no
+code email, and no "Create Your Profile" step: the handle from their application is saved
+for them (they can fix it or add the other one on My Card). A member's own "Share Key" link
+keeps the old path: pitch screen, sign-up with a code, and all three onboarding steps.
+
+- **Resend** makes a fresh link and emails that one. The earlier link stops working (and its
+  Clerk invitation is cancelled), so there is always exactly one working link. Someone who
+  opens the old email is told to open the latest one.
+- A double tap makes one link and sends one email. Each link is emailed at most once.
+- The email goes out when the three `GMAIL_*` values are set, `KEY_EMAIL` is not `off` and
+  `MOCK` is not `1`. **`KEY_MOCK=1` does not stop it.** The Command Center shows
+  "Approval email" and "No-code sign-up link" as live or mock with the other adapters, and
+  the Waitlist page says so at the top when the email is off.
+- The no-code link is only used on a link that was actually emailed. If the email fails and
+  you send the link by hand, it goes back to the normal sign-up (with a code), because
+  nothing proved the address.
+- If the email already has a login, no invitation is made; they sign in instead.
+- It never signs anyone in. Clerk still makes the login, and the one-time Key is still needed.
+- The link in the email uses `KEY_APP_URL` if set, otherwise the address you are on when you
+  tap Approve. On the live Vercel deployment, a one-off `…-xxxx.vercel.app` deployment address
+  is swapped for the project's production address. Approve from the live site, not from a
+  preview link.
+- The app never logs the link, the Clerk invitation or the email.
+- **Not yet proven against the real Clerk:** that `<SignUp />` takes the invitation and skips
+  the code, and that this works on your Clerk plan and settings. Approve one address of your
+  own and walk through it once. If it misbehaves, set `KEY_CLERK_INVITE=off`: everything else
+  keeps working, with the code step back.
+
+The waitlist form itself: pasting a TikTok or Instagram profile link into the handle box is
+understood (the platform is picked from the link and it is cut down to the handle). Applying
+again with the same email updates the handle and says so; if that email was already approved
+it says to look for the Key email. A person you passed over ("Not now") who applies again
+goes back to "new".
 
 ## 6. Storefront (Hydrogen) — NOT in this repo, still to do
 
@@ -163,14 +251,38 @@ It follows rotations (returns the new code) and reports an expired per-post code
   nothing on file stays "pay by hand". Each batch uses one fixed id with PayPal, so a retry
   can't pay twice. "Refresh PayPal status" pulls the per-person result.
 - Quarterly bonus (the pot): it builds on its own; add a top-up on the Command Center if you
-  want → approve after the quarter ends (this locks the pot and the split) → the top-10
+  want → approve after the quarter ends (this locks the pot and the split) → the top-5
   payouts join the batch from quarter end + 3 days.
+
+### Quarter-end alert (email to you)
+
+- **When:** the morning (8:00 am Pacific) of the day before a quarter's last day: Dec 30,
+  Mar 30, Jun 29, Sep 29. One email per quarter.
+- **What it says:** the quarter ends tomorrow at midnight Pacific; the pot right now (sales
+  this quarter, the 5% slice, your top-up, the total); the current top 5 with Bottles Sold
+  and each estimated share; how many members have sold a bottle; how many held sales and
+  receipts are waiting on you; what to do after the close (open the Back Room, tap
+  "Approve payout", it pays 3 days after the quarter ends); and a link to the Back Room.
+  Plain text.
+- **Who gets it:** `KEY_ALERT_EMAIL`, or the first team email if that is empty. Never a creator.
+- **How it runs:** an Inngest schedule checks every morning and only acts on that one day.
+  It needs Inngest connected (the same keys the other schedules use; new functions appear
+  in Inngest after the next deploy syncs) and Gmail configured. It is sent from the Gmail
+  account the app already uses.
+- **Only once:** the schedule raises one event per quarter with a fixed id, so a retry or a
+  repeat run cannot start a second send, and the app also notes each sent alert in its
+  activity log and checks that note before sending. No new table.
+- **It will not send** when `MOCK=1`, `KEY_EMAIL=off`, or Gmail is not set. `KEY_MOCK=1` does not stop it (same as the approval email).
+  It does nothing and writes one log line (with no address in it).
+- **See it now:** Command Center → the pot panel → "Send me a test alert". Same email with
+  today's numbers, marked TEST, to the same address. It does not use up the real one. The
+  "What's live" strip at the bottom shows "Quarter-end alert: on" or why it is off.
 
 ## 8. The Lounge
 
 Built into the app as a feed (not live chat): posts with optional photo and Drop, key
 reactions, replies one level deep, one pinned post, automatic posts (rank moves into the top
-10, army milestones), and "Report", which pulls a post aside until you decide. A new Drop is
+5, army milestones), and "Report", which pulls a post aside until you decide. A new Drop is
 pinned automatically and lights the badge. "Send as alert" lights the badge and the Home
 card — it does not send a push, text or email. Run it from **Back Room → The Lounge**.
 
@@ -182,7 +294,10 @@ card — it does not send a push, text or email. Run it from **Back Room → The
   don't cap payouts or send Keys. Commission and the store-credit bonus are program-wide.
 - Onboarding: the "audience read" score and follower counts in the design are not built
   (no data source). The W-9 row on My Card is a reminder only.
-- Waitlist invites: the app makes the link; you send it.
+- Waitlist approvals are emailed for you (see "Approving the waitlist"). Members still share
+  their own Keys by hand from Share Key; the app does not email those.
+- The approval email is covered by tests on what we build and how a failure is handled,
+  never against Gmail itself. Approve one test address of your own first.
 - The Shopify and PayPal calls are covered by tests on what we send and how we read the
   reply, never against the real services. Do one small real run of each before relying on
   it (PayPal has a sandbox: `PAYPAL_ENV=sandbox`).

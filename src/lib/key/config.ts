@@ -13,16 +13,21 @@
  *
  * CREATOR-FACING RULE: percentages/formulas appear only on /key/details, the
  * "10% off" line on the code screen, and store credit "+25%" on My Card.
- * One more place, by David's request: the gift box step of onboarding shows
- * the two ways to earn (link vs Ulta receipt) and the in-store video bonus.
- * The pot's rate (quarterlyBonus.potRateOfArmySales) is on NO creator screen,
- * not even /key/details: creators see the pot in dollars only.
+ * The pot is the exception (David's decision, Dec 2026): its rate
+ * (quarterlyBonus.potRateOfArmySales) IS shown wherever the pot is explained,
+ * always as something Laurel Bath House adds on top of what creators earn.
+ * Screens read it through potRateLabel() in bonus.ts, never a typed "5%".
+ * Also by David's request: the Submit tracker shows "You earn 15%" / "You
+ * earn 25%", and the gift box step of onboarding shows the two ways to earn
+ * (link vs Ulta receipt) and the in-store video bonus.
  */
 export const KEY_CONFIG = {
   /**
    * The business time zone. Every date and time shown to a person, and every
-   * date typed into the Back Room, is in this zone (see time.ts). The money and
-   * ranking cut-offs are NOT moved by this; they are still computed in UTC.
+   * date typed into the Back Room, is in this zone (see time.ts). So are the
+   * quarters: a quarter ends at midnight in this zone (David's decision, Dec
+   * 2026; see bonus.ts). The other money cut-offs (monthly totals, the mini
+   * budget month, the spike window days) are still computed in UTC.
    */
   timeZone: "America/Los_Angeles",
 
@@ -62,15 +67,19 @@ export const KEY_CONFIG = {
     /**
      * DAVID'S DECISION (Dec 6 2026): the pot is this share of the army's sales
      * in the quarter, on the same base commission is paid on (credited sales,
-     * net of refunds). ADMIN-ONLY: creators see the pot in dollars, never this rate.
+     * net of refunds). Creators DO see this rate (David's decision, Dec 2026, reversing
+     * the earlier dollars-only rule), so it is undeniable that Laurel Bath House funds the
+     * pot with a slice of every sale, on top of the creator's own commission.
      */
     potRateOfArmySales: 0.05,
     /** DAVID'S DECISION (Dec 6 2026): a member needs at least this many Bottles Sold in the quarter to share in the pot. */
     minBottlesToShare: 1,
-    /** How many top sellers split the pot. */
-    topN: 10, // PLACEHOLDER
+    /** DAVID'S DECISION (Dec 2026): the top 5 sellers split the pot (was 10). */
+    topN: 5,
     /** Pays this many days after the quarter ends (Dec 31 → Jan 3). Admin approval still required. */
     payDaysAfterQuarterEnd: 3, // PLACEHOLDER
+    /** The Lounge post naming who split the pot goes out at this hour (Pacific, 24h clock) on the pay day. */
+    resultsPostHour: 9, // PLACEHOLDER
     /** Display only: the pot drawing looks fuller each time the pot passes one of these amounts (cents). */
     potFillStepsCents: [1, 25_000, 100_000, 500_000], // PLACEHOLDER
   },
@@ -274,7 +283,7 @@ export const KEY_CONFIG = {
     /** A system post goes out every time the army crosses a multiple of this many bottles. */
     armyMilestoneEvery: 100, // PLACEHOLDER
     /** A rank-change system post goes out when a member moves into this top group. */
-    rankShoutoutTop: 10, // PLACEHOLDER
+    rankShoutoutTop: 5, // keep equal to quarterlyBonus.topN (a test checks it)
     /** Phrases that auto-flag a post for review before the army sees it (lowercase). */
     autoFlagPhrases: ["trade receipt", "share receipt", "swap receipt", "fake receipt", "buy followers", "split the bonus with"], // PLACEHOLDER
   },

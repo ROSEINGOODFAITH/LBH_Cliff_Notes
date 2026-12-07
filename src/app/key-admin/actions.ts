@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeamMember } from "@/lib/auth";
+import { appOrigin } from "@/lib/key/session";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, setMemberStatus } from "@/lib/key/service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
+import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
 import { announceDrop, cancelScheduled, createLbhPost, createReply, pinPost, reschedule, resolveFlagged, setPostHidden, unpinPost } from "@/lib/key/lounge-service";
 
 const s = (fd: FormData, k: string) => {
@@ -100,6 +102,24 @@ export async function approveBonusAction(fd: FormData) {
   const res = await approveBonus(period, by);
   revalidatePath("/key-admin");
   go(`/key-admin?period=${encodeURIComponent(period)}`, res.message);
+}
+
+/**
+ * "Send me a test alert": emails the quarter-end alert now, marked TEST, to the
+ * owner address. Team only (who() is the team gate). Sends nothing in mock mode
+ * or without Gmail, and never uses up the quarter's one real alert.
+ */
+export async function sendTestAlertAction(fd: FormData) {
+  await who();
+  const period = s(fd, "period");
+  let message: string;
+  try {
+    const res = await sendQuarterAlert({ test: true, origin: await appOrigin() });
+    message = res.status === "sent" ? "Test alert sent. Check your inbox." : res.status === "skipped" ? `Test alert not sent: ${res.reason}.` : "Test alert not sent.";
+  } catch (e) {
+    message = `Test alert could not be sent. ${e instanceof Error ? e.message : ""}`.trim();
+  }
+  go(period && parseQuarter(period) ? `/key-admin?period=${encodeURIComponent(period)}` : "/key-admin", message);
 }
 
 /** The ONLY entry point that can move money — and only when KEY_PAYOUTS_LIVE=true. */
@@ -237,7 +257,11 @@ export async function waitlistAction(fd: FormData) {
     revalidatePath("/key-admin/waitlist");
     go("/key-admin/waitlist");
   }
-  const inv = id ? await inviteFromWaitlist(id) : null;
+  // Approve / Resend: make the one-time link, email it, then show how it went.
+  // `current` is the link this row was showing, so a double tap can't make (or email) two.
+  const current = fd.get("current");
+  const res = id ? await inviteFromWaitlist(id, typeof current === "string" ? current.trim() || null : undefined, await appOrigin()) : null;
   revalidatePath("/key-admin/waitlist");
-  go(inv ? `/key-admin/waitlist?token=${inv.token}` : "/key-admin/waitlist");
+  if (!res?.ok) go("/key-admin/waitlist", "Couldn't find that person on the waitlist.");
+  else go(`/key-admin/waitlist?invite=${res.inviteId}`);
 }

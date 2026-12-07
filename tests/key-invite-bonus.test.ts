@@ -127,6 +127,14 @@ test("one bonus per invited creator: the database allows one row and one payout 
   assert.equal(statements.length, 5);
   for (const st of statements.slice(0, 4)) assert.match(st, /^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS "key_invite_bonuses/);
   assert.equal(statements[4], 'ALTER TABLE "key_attributed_orders" ADD COLUMN IF NOT EXISTS "buyer_flags" jsonb;');
+  // Deploys run every journal entry newer than the last one applied, so the entries must be in time order and each must have its file.
+  const journal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ tag: string; when: number }> };
+  const from = journal.entries.findIndex((e) => e.tag === "0010_the_key_v2"); // everything since The Key went live
+  for (let i = from + 1; i < journal.entries.length; i++) assert.ok(journal.entries[i].when > journal.entries[i - 1].when, `${journal.entries[i].tag} runs after ${journal.entries[i - 1].tag}`);
+  for (const tag of ["0013_key_instore_videos", "0014_key_invite_bonuses"]) {
+    assert.ok(journal.entries.some((e) => e.tag === tag), tag);
+    assert.ok(fs.existsSync(path.join(__dirname, "..", "drizzle", `${tag}.sql`)), tag);
+  }
 });
 
 test("approved = a flat $100 of store credit for the inviter: no +25%, never cash, whatever their payout method", () => {

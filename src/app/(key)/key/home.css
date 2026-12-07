@@ -66,7 +66,7 @@
 .key-app a.h-go, .key-app a.h-go:hover { text-decoration: none; }
 .key-app .k-dark a.h-go, .key-app .k-dark a.h-go:hover { color: #e6c780; }
 
-/* ---- ten bonus seats ---- */
+/* ---- bonus seats (one per seller who splits the pot) ---- */
 .key-app .h-seats { display: flex; align-items: center; gap: 5px; }
 .key-app .h-seat { flex: 1 1 0; max-width: 22px; aspect-ratio: 1; box-sizing: border-box; border-radius: 9999px; border: 1px dashed #5a4c33; }
 .key-app .h-seat.is-taken { border: 1px solid #6b5526; background: #3a2f1c; }

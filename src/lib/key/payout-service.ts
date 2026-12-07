@@ -19,7 +19,7 @@ import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdo
 import { bigWinLedger, bigWinStatus } from "./bigwin";
 import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
 import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, monthStart, n, waitlistCount } from "./service";
-import { keyIsoDay, ruleDay } from "./time";
+import { keyDay, keyIsoDay, pacificTime } from "./time";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
 import { scheduleBonusResults } from "./lounge-service";
 import { INVITE_BONUS_KIND } from "./invite-bonus";
@@ -107,7 +107,7 @@ export interface MemberPot {
   lastQuarter: { label: string; potCents: number; paysOn: Date; approved: boolean } | null;
 }
 
-/** Everything the Army screen needs about the pot for one member. Dollars only — never the rate. */
+/** Everything the Army screen needs about the pot for one member. */
 export async function memberPot(memberId: string, now = new Date()): Promise<MemberPot> {
   const q = quarterOf(now);
   const prev = previousQuarter(now);
@@ -182,7 +182,7 @@ export async function bonusPreview(q: Quarter, now = new Date()): Promise<BonusP
 /**
  * Approve a quarter's bonus: only after the quarter is over. Locks the pot at
  * its final number (slice of the quarter's credited sales + top-up), freezes
- * the split among the top 10 members who sold at least one bottle, and queues
+ * the split among the top sellers (config: topN) who sold at least one bottle, and queues
  * one pending payout per winner, payable from quarter end + 3 days. Nothing is
  * sent here — the payouts wait for "Approve & pay all".
  *
@@ -219,10 +219,12 @@ export async function approveBonus(period: string, by: string, now = new Date())
         }),
       )
       .onConflictDoNothing();
-    await scheduleBonusResults(q.label, winners.map((w) => (byId.get(w.memberId) ? handleOf(byId.get(w.memberId)!) : "@member")), q.paysOn, by);
+    // The results post goes out in the morning (Pacific) of the pay day, not at the stroke of midnight.
+    const resultsAt = pacificTime(`${q.payDay}T${String(KEY_CONFIG.quarterlyBonus.resultsPostHour).padStart(2, "0")}:00`) ?? q.paysOn;
+    await scheduleBonusResults(q.label, winners.map((w) => (byId.get(w.memberId) ? handleOf(byId.get(w.memberId)!) : "@member")), resultsAt, by);
   }
   if (!allocations.length) return { ok: true, message: `Approved ${q.label}: nobody sold a bottle, so nothing is paid and the pot does not carry over.` };
-  return { ok: true, message: `Approved ${q.label}: pot locked at ${formatMoney(pot.potCents)} · ${winners.length} bonus payouts queued, payable from ${ruleDay(q.paysOn)}.` };
+  return { ok: true, message: `Approved ${q.label}: pot locked at ${formatMoney(pot.potCents)} · ${winners.length} bonus payouts queued, payable from ${keyDay(q.paysOn)}.` };
 }
 
 export async function listBonusPools(): Promise<KeyBonusPool[]> {
