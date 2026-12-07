@@ -10,6 +10,12 @@ import type { AdCheck } from "@/lib/key/adapters";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
+import { InStoreVideo, type InStoreView } from "./instore-video";
+import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
+import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
+import { inStoreBonusLabel } from "@/lib/key/instore";
+import { memberInStore } from "@/lib/key/instore-service";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +23,10 @@ export const dynamic = "force-dynamic";
 export default async function SubmitPage() {
   const { member } = await requireKeyMember();
   const post = (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
-  const [link, stats, drop, lounge] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member)]);
+  const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
+  const inStoreView: InStoreView = inStore.live
+    ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
+    : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
   const word = member.vanity ?? "";
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;
@@ -68,6 +77,26 @@ export default async function SubmitPage() {
           <PostField key={`tt-${post.id}`} postId={post.id} platform="tiktok" label="TikTok" initialUrl={post.tiktokUrl} initialLocked={post.tiktokLocked} submittedOn={submittedOn} />
           <PostField key={`ig-${post.id}`} postId={post.id} platform="instagram" label="Instagram / Meta" initialUrl={post.igUrl} initialLocked={post.igLocked} submittedOn={submittedOn} />
         </div>
+
+        <InStoreVideo
+          key={`instore-${post.id}-${inStoreView.status}`}
+          postId={post.id}
+          postNumber={post.postNumber}
+          postHasLink={anyLocked}
+          view={inStoreView}
+          bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
+          approveDays={KEY_CONFIG.inStoreVideo.approveWithinDays}
+          icon={<IconDisc name="camera" />}
+          findStore={<FindYourStore />}
+          finePrint={<InStoreFinePrint label="The rules" />}
+        />
+
+        <Link href="/key/guide?from=submit" className="k-plain flex items-center" style={{ gap: 10, minHeight: 48, padding: "6px 14px", borderRadius: 14, border: "1px solid #b9ae9e", color: "#1a1714", fontSize: 14, fontWeight: 600 }}>
+          <GuideIcon name="book" size={20} plain />
+          <span className="flex-1">What not to do</span>
+          <span style={{ fontSize: 12, fontWeight: 400, color: "#4f4840" }}>Hooks and angles</span>
+          <GuideIcon name="chevron" size={14} plain />
+        </Link>
 
         {anyLocked && (
           <div className="flex" style={{ gap: 14, background: "#ece6dc", borderRadius: 20, padding: 12 }}>

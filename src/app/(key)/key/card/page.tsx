@@ -9,6 +9,8 @@ import { CopyButton } from "@/components/key/key-client";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { requestGiftBoxAction, saveCardAction } from "../actions";
+import Link from "next/link";
+import { GuideIcon } from "@/components/key/guide-icons";
 
 export const dynamic = "force-dynamic";
 
@@ -203,6 +205,15 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             )}
           </div>
         </Section>
+
+        <Link href="/key/guide?from=card" className="k-plain flex items-center" style={{ gap: 12, minHeight: 60, padding: "8px 14px", borderRadius: 18, background: "#0b0a09", color: "#f2e8d5", boxShadow: "inset 0 0 0 1px rgba(195,154,76,.6)" }}>
+          <GuideIcon name="book" size={24} />
+          <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>What not to do</span>
+            <span style={{ fontSize: 12, color: "#b3a998" }}>The guide. Hooks and angles.</span>
+          </span>
+          <GuideIcon name="chevron" size={16} />
+        </Link>
       </main>
     </KeyShell>
   );

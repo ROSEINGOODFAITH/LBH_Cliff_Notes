@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
+import { pctLabel } from "@/lib/key/bigwin";
 import { REVIEW_REASON_LABEL } from "@/lib/key/receipts";
 import { isRenderableImage } from "@/lib/key/adapters";
 import { listReceipts, miniBudgetNow, minisToShip } from "@/lib/key/sales-service";
@@ -25,6 +26,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         <Stat label="Mini budget · this month" value={budget.capCents ? formatMoney(budget.leftCents, { whole: true }) : "No cap"} sub={budget.capCents ? `left of ${formatMoney(budget.capCents, { whole: true })} · ${formatMoney(KEY_CONFIG.receipts.miniCostCents)} per mini` : "set receipts.monthlyMiniBudgetCents"} />
         <Stat label="Auto-approve" value={formatMoney(KEY_CONFIG.receipts.autoApproveMaxCents, { whole: true })} sub="complete receipts at or under this clear on their own" />
         <Stat label="Rules" value="1 × 1 × 1" sub="one per receipt, one mini per person, one per address" />
+        <Stat label="Creator earns" value={pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} sub={`of the receipt amount, credited when you approve · link and code sales stay ${pctLabel(KEY_CONFIG.commissionRate)}`} />
       </section>
       <nav aria-label="Receipt lists" className="flex flex-wrap" style={{ gap: 6 }}>
         {TABS.map((t) => (
@@ -63,7 +65,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         <Empty>Nothing here.</Empty>
       ) : (
         <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 16 }}>
-          {rows.map(({ r, handle, reasons }) => {
+          {rows.map(({ r, handle, reasons, earnedCents, earnedOnCents, wouldEarnCents }) => {
             const ocr = (r.ocr ?? {}) as { provider?: string; confidence?: number; lbhItems?: Array<{ description: string; quantity: number }> };
             return (
               <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", overflowWrap: "anywhere" }}>
@@ -75,6 +77,16 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                   <span style={{ fontSize: 14 }}>
                     {r.bottles} {r.bottles === 1 ? "bottle" : "bottles"} · {r.totalCents != null ? formatMoney(r.totalCents) : "no price"}
                   </span>
+                  {tab === "pending" && (
+                    <span className="a-gold" style={{ fontSize: 13 }}>
+                      Approve and {handle} earns {formatMoney(wouldEarnCents)} ({pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} of {r.totalCents != null ? "the receipt" : `${formatMoney(r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents)}, the stand-in price`})
+                    </span>
+                  )}
+                  {tab === "approved" && earnedCents != null && (
+                    <span className="a-gold" style={{ fontSize: 13 }}>
+                      {handle} earned {formatMoney(earnedCents)}{earnedOnCents ? ` (${pctLabel(earnedCents / earnedOnCents)} of ${formatMoney(earnedOnCents)})` : ""}
+                    </span>
+                  )}
                   <span className="a-dim" style={{ fontSize: 12 }}>
                     Reader: {ocr.provider === "claude" ? `Claude, ${Math.round((ocr.confidence ?? 0) * 100)}% sure${ocr.lbhItems?.length ? ` · saw ${ocr.lbhItems.map((i) => `${i.quantity}× ${i.description}`).join(", ")}` : " · saw no LBH item"}` : "off — shopper typed these"}
                   </span>

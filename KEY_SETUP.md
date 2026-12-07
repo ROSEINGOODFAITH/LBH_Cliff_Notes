@@ -9,7 +9,8 @@ every screen, calculator and ledger follows.
 ## The program, in two parts
 
 **Part 1 · The Creator Army**
-- Creators earn 15% of every attributed sale's net value. Their audience gets 10% off.
+- Creators earn 15% of every link or code sale's net value, and 25% of every approved Ulta
+  receipt (see section 10). Their audience gets 10% off.
 - Bottles Sold = bottles on attributed orders + approved Ulta receipts. Every bottle counts once.
 - LBH Funded Quarterly Bonus: you set the dollar amount each quarter. The top 10 sellers of
   that quarter split it, in proportion to their bottles within the top 10. It pays 3 days
@@ -23,7 +24,8 @@ every screen, calculator and ledger follows.
 - Admin only: unlocks at 15,000 army bottles; the army's share grows with sales, capped at 5%.
 
 Creators never see percentages or formulas, except on "The details" (`/key/details`), the
-"10% off" line on the code screen, and "+25%" on My Card.
+"10% off" line on the code screen, "+25%" on My Card, and the gift box step of onboarding
+(link 15% vs Ulta receipt 25%, and the $200 in-store video bonus).
 
 ## Heads-up before you push
 
@@ -168,6 +170,43 @@ card — it does not send a push, text or email. Run it from **Back Room → The
 - The Shopify and PayPal calls are covered by tests on what we send and how we read the
   reply, never against the real services. Do one small real run of each before relying on
   it (PayPal has a sandbox: `PAYPAL_ENV=sandbox`).
+
+## 10. Ulta receipts at 25%, the in-store video bonus, and the guide
+
+**Ulta receipts pay 25%** (`ultaReceiptCommissionRate` in config; David's decision, Dec 2026).
+- Applied at the moment a receipt is approved (by you or by auto-approve), on the same receipt
+  amount as before. Link and code sales stay 15%.
+- A receipt approved before this change keeps what it earned. Nothing is recalculated.
+- A receipt bottle is still one Bottle Sold, and receipt sales feed the quarterly bonus like
+  any sale.
+- **Back Room → Receipts** shows what each receipt will earn (to review) or did earn
+  (approved). **Payouts** splits the batch into link sales, Ulta receipts and bonuses.
+
+**In-store video bonus: $200, one per creator** (`inStoreVideo` in config; your terms from
+Nov 2026: filmed inside an Ulta that carries Laurel Bath House, 8 seconds or longer, you
+approve within 3 days, paid within 3 days of posting once approved, social use only, nothing
+required).
+- Creator: on **Submit**, turn on "Filmed inside Ulta", pick the store, send. The post needs
+  a submitted link first. One waiting or approved request per creator; a second is refused.
+  A declined one can be sent again.
+- The store list is `src/lib/key/ulta-doors.ts`: the same door list as the website's store
+  locator (generated from Ulta's door export). Regenerate it from the next export; don't
+  hand-edit. The server refuses a store number that is not on it. The app cannot see where
+  a video was filmed, so your approval is the check.
+- You: **Back Room → Posts → In-store videos**. Approve adds $200 to the creator's earnings.
+  Decline needs a reason (the creator sees it) and adds nothing.
+- Nothing pays on approval. The $200 shows as pending until 3 days after the creator sent the
+  video in (`payDaysAfterRequest`), then it is in the next batch on **Payouts**, which still
+  needs "Approve & pay all". Set `payDaysAfterRequest` to 0 to make it payable the moment
+  you approve.
+- It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the quarterly bonus.
+
+**The guide**: `/key/guide` ("What not to do"), linked from the gift box step, Submit and My
+Card. All of its copy is in `src/lib/key/guide.ts`.
+
+**Migration**: `drizzle/0013_key_instore_videos.sql` creates one new table,
+`key_instore_videos`, and two indexes. It only adds, can run twice, and touches no existing
+table.
 
 ## Checks
 

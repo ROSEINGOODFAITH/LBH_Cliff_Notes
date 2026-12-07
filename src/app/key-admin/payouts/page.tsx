@@ -4,6 +4,7 @@ import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { payoutsLive } from "@/lib/key/adapters";
 import { listBatchItems, listBatches, payoutPreview } from "@/lib/key/payout-service";
+import { earningsBreakdown } from "@/lib/key/instore-service";
 import { approvePayAllAction, markPaidAction, refreshBatchAction } from "../actions";
 import { Card, Empty, H2, KeyAdminShell, day } from "../admin-shell";
 
@@ -17,9 +18,16 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const [rows, batches] = await Promise.all([payoutPreview(), listBatches()]);
-  const items = await listBatchItems(batches.map((b) => b.id));
+  const [items, split] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds))]);
   const cash = rows.reduce((s, r) => s + r.cashCents, 0);
-  const sales = rows.reduce((s, r) => s + r.salesNetCents, 0);
+  const quarterly = rows.reduce((s, r) => s + r.bonusCents, 0);
+  // What the batch is made of: link/code sales at the link rate, Ulta receipts at the receipt rate, in-store video bonuses, quarterly bonus.
+  const parts = [
+    `${pctLabel(KEY_CONFIG.commissionRate)} of ${formatMoney(split.linkNetCents)} in link sales`,
+    ...(split.receiptCents ? [`${formatMoney(split.receiptCents)} on ${formatMoney(split.receiptNetCents)} in Ulta receipts (${pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} on receipts approved since the change)`] : []),
+    ...(split.videoCents ? [`${formatMoney(split.videoCents)} in-store video ${split.videoByMember.size === 1 ? "bonus" : "bonuses"}`] : []),
+    ...(quarterly ? [`${formatMoney(quarterly)} quarterly bonus`] : []),
+  ];
   const live = payoutsLive();
   return (
     <KeyAdminShell active="/key-admin/payouts" eyebrow="Payouts" msg={sp.msg} title={<>Approve &amp; <span className="k-it">pay.</span></>}>
@@ -27,7 +35,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         <div className="flex flex-col" style={{ gap: 4 }}>
           <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
           <span style={{ fontSize: 18 }}>
-            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {pctLabel(KEY_CONFIG.commissionRate)} of {formatMoney(sales)} in sales{rows.some((r) => r.bonusCents) ? ` + ${formatMoney(rows.reduce((s, r) => s + r.bonusCents, 0))} quarterly bonus` : ""} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
+            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
           </span>
           <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
             {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
@@ -38,20 +46,23 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         </form>
       </section>
       <section className="flex flex-col" style={{ gap: 12 }}>
-        <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
+        <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · approved in-store video bonuses · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
         {!rows.length ? (
           <Empty>Nothing payable right now.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ minWidth: 820 }}>
-              <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Commission</th><th className="a-num">Bonus</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
+              <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Earnings</th><th className="a-num">Quarterly bonus</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.memberId}>
                     <td>{r.handle}</td>
                     <td>{METHOD[r.method] ?? r.method}</td>
                     <td className={r.method !== "store_credit" && !r.payoutHandle ? "a-warn" : "a-mute"} style={{ fontSize: 13 }}>{r.method === "store_credit" ? r.email ?? "no email" : r.payoutHandle ?? "nothing on file — will be pay by hand"}</td>
-                    <td className="a-num">{formatMoney(r.commissionCents)}</td>
+                    <td className="a-num">
+                      {formatMoney(r.commissionCents)}
+                      {split.videoByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</div> : null}
+                    </td>
                     <td className="a-num">{r.bonusCents ? formatMoney(r.bonusCents) : "—"}</td>
                     <td className="a-num" style={{ fontWeight: 600 }}>{formatMoney(r.cashCents)}</td>
                     <td className="a-num">{r.creditCents ? formatMoney(r.creditCents) : "—"}</td>
