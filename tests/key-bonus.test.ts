@@ -21,32 +21,127 @@ import {
   suggestedPoolCents,
   type LedgerGroup,
 } from "../src/lib/key/bonus";
-import { ruleDay } from "../src/lib/key/time";
+import { keyDay, keyIsoDay, pacificTime } from "../src/lib/key/time";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
-test("quarter boundaries; the bonus pays 3 days after the quarter ends", () => {
-  const q = quarterOf(new Date("2026-12-06T00:00:00Z"));
+test("quarters are Pacific: midnight in Los Angeles; the bonus pays 3 days after the quarter ends", () => {
+  const q = quarterOf(new Date("2026-12-06T20:00:00Z"));
   assert.equal(q.label, "2026-Q4");
-  assert.equal(q.start.toISOString(), "2026-10-01T00:00:00.000Z");
-  assert.equal(q.end.toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(q.start.toISOString(), "2026-10-01T07:00:00.000Z"); // midnight Oct 1 in Los Angeles (summer time, UTC-7)
+  assert.equal(q.end.toISOString(), "2027-01-01T08:00:00.000Z"); // midnight Jan 1 in Los Angeles (winter time, UTC-8)
+  assert.equal(q.lastDay, "2026-12-31");
   assert.equal(KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd, 3);
-  assert.equal(q.paysOn.toISOString().slice(0, 10), "2027-01-03"); // Dec 31 + 3 days
-  assert.equal(ruleDay(q.paysOn), "Jan 3");
-  assert.equal(quarterOf(new Date("2026-02-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-04-03");
-  assert.equal(quarterOf(new Date("2026-05-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-07-03");
-  assert.equal(quarterOf(new Date("2026-08-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-10-03");
-  assert.equal(bonusPayDate(new Date("2027-01-01T00:00:00Z"), 5).toISOString().slice(0, 10), "2027-01-05");
-  assert.equal(previousQuarter(new Date("2027-01-03T00:00:00Z")).label, "2026-Q4");
-  assert.equal(parseQuarter("2026-Q2")?.start.toISOString(), "2026-04-01T00:00:00.000Z");
+  assert.equal(q.payDay, "2027-01-03"); // Dec 31 + 3 days
+  assert.equal(q.paysOn.toISOString(), "2027-01-03T08:00:00.000Z"); // the first minute of Jan 3, Pacific
+  assert.equal(keyDay(q.paysOn), "Jan 3");
+  assert.deepEqual(
+    ["2026-02-10", "2026-05-10", "2026-08-10", "2026-11-10"].map((d) => quarterOf(new Date(`${d}T20:00:00Z`))).map((x) => [x.label, x.lastDay, x.payDay, keyDay(x.paysOn)]),
+    [
+      ["2026-Q1", "2026-03-31", "2026-04-03", "Apr 3"],
+      ["2026-Q2", "2026-06-30", "2026-07-03", "Jul 3"],
+      ["2026-Q3", "2026-09-30", "2026-10-03", "Oct 3"],
+      ["2026-Q4", "2026-12-31", "2027-01-03", "Jan 3"],
+    ],
+  );
+  assert.equal(keyDay(bonusPayDate(q.end, 5)), "Jan 5");
+  assert.equal(bonusPayDate(q.end).getTime(), q.paysOn.getTime());
+  assert.equal(previousQuarter(new Date("2027-01-03T20:00:00Z")).label, "2026-Q4");
+  assert.equal(previousQuarter(new Date("2026-05-03T20:00:00Z")).label, "2026-Q1");
+  assert.equal(parseQuarter("2026-Q2")?.start.toISOString(), "2026-04-01T07:00:00.000Z");
+  assert.equal(parseQuarter("2026-Q1")?.start.toISOString(), "2026-01-01T08:00:00.000Z");
   assert.equal(parseQuarter("2026-Q5"), null);
-  assert.equal(daysLeftInQuarter(new Date("2026-12-31T00:00:00Z")), 1);
+  // Every quarter is exactly as long as its calendar days, give or take the daylight-saving hour.
+  for (const label of ["2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4", "2027-Q1"]) {
+    const x = parseQuarter(label)!;
+    assert.equal(keyIsoDay(x.start).slice(8), "01", label);
+    assert.equal(keyIsoDay(new Date(x.end.getTime() - 1)), x.lastDay, label); // one millisecond before the end is still the last day
+    assert.equal(quarterOf(x.start).label, label);
+    assert.equal(quarterOf(new Date(x.end.getTime() - 1)).label, label);
+  }
 });
 
-test("a quarter can be approved once it is over and paid from its pay date", () => {
-  const q = quarterOf(new Date("2026-12-06T00:00:00Z"));
-  assert.deepEqual(bonusTiming(q, new Date("2026-12-31T23:59:59Z")), { quarterOver: false, payable: false });
-  assert.deepEqual(bonusTiming(q, new Date("2027-01-01T00:00:00Z")), { quarterOver: true, payable: false });
-  assert.deepEqual(bonusTiming(q, new Date("2027-01-03T00:00:00Z")), { quarterOver: true, payable: true });
+test("a sale at 11:59 pm Pacific on the last day is in the old quarter; 12:00 am is in the new one (all four quarter ends)", () => {
+  const ends: Array<[string, string, string, string, string]> = [
+    // last minute (Pacific wall clock), the same instant in UTC, old quarter, midnight in UTC, new quarter
+    ["2026-03-31T23:59", "2026-04-01T06:59:00.000Z", "2026-Q1", "2026-04-01T07:00:00.000Z", "2026-Q2"], // summer time, UTC-7
+    ["2026-06-30T23:59", "2026-07-01T06:59:00.000Z", "2026-Q2", "2026-07-01T07:00:00.000Z", "2026-Q3"],
+    ["2026-09-30T23:59", "2026-10-01T06:59:00.000Z", "2026-Q3", "2026-10-01T07:00:00.000Z", "2026-Q4"],
+    ["2026-12-31T23:59", "2027-01-01T07:59:00.000Z", "2026-Q4", "2027-01-01T08:00:00.000Z", "2027-Q1"], // winter time, UTC-8
+  ];
+  for (const [wall, lastMinuteUtc, oldQ, midnightUtc, newQ] of ends) {
+    const lastMinute = pacificTime(wall)!;
+    assert.equal(lastMinute.toISOString(), lastMinuteUtc, wall);
+    assert.equal(quarterOf(lastMinute).label, oldQ, wall);
+    assert.equal(quarterOf(new Date(midnightUtc)).label, newQ, wall);
+    // The ledger query counts a sale when start <= orderedAt < end: check that exact rule on both sides of midnight.
+    const inQuarter = (at: Date, label: string) => {
+      const q = parseQuarter(label)!;
+      return at.getTime() >= q.start.getTime() && at.getTime() < q.end.getTime();
+    };
+    assert.equal(inQuarter(lastMinute, oldQ), true, wall);
+    assert.equal(inQuarter(lastMinute, newQ), false, wall);
+    assert.equal(inQuarter(new Date(midnightUtc), oldQ), false, wall);
+    assert.equal(inQuarter(new Date(midnightUtc), newQ), true, wall);
+    assert.equal(inQuarter(new Date(Date.parse(midnightUtc) - 1), oldQ), true, wall); // 11:59:59.999 pm
+    assert.equal(parseQuarter(oldQ)!.end.toISOString(), midnightUtc, wall);
+    assert.equal(parseQuarter(newQ)!.start.toISOString(), midnightUtc, wall); // no gap and no overlap between quarters
+  }
+  // What changed: 5 pm Pacific on Dec 31 is already Jan 1 in UTC. It used to count in Q1; now it is still Q4.
+  assert.equal(new Date("2027-01-01T01:00:00Z").getUTCFullYear(), 2027);
+  assert.equal(quarterOf(new Date("2027-01-01T01:00:00Z")).label, "2026-Q4");
+  // A refund carries its sale's date, so it lands in the same quarter as the sale on either side of the line.
+  assert.equal(quarterOf(new Date("2027-01-01T07:59:59Z")).label, "2026-Q4");
+  assert.equal(quarterOf(new Date("2027-01-01T08:00:00Z")).label, "2027-Q1");
+});
+
+test("days left and the pay date around the quarter line", () => {
+  assert.equal(daysLeftInQuarter(pacificTime("2026-12-06T09:00")!), 26);
+  assert.equal(daysLeftInQuarter(pacificTime("2026-12-30T09:00")!), 2); // the day before the last day
+  assert.equal(daysLeftInQuarter(pacificTime("2026-12-31T00:00")!), 1); // the last day, all day
+  assert.equal(daysLeftInQuarter(pacificTime("2026-12-31T17:00")!), 1); // 5 pm Pacific: already Jan 1 in UTC, still 1 day left
+  assert.equal(daysLeftInQuarter(pacificTime("2026-12-31T23:59")!), 1);
+  assert.equal(daysLeftInQuarter(pacificTime("2027-01-01T00:00")!), 90); // a new quarter: Jan 31 + Feb 28 + Mar 31
+  assert.equal(daysLeftInQuarter(pacificTime("2026-03-31T23:59")!), 1); // across the March clock change
+  assert.equal(daysLeftInQuarter(pacificTime("2026-04-01T00:00")!), 91);
+  assert.equal(daysLeftInQuarter(pacificTime("2026-09-30T23:59")!), 1);
+  assert.equal(daysLeftInQuarter(pacificTime("2026-10-01T00:00")!), 92); // includes the November clock change
+  // The pay date belongs to the quarter, not to "now": on either side of midnight each quarter keeps its own.
+  assert.equal(keyDay(quarterOf(pacificTime("2026-12-31T23:59")!).paysOn), "Jan 3");
+  assert.equal(keyDay(quarterOf(pacificTime("2027-01-01T00:00")!).paysOn), "Apr 3");
+  assert.equal(keyDay(previousQuarter(pacificTime("2027-01-01T00:05")!).paysOn), "Jan 3"); // "last quarter's pot pays Jan 3"
+  // Pay dates in summer time are midnight Pacific too (07:00 UTC), and read as the same day.
+  assert.equal(parseQuarter("2026-Q2")!.paysOn.toISOString(), "2026-07-03T07:00:00.000Z");
+  assert.equal(keyDay(parseQuarter("2026-Q2")!.paysOn), "Jul 3");
+});
+
+test("Approve payout opens at midnight Pacific after the last day, and the bonus is payable from the start of the pay day", () => {
+  const q = quarterOf(pacificTime("2026-12-06T09:00")!);
+  assert.deepEqual(bonusTiming(q, pacificTime("2026-12-31T16:00")!), { quarterOver: false, payable: false }); // 4 pm Pacific: where the old UTC line was
+  assert.deepEqual(bonusTiming(q, pacificTime("2026-12-31T17:00")!), { quarterOver: false, payable: false }); // 5 pm Pacific
+  assert.deepEqual(bonusTiming(q, pacificTime("2026-12-31T23:59:59")!), { quarterOver: false, payable: false });
+  assert.deepEqual(bonusTiming(q, pacificTime("2027-01-01T00:00")!), { quarterOver: true, payable: false });
+  assert.deepEqual(bonusTiming(q, pacificTime("2027-01-02T23:59:59")!), { quarterOver: true, payable: false });
+  assert.deepEqual(bonusTiming(q, pacificTime("2027-01-03T00:00")!), { quarterOver: true, payable: true });
+  // A summer quarter: the line is 07:00 UTC, not 08:00.
+  const q2 = parseQuarter("2026-Q2")!;
+  assert.equal(bonusTiming(q2, new Date("2026-07-01T06:59:59Z")).quarterOver, false);
+  assert.equal(bonusTiming(q2, new Date("2026-07-01T07:00:00Z")).quarterOver, true);
+});
+
+test("quarter answers do not depend on the clock zone of the machine", () => {
+  const before = process.env.TZ;
+  try {
+    for (const zone of ["UTC", "Asia/Tokyo", "America/New_York", "America/Los_Angeles"]) {
+      process.env.TZ = zone;
+      const q = quarterOf(new Date("2027-01-01T07:59:00Z"));
+      assert.equal(q.label, "2026-Q4", zone);
+      assert.equal(q.end.toISOString(), "2027-01-01T08:00:00.000Z", zone);
+      assert.equal(daysLeftInQuarter(new Date("2027-01-01T07:59:00Z")), 1, zone);
+    }
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
 
 const board = [
@@ -278,21 +373,6 @@ test("rounding to cents: the shares always add up to the pot — nothing lost, n
       assert.ok(Math.abs(a.cents - (pot * a.bottles) / topBottles) < 1); // never more than a cent from the exact share
     }
   }
-});
-
-test("quarter boundaries: a sale belongs to the quarter its timestamp falls in (UTC), start inclusive, end exclusive", () => {
-  const inQuarter = (at: string, label: string) => {
-    const q = parseQuarter(label)!;
-    const t = new Date(at).getTime();
-    return t >= q.start.getTime() && t < q.end.getTime(); // the same test the ledger query uses
-  };
-  assert.equal(inQuarter("2026-10-01T00:00:00.000Z", "2026-Q4"), true);
-  assert.equal(inQuarter("2026-09-30T23:59:59.999Z", "2026-Q4"), false);
-  assert.equal(inQuarter("2026-12-31T23:59:59.999Z", "2026-Q4"), true);
-  assert.equal(inQuarter("2027-01-01T00:00:00.000Z", "2026-Q4"), false);
-  assert.equal(inQuarter("2027-01-01T00:00:00.000Z", "2027-Q1"), true);
-  assert.equal(quarterOf(new Date("2026-12-31T23:59:59.999Z")).label, "2026-Q4");
-  assert.equal(quarterOf(new Date("2027-01-01T00:00:00.000Z")).label, "2027-Q1");
 });
 
 test("a member's place in the pot: locked until they sell, then their rank, then their estimated share", () => {

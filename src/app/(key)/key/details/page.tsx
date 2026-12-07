@@ -68,7 +68,7 @@ export default async function DetailsPage() {
               The <b>top {c.quarterlyBonus.topN} sellers</b> split it each quarter, by {c.terms.metric}.
             </span>
             <span>Sell at least {c.quarterlyBonus.minBottlesToShare === 1 ? "one bottle" : `${c.quarterlyBonus.minBottlesToShare} bottles`} to be in.</span>
-            <span>Paid {c.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends.</span>
+            <span>A quarter ends at midnight Pacific. Paid {c.quarterlyBonus.payDaysAfterQuarterEnd} days after it ends.</span>
           </Row>
           <Row title="Payout">
             <span>PayPal, Venmo, or store credit (+{pctLabel(c.payouts.storeCreditBonus)}).</span>

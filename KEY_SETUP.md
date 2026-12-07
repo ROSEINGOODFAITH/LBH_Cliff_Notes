@@ -25,6 +25,15 @@ every screen, calculator and ledger follows.
     and the pot does not carry over.
   - Every screen shows the live number until you approve the quarter. Approving (only after
     the quarter ends) locks the pot and the split. It pays 3 days after the quarter ends.
+  - **A quarter ends at midnight Pacific** (your decision, Dec 2026). A sale at 11:59 pm in
+    Los Angeles on Dec 31 is a Q4 sale; 12:00 am is Q1. Which quarter a sale, receipt or
+    refund belongs to, "days left", the leaderboard's "This quarter", and when
+    "Approve payout" opens all follow that line. The pay date is the start of the third day
+    after, Pacific (Dec 31 → Jan 3). Daylight saving is handled by the real time zone
+    (`KEY_CONFIG.timeZone`). Before this the line was midnight UTC (4 pm Pacific, 5 pm in
+    summer).
+  - **The day before a quarter ends you get an email** with the pot, the top 5 and what is
+    waiting on you. See "Quarter-end alert" below.
   - Creators see the 5% (your decision, Dec 2026): wherever the pot is explained it says
     Laurel Bath House adds 5% of every sale the army makes, on top of what creators earn.
     The number comes from the config, so changing the rate there changes every screen.
@@ -77,6 +86,7 @@ default, and always in tests). The Command Center shows which is which at the bo
 | Photo storage (receipts, Lounge) | `BLOB_READ_WRITE_TOKEN` | Photo isn't kept. The row still saves |
 | Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
 | Approval email (Waitlist → Approve) | `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (already set for CLIFF NOTES), and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. The Waitlist says "Couldn't email — copy the link and send it yourself" and shows the link |
+| Quarter-end alert email | Gmail vars (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`) + the Inngest vars above | No email. The Command Center says "Quarter-end alert: off" and why |
 
 | No-code sign-up link (rides on the approval email) | `CLERK_SECRET_KEY` (already set), and not `KEY_CLERK_INVITE=off`, and not `MOCK=1` | The emailed link uses the normal sign-up, so Clerk asks them for an emailed code |
 
@@ -93,6 +103,7 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Already set for CLIFF NOTES. The approval email goes out through the same Gmail connection |
 | `GMAIL_SENDER` | Optional. The From address. Unset = the connected Gmail mailbox |
 | `KEY_CLERK_INVITE` | `off` = approval links use the normal sign-up (Clerk asks for a code). Anything else (or unset) = the emailed link carries a Clerk invitation, so no code is asked |
+| `KEY_ALERT_EMAIL` | Where the quarter-end alert goes. Owner only: it shows the 5% and every share. Optional: if empty it goes to the first email in `teamEmails` in `brand.config.ts`. Several addresses can be separated by commas |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
 | `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
@@ -239,6 +250,30 @@ It follows rotations (returns the new code) and reports an expired per-post code
 - Quarterly bonus (the pot): it builds on its own; add a top-up on the Command Center if you
   want → approve after the quarter ends (this locks the pot and the split) → the top-5
   payouts join the batch from quarter end + 3 days.
+
+### Quarter-end alert (email to you)
+
+- **When:** the morning (8:00 am Pacific) of the day before a quarter's last day: Dec 30,
+  Mar 30, Jun 29, Sep 29. One email per quarter.
+- **What it says:** the quarter ends tomorrow at midnight Pacific; the pot right now (sales
+  this quarter, the 5% slice, your top-up, the total); the current top 5 with Bottles Sold
+  and each estimated share; how many members have sold a bottle; how many held sales and
+  receipts are waiting on you; what to do after the close (open the Back Room, tap
+  "Approve payout", it pays 3 days after the quarter ends); and a link to the Back Room.
+  Plain text.
+- **Who gets it:** `KEY_ALERT_EMAIL`, or the first team email if that is empty. Never a creator.
+- **How it runs:** an Inngest schedule checks every morning and only acts on that one day.
+  It needs Inngest connected (the same keys the other schedules use; new functions appear
+  in Inngest after the next deploy syncs) and Gmail configured. It is sent from the Gmail
+  account the app already uses.
+- **Only once:** the schedule raises one event per quarter with a fixed id, so a retry or a
+  repeat run cannot start a second send, and the app also notes each sent alert in its
+  activity log and checks that note before sending. No new table.
+- **It will not send** when `MOCK=1`, `KEY_EMAIL=off`, or Gmail is not set. `KEY_MOCK=1` does not stop it (same as the approval email).
+  It does nothing and writes one log line (with no address in it).
+- **See it now:** Command Center → the pot panel → "Send me a test alert". Same email with
+  today's numbers, marked TEST, to the same address. It does not use up the real one. The
+  "What's live" strip at the bottom shows "Quarter-end alert: on" or why it is off.
 
 ## 8. The Lounge
 
