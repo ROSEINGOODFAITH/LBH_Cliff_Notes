@@ -1,9 +1,7 @@
-import Link from "next/link";
 import { BackLink, Cap, Chk, KeyShell, LinkText } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyDay } from "@/lib/key/time";
-import { formatMoney } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -12,6 +10,15 @@ import type { AdCheck } from "@/lib/key/adapters";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
+import { InStoreVideo, type InStoreView } from "./instore-video";
+import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
+import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
+import { inStoreBonusLabel } from "@/lib/key/instore";
+import { memberInStore } from "@/lib/key/instore-service";
+import Link from "next/link";
+import { KeyIconDefs } from "@/components/key/key-icons";
+import { appOrigin } from "@/lib/key/session";
+import { PostTracker } from "./tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +26,10 @@ export const dynamic = "force-dynamic";
 export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string }> }) {
   const { member } = await requireKeyMember();
   const post = (await memberPostByNumber(member.id, (await searchParams).post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
-  const [link, stats, drop, lounge] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member)]);
+  const [link, stats, drop, lounge, inStore, origin] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id), appOrigin()]);
+  const inStoreView: InStoreView = inStore.live
+    ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
+    : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
   const word = member.vanity ?? "";
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;
@@ -36,6 +46,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
 
   return (
     <KeyShell active="/key/submit" loungeNew={lounge.count}>
+      <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key" label="Back to Home" />
@@ -70,6 +81,26 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           <PostField key={`tt-${post.id}`} postId={post.id} platform="tiktok" label="TikTok" initialUrl={post.tiktokUrl} initialLocked={post.tiktokLocked} submittedOn={submittedOn} />
           <PostField key={`ig-${post.id}`} postId={post.id} platform="instagram" label="Instagram / Meta" initialUrl={post.igUrl} initialLocked={post.igLocked} submittedOn={submittedOn} />
         </div>
+
+        <InStoreVideo
+          key={`instore-${post.id}-${inStoreView.status}`}
+          postId={post.id}
+          postNumber={post.postNumber}
+          postHasLink={anyLocked}
+          view={inStoreView}
+          bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
+          approveDays={KEY_CONFIG.inStoreVideo.approveWithinDays}
+          icon={<IconDisc name="camera" />}
+          findStore={<FindYourStore />}
+          finePrint={<InStoreFinePrint label="The rules" />}
+        />
+
+        <Link href="/key/guide?from=submit" className="k-plain flex items-center" style={{ gap: 10, minHeight: 48, padding: "6px 14px", borderRadius: 14, border: "1px solid #b9ae9e", color: "#1a1714", fontSize: 14, fontWeight: 600 }}>
+          <GuideIcon name="book" size={20} plain />
+          <span className="flex-1">What not to do</span>
+          <span style={{ fontSize: 12, fontWeight: 400, color: "#4f4840" }}>Hooks and angles</span>
+          <GuideIcon name="chevron" size={14} plain />
+        </Link>
 
         {anyLocked && (
           <div className="flex" style={{ gap: 14, background: "#ece6dc", borderRadius: 20, padding: 12 }}>
@@ -111,48 +142,8 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           })}
         </ol>
 
-        <section className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: 20, gap: 14 }}>
-          <div className="flex items-center justify-between">
-            <span className="flex items-center" style={{ gap: 8, fontSize: 12, fontWeight: 600, letterSpacing: ".08em", color: "#f3dc9c" }}>
-              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: "#4ade80", boxShadow: "0 0 0 4px rgba(74,222,128,.2)" }} />
-              LIVE
-            </span>
-            <span style={{ fontSize: 12, color: "#8f8576" }}>Updated just now</span>
-          </div>
-          <div className="flex items-end justify-between">
-            <div className="flex flex-col" style={{ gap: 2 }}>
-              <span style={{ fontSize: 13, color: "#b3a998" }}>{KEY_CONFIG.terms.metric} · this post</span>
-              <span className="k-ser" style={{ fontSize: 54, lineHeight: "52px" }}>
-                {stats.bottles.toLocaleString("en-US")}
-              </span>
-            </div>
-            <span className="flex flex-col items-end" style={{ gap: 2 }}>
-              <span style={{ fontSize: 13, color: "#b3a998" }}>Earned</span>
-              <span className="k-goldt" style={{ fontSize: 26, fontWeight: 600 }}>
-                {formatMoney(stats.cashCents, { whole: true })}
-              </span>
-            </span>
-          </div>
-          <div className="flex flex-col" style={{ borderTop: "1px solid #2e2924", paddingTop: 4 }}>
-            {[
-              ["Ordered", "Through your link or code", stats.ordered],
-              ["Ulta receipts", "Fans uploaded their receipt", stats.receipts],
-            ].map(([t, sub, v], i) => (
-              <div key={String(t)} className="flex items-center justify-between" style={{ minHeight: 48, borderTop: i ? "1px solid #2e2924" : undefined }}>
-                <span className="flex flex-col" style={{ gap: 2 }}>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>{t}</span>
-                  <span style={{ fontSize: 12, color: "#8f8576" }}>{sub}</span>
-                </span>
-                <span className="k-ser" style={{ fontSize: 30, lineHeight: "30px" }}>
-                  {v}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>
-          Ulta fans send their receipt at <span className="k-mono">/r/{word}?p={post.postNumber}</span> so it counts to this post. Payouts go out after sign-off.
-        </div>
+        <PostTracker stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} />
+        <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
         <form action={newPostLinkAction} style={{ marginTop: "auto" }}>
           <button type="submit" className="k-pill" disabled={post.status === "draft" && !anyLocked}>
             Submit another post

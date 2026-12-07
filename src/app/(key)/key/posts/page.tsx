@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, KeyShell, LinkText } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
-import { IconBottle, IconCheck, IconChevron, IconClips, IconClock, IconCoin, IconInstagram, IconLink, IconOpen, IconPencil, IconPower, IconReceipt, IconTag, IconTikTok, KeyIconDefs } from "@/components/key/key-icons";
+import { IconBottle, IconCamera, IconCheck, IconChevron, IconClips, IconClock, IconCoin, IconInstagram, IconLink, IconOpen, IconPencil, IconPower, IconReceipt, IconTag, IconTikTok, KeyIconDefs } from "@/components/key/key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
 import { appOrigin, requireKeyMember } from "@/lib/key/session";
@@ -18,7 +18,6 @@ import { EndLink } from "./end-link";
 export const dynamic = "force-dynamic";
 
 const count = (v: number) => v.toLocaleString("en-US");
-const plural = (v: number, one: string, many: string) => `${count(v)} ${v === 1 ? one : many}`;
 
 const ERR: Record<string, string> = {
   not_found: "We couldn't find that post.",
@@ -86,7 +85,7 @@ function CopyLine({ icon, label, shown, text }: { icon: ReactNode; label: string
 
 /** One post: a compact row (platforms, date, status, Bottles Sold, earned) that opens in place. */
 function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; word: string; origin: string; view: PostsView; now: Date; open: boolean }) {
-  const { post, link, stats, split } = row;
+  const { post, link, stats, split, inStore } = row;
   const state = postLinkState(link, now);
   const live = state === "live";
   const tiktok = post.tiktokLocked ? safePostUrl(post.tiktokUrl) : null;
@@ -109,7 +108,7 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
         : { label: state === "ended_by_you" ? "Ended by you" : "Turned off by Laurel Bath House", value: link.disabledAt ? keyDay(link.disabledAt) : "" };
 
   return (
-    <details id={`post-${post.postNumber}`} name="post-row" className="p-row" open={open}>
+    <details id={`post-${post.postNumber}`} name="post-row" className={`p-row ${row.best ? "is-best" : ""}`} open={open}>
       <summary>
         <span className={`p-plats ${tiktok && insta ? "is-two" : ""}`}>
           {row.best && (
@@ -166,20 +165,54 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
             {longCaption && <q>{longCaption}</q>}
           </div>
         )}
-        <div className="p-line">
-          <IconLink label="Link or code" quiet size={20} tone="deep" />
-          <span>Link or code</span>
-          <span className="p-val">
-            {plural(stats.ordered, "order", "orders")} · <em>{formatMoney(split.linkCashCents)}</em>
+        {/* Where the sales came from: the Submit tracker's two rows (orders, Ulta receipts), with what each earned. */}
+        <div className="p-sale">
+          <IconLink label="Your link" quiet size={20} tone="deep" />
+          <span className="p-sale-what">
+            <b>Ordered</b>
+            <span>Link or code</span>
+          </span>
+          <span className="p-sale-n">
+            <span className="k-ser">
+              {count(stats.ordered)}
+              <span className="k-sr"> {stats.ordered === 1 ? "order" : "orders"},</span>
+            </span>
+            <em>{formatMoney(stats.orderedCents)}</em>
           </span>
         </div>
-        <div className="p-line">
-          <IconReceipt label="Ulta receipts" quiet size={20} tone="deep" />
-          <span>Ulta receipts</span>
-          <span className="p-val">
-            {plural(stats.receipts, "receipt", "receipts")} · <em>{formatMoney(split.receiptCashCents)}</em>
+        <div className="p-sale">
+          <IconReceipt label="Ulta receipt" quiet size={20} tone="deep" />
+          <span className="p-sale-what">
+            <b>
+              Ulta receipts <span className="p-tag">Ulta bonus</span>
+            </b>
+            <span>Fans uploaded their receipt</span>
+          </span>
+          <span className="p-sale-n">
+            <span className="k-ser">
+              {count(stats.receipts)}
+              <span className="k-sr"> {stats.receipts === 1 ? "receipt" : "receipts"},</span>
+            </span>
+            <em>{formatMoney(stats.receiptCents)}</em>
           </span>
         </div>
+        {inStore && (
+          <div className="p-sale">
+            <IconCamera label="In-store video" quiet size={20} tone="deep" />
+            <span className="p-sale-what">
+              <b>In-store video</b>
+              <span>
+                {inStore.status === "approved" ? "Approved" : inStore.status === "requested" ? "Sent for approval" : "Declined"}
+                {inStore.status === "declined" && inStore.declineReason ? ` · ${inStore.declineReason}` : ""}
+              </span>
+            </span>
+            {split.videoCents > 0 && (
+              <span className="p-sale-n">
+                <em>{formatMoney(split.videoCents)}</em>
+              </span>
+            )}
+          </div>
+        )}
 
         <CopyLine icon={<IconLink label="Link" quiet size={20} tone="deep" />} label="Link" shown={<LinkText link={displayLink(word, post.postNumber)} />} text={fullLink(word, post.postNumber)} />
         {link && <CopyLine icon={<IconTag label="Code" quiet size={20} tone="deep" />} label="Code" shown={link.code} text={link.code} />}

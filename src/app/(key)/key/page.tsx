@@ -9,16 +9,17 @@ import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
 import { formatMoney } from "@/lib/key/money";
 import { firstName, requireKeyMember } from "@/lib/key/session";
 import { armyLifetimeBottles, leaderboard, listMemberPosts, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
-import { bonusAmountCents } from "@/lib/key/payout-service";
+import { memberPot } from "@/lib/key/payout-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
 import { fullLink } from "@/lib/key/vanity";
+import { inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Home. One idea per card: an icon, one number, a few words; the rest opens in place.
- * Creator-facing rule: own counts, dollars and rank only — no percentages, no formulas.
+ * Creator-facing rule: own counts, dollars and rank; the one percentage is the pot's rate, inside the pot card.
  */
 export default async function KeyHome() {
   const { member } = await requireKeyMember();
@@ -29,7 +30,7 @@ export default async function KeyHome() {
     memberBottles(member.id),
     memberEarnings(member.id, now),
     leaderboard("quarter", 3, now),
-    bonusAmountCents(q),
+    memberPot(member.id, now),
     loungeUnread(member),
     loungeLatest(),
     armyLifetimeBottles(),
@@ -42,6 +43,8 @@ export default async function KeyHome() {
   const addedPost = posts.some((p) => p.status !== "draft");
   const count = (v: number) => v.toLocaleString("en-US");
   const onTheWay = earnings.pendingCents + earnings.payableCents;
+  /** The limited-time invite bonus: shown only while the offer is on. */
+  const inviteBonus = inviteOfferLive(now) ? { label: inviteBonusLabel(), line: inviteBonusLine() } : null;
 
   const bottleRows: HomeRow[] = [
     { icon: "link", label: "Link or code", value: count(split.linkBottles) },
@@ -53,6 +56,7 @@ export default async function KeyHome() {
     { icon: "clock", label: "Ready to pay", value: formatMoney(earnings.payableCents) },
     { icon: "banknote", label: "Paid", value: formatMoney(earnings.paidCents) },
     ...(earnings.bonusCents > 0 ? [{ icon: "pot" as const, label: "Quarterly Bonus", value: formatMoney(earnings.bonusCents) }] : []),
+    ...(earnings.inviteCreditCents > 0 ? [{ icon: "gift" as const, label: "Invite bonus · store credit", value: formatMoney(earnings.inviteCreditCents) }] : []),
   ];
 
   return (
@@ -78,14 +82,14 @@ export default async function KeyHome() {
           bottleRows={bottleRows}
           earnedRows={earnedRows}
         />
-        {!starting && <QuickActions link={link} keys={member.keysAvailable} />}
+        {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} />}
       </section>
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>
-        <BonusCard potCents={pot ?? 0} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
+        <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
         <BigWinCard army={army} status={bigWinStatus(army)} />
         <LoungeRow count={lounge.count} alert={lounge.alert} faces={lounge.faces} latest={latest} />
-        {starting && <InviteRow keys={member.keysAvailable} />}
+        {starting && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
       </main>
     </KeyShell>
   );

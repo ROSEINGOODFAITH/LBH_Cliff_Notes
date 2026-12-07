@@ -35,7 +35,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <td className="a-num a-gold">{m.keysAvailable}</td>
                   <td>
                     <form action={grantKeysAction} className="flex" style={{ gap: 8 }}>
-                      <input type="hidden" name="id" value={m.id} />
+                      <input type="hidden" name="rowId" value={m.id} />
                       <label className="k-sr" htmlFor={`g-${m.id}`}>Keys to grant {m.handle}</label>
                       <input id={`g-${m.id}`} className="a-input a-input-sm" style={{ width: 80 }} type="number" name="grant" defaultValue={3} min={-100} max={100} />
                       <button type="submit" className="a-btn a-btn-gold">Grant</button>
@@ -43,7 +43,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td>
                     <form action={memberStatusAction} className="flex" style={{ gap: 8 }}>
-                      <input type="hidden" name="id" value={m.id} />
+                      <input type="hidden" name="rowId" value={m.id} />
                       <label className="k-sr" htmlFor={`s-${m.id}`}>Status for {m.handle}</label>
                       <select id={`s-${m.id}`} name="status" className="a-input a-input-sm" style={{ width: 130 }} defaultValue={m.status === "onboarding" ? "" : m.status}>
                         {m.status === "onboarding" && <option value="">signing up</option>}

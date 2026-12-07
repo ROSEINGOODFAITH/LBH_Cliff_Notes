@@ -3,14 +3,15 @@ import { requireTeamMember } from "@/lib/auth";
 import { RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { daysLeftInQuarter, parseQuarter, potRateLabel, previousQuarter, quarterOf } from "@/lib/key/bonus";
-import { keyLongDate, ruleDay, ruleMonth } from "@/lib/key/time";
+import { addDays, keyDay, keyDayTime, keyLongDate, ruleMonth, startOfKeyDay } from "@/lib/key/time";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { adapterStatus } from "@/lib/key/adapters";
 import { giftBoxCount, monthStart } from "@/lib/key/service";
 import { bigWinAdmin, bonusPreview, commandCenter, topSellers } from "@/lib/key/payout-service";
 import { loungeStats, pinnedPost } from "@/lib/key/lounge-service";
-import { approveBonusAction, approvePayAllAction, setBonusAction } from "./actions";
+import { quarterAlertSentAt, quarterAlertStatus } from "@/lib/key/quarter-alert-service";
+import { approveBonusAction, approvePayAllAction, sendTestAlertAction, setBonusAction } from "./actions";
 import { Card, H2, KeyAdminShell, Stat, no4 } from "./admin-shell";
 
 export const dynamic = "force-dynamic";
@@ -57,8 +58,10 @@ export default async function CommandCenterPage({ searchParams }: { searchParams
 
 async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: string; prev: string }) {
   const now = new Date();
-  const [cc, bonus, bw, top, lounge, pinned, boxes] = await Promise.all([commandCenter(now), bonusPreview(q, now), bigWinAdmin(), topSellers(quarterOf(now)), loungeStats(now), pinnedPost(), giftBoxCount()]);
+  const [cc, bonus, bw, top, lounge, pinned, boxes, alertSentAt] = await Promise.all([commandCenter(now), bonusPreview(q, now), bigWinAdmin(), topSellers(quarterOf(now)), loungeStats(now), pinnedPost(), giftBoxCount(), quarterAlertSentAt(q.label)]);
   const live = adapterStatus();
+  const alert = quarterAlertStatus();
+  const alertDay = keyDay(startOfKeyDay(addDays(q.lastDay, -1)));
   // The month total below is counted from the 1st in UTC (unchanged), so the label names that same month.
   const month = ruleMonth(monthStart(now));
   const approved = bonus.locked;
@@ -140,8 +143,8 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
             </div>
             <div>
               <div className="a-mute" style={{ fontSize: 12 }}>Payout date</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{ruleDay(q.paysOn)}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>{bonus.timing.quarterOver ? "quarter is over" : `quarter ends in ${daysLeftInQuarter(now)} days`}</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{keyDay(q.paysOn)}</div>
+              <div className="a-dim" style={{ fontSize: 11 }}>{bonus.timing.quarterOver ? "quarter is over" : `ends ${keyDay(startOfKeyDay(q.lastDay))} at midnight Pacific · ${daysLeftInQuarter(now)} ${daysLeftInQuarter(now) === 1 ? "day" : "days"} left`}</div>
             </div>
             <div>
               <div className="a-mute" style={{ fontSize: 12 }}>Sellers sharing</div>
@@ -172,10 +175,28 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
             </button>
           </form>
         </div>
+        <div className="flex flex-wrap items-center" style={{ gap: "8px 12px" }}>
+          <span className="a-dim" style={{ fontSize: 12, flex: "1 1 260px" }}>
+            Quarter-end alert:{" "}
+            {alertSentAt
+              ? `emailed to you ${keyDayTime(alertSentAt)} Pacific.`
+              : bonus.timing.quarterOver
+                ? "not sent for this quarter."
+                : alert.on
+                  ? `you get an email the morning of ${alertDay}, the day before this quarter ends, with the pot, the top ${topN} and what is waiting on you.`
+                  : `off (${alert.reason}). When on, you get an email the morning of ${alertDay}, the day before this quarter ends.`}
+          </span>
+          <form action={sendTestAlertAction}>
+            <input type="hidden" name="period" value={q.label} />
+            <button type="submit" className="a-btn a-btn-lg" disabled={!alert.canSend} title={alert.canSend ? "Emails today's numbers to you, marked TEST" : `Off: ${alert.reason}`} style={alert.canSend ? undefined : { opacity: 0.45, cursor: "not-allowed" }}>
+              Send me a test alert
+            </button>
+          </form>
+        </div>
         <span className="a-dim" style={{ fontSize: 12 }}>
           {approved
             ? bonus.allocations.length
-              ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The pot is locked at ${formatMoney(bonus.potCents)}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${ruleDay(q.paysOn)} and still wait for "Approve & pay all".`
+              ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The pot is locked at ${formatMoney(bonus.potCents)}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${keyDay(q.paysOn)} and still wait for "Approve & pay all".`
               : `Approved by ${bonus.pool?.approvedBy ?? "you"}. Nobody sold a bottle that quarter, so nothing is paid and the pot does not carry over.`
             : bonus.timing.quarterOver
               ? bonus.allocations.length
@@ -348,6 +369,11 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
           <Live on={live.tiktokAdCheck} label="TikTok #ad check" />
           <Live on={live.instagramAdCheck} label="Instagram #ad check" />
           <Live on={live.storage} label="Photo storage" />
+          <Live on={live.email} label="Approval email" />
+          <Live on={live.clerkInvite} label="No-code sign-up link" />
+          <span style={{ fontSize: 12, color: alert.on ? "#e6c780" : "#8f8576" }}>
+            Quarter-end alert: {alert.on ? "on" : `off (${alert.reason})`}
+          </span>
         </div>
         <span className="a-dim" style={{ fontSize: 12 }}>Every number on creator screens comes from src/lib/key/config.ts and is a placeholder until you sign off.</span>
       </section>

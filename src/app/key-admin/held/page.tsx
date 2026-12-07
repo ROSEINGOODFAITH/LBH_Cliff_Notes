@@ -106,7 +106,7 @@ export default async function HeldPage({ searchParams }: { searchParams: Promise
                     <td className="a-num">{formatMoney(sale.commissionCents)}</td>
                     <td className="a-num">
                       <form action={reviewHeldAction} className="flex justify-end" style={{ gap: 8 }}>
-                        <input type="hidden" name="id" value={sale.id} />
+                        <input type="hidden" name="rowId" value={sale.id} />
                         <button className="a-btn a-btn-gold" name="decision" value="approve" type="submit" aria-label={`Approve ${sale.orderName ?? sale.externalId}: credit ${handle}`}>Approve</button>
                         <button className="a-btn a-btn-warn" name="decision" value="reject" type="submit" aria-label={`Reject ${sale.orderName ?? sale.externalId}: no credit`}>Reject</button>
                       </form>

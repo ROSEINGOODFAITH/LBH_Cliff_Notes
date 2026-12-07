@@ -60,6 +60,9 @@ const envSchema = z.object({
   KEY_AD_CHECK: z.string().optional(), // "off" disables the TikTok oEmbed #ad check
   KEY_OCR_MODEL: z.string().optional(), // Claude model for receipt reading
   KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links)
+  KEY_EMAIL: z.string().optional(), // "off" = never send the approval email (KEY_MOCK alone does not turn it off)
+  KEY_CLERK_INVITE: z.string().optional(), // "off" = approval links use the normal sign-up (with a code) instead of a Clerk invitation
+  KEY_ALERT_EMAIL: z.string().optional(), // where the quarter-end alert goes (owner only); unset = the first team email in brand.config.ts
 });
 
 export type Env = z.infer<typeof envSchema>;

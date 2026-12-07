@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adjustmentStatus, bottlesSold, centsToDecimal, commissionCents, isPending, payableNow, refundReversal, settleMemberPayout, storeCreditValue, summarizeEarnings } from "../src/lib/key/money";
+import { adjustmentStatus, bottlesSold, centsToDecimal, commissionCents, commissionRateFor, isPending, payableNow, receiptCommissionCents, refundReversal, settleMemberPayout, storeCreditValue, summarizeEarnings } from "../src/lib/key/money";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
 test("commission is 15% of net value, rounded to cents", () => {
@@ -11,6 +11,28 @@ test("commission is 15% of net value, rounded to cents", () => {
   assert.equal(commissionCents(333), 50); // 49.95 → 50
   assert.equal(commissionCents(0), 0);
   assert.equal(commissionCents(-500), 0);
+});
+
+test("an approved Ulta receipt pays 25% of the receipt; link and code sales stay 15%", () => {
+  assert.equal(KEY_CONFIG.ultaReceiptCommissionRate, 0.25);
+  assert.equal(KEY_CONFIG.commissionRate, 0.15);
+  // 25% applies only to Ulta receipts.
+  assert.equal(commissionRateFor("ulta_receipt"), 0.25);
+  assert.equal(commissionRateFor("shopify"), 0.15);
+  assert.equal(commissionRateFor("adjustment"), 0.15);
+  assert.equal(commissionRateFor("instore_video"), 0.15); // the in-store bonus is a flat amount, never a rate
+  assert.equal(receiptCommissionCents(10_000), 2_500);
+  assert.equal(receiptCommissionCents(3_800), 950); // one bottle at the fallback price
+  assert.equal(receiptCommissionCents(6_100), 1_525);
+  assert.equal(receiptCommissionCents(333), 83); // 83.25 → 83
+  assert.equal(receiptCommissionCents(0), 0);
+  assert.equal(receiptCommissionCents(-500), 0);
+  // The same $61.00 through a link or code still earns 15%.
+  assert.equal(commissionCents(6_100), 915);
+  assert.equal(commissionCents(6_100, commissionRateFor("shopify")), 915);
+  // A refund takes back what the sale actually earned, at whatever rate it was credited.
+  const receiptSale = { netCents: 6_100, commissionCents: receiptCommissionCents(6_100), bottles: 2 };
+  assert.deepEqual(refundReversal(receiptSale, { refundedNetCents: 6_100, refundedBottles: 2 }), { netCents: -6_100, commissionCents: -1_525, bottles: -2 });
 });
 
 test("every bottle counts once — online order or Ulta receipt alike", () => {

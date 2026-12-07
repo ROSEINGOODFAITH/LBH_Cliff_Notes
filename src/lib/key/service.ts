@@ -17,9 +17,10 @@ import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
 import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
+import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplication, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
-import { adChecker, adFlagFrom, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -103,6 +104,8 @@ export async function claimInviteAndCreateMember(args: {
     .returning();
   if (!claimed) return { ok: false, reason: "used" };
 
+  // A waitlist approval already gave us the handle: save it and start them on the gift box.
+  const seed = memberSeedFromApplication(await applicationForInvite({ inviteId: invite.id }).catch(() => null));
   const [member] = await db
     .insert(keyMembers)
     .values({
@@ -114,6 +117,7 @@ export async function claimInviteAndCreateMember(args: {
       inviteId: invite.id,
       keysAvailable: KEY_CONFIG.invites.keysPerMember,
       verified: { email: Boolean(args.email) },
+      ...(seed ?? {}),
     })
     .returning();
   await db.update(keyInvites).set({ usedById: member.id }).where(eq(keyInvites.id, invite.id));
@@ -380,11 +384,14 @@ export async function postStats(postId: string) {
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
       bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
+      // The same earnings, grouped for display: orders through the link or code (net of their refunds), and approved Ulta receipts.
+      orderedCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} in ('shopify', 'adjustment') then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
+      receiptCash: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then ${keyAttributedOrders.commissionCents} else 0 end), 0)`,
       paid: sql<number>`coalesce(sum(case when ${keyAttributedOrders.payoutId} is not null then 1 else 0 end), 0)`,
     })
     .from(keyAttributedOrders)
     .where(and(eq(keyAttributedOrders.postId, postId), CREDITED));
-  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), anyPaid: n(row?.paid) > 0 };
+  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), orderedCents: n(row?.orderedCash), receiptCents: n(row?.receiptCash), anyPaid: n(row?.paid) > 0 };
 }
 
 export async function listPostQueue() {
@@ -516,17 +523,23 @@ export async function memberEarnings(memberId: string, now = new Date()) {
       .select({ orderedAt: keyAttributedOrders.orderedAt, commissionCents: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId, status: keyAttributedOrders.status })
       .from(keyAttributedOrders)
       .where(eq(keyAttributedOrders.memberId, memberId)),
-    db.select({ cashCents: keyPayouts.cashCents, status: keyPayouts.status }).from(keyPayouts).where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "quarterly_bonus"))),
+    db
+      .select({ kind: keyPayouts.kind, cashCents: keyPayouts.cashCents, creditCents: keyPayouts.creditCents, status: keyPayouts.status })
+      .from(keyPayouts)
+      .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"]))),
   ]);
   const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
-  const bonusCents = bonus.reduce((t, b) => t + b.cashCents, 0);
+  const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0);
+  /** Approved invite bonuses: flat LBH store credit (never cash, never the +25%). */
+  const inviteCreditCents = bonus.filter((b) => b.kind === "invite_bonus").reduce((t, b) => t + b.creditCents, 0);
   return {
-    /** "Total earned": commission net of refunds + quarterly bonuses awarded. */
-    totalCents: s.totalCents + bonusCents,
+    /** "Total earned": commission net of refunds + quarterly bonuses awarded + invite bonus store credit. */
+    totalCents: s.totalCents + bonusCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
     paidCents: s.paidCents,
     bonusCents,
+    inviteCreditCents,
     asCreditCents: storeCreditValue(Math.max(0, s.payableCents)),
   };
 }
@@ -600,8 +613,23 @@ export async function setMemberStatus(memberId: string, status: "active" | "paus
 
 /* ================================================================ waitlist */
 
-export async function addToWaitlist(v: { name: string | null; email: string; tiktokHandle: string | null; igHandle: string | null; why: string | null }) {
-  await db.insert(keyWaitlist).values(v).onConflictDoNothing();
+/**
+ * Add an application. Applying again with the same email is not ignored:
+ *  - still waiting (or passed over before) → the handle is updated and they are back in line;
+ *  - already approved → nothing changes; they are told to look for their Key.
+ */
+export async function addToWaitlist(v: { name: string | null; email: string; tiktokHandle: string | null; igHandle: string | null; why: string | null }): Promise<"added" | "updated" | "approved"> {
+  const inserted = await db.insert(keyWaitlist).values(v).onConflictDoNothing().returning({ id: keyWaitlist.id });
+  if (inserted.length) return "added";
+  const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.email, v.email)).limit(1);
+  if (!row) return "added";
+  if (row.status === "invited") return "approved";
+  // Keep the handle they gave before for the other platform; replace the one they just gave.
+  await db
+    .update(keyWaitlist)
+    .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, why: v.why ?? row.why, status: "new" })
+    .where(and(eq(keyWaitlist.id, row.id), ne(keyWaitlist.status, "invited")));
+  return "updated";
 }
 
 export async function waitlistCount(): Promise<number> {
@@ -609,16 +637,104 @@ export async function waitlistCount(): Promise<number> {
   return n(row?.c);
 }
 
+/** The waitlist, newest first, with where each person's current Key stands (emailed? used?). */
 export async function listWaitlist() {
-  return db.select().from(keyWaitlist).orderBy(desc(keyWaitlist.createdAt)).limit(200);
+  const rows = await db
+    .select({ w: keyWaitlist, inviteStatus: keyInvites.status, inviteUsedAt: keyInvites.usedAt, inviteExpiresAt: keyInvites.expiresAt, emailStatus: keyInvites.emailStatus })
+    .from(keyWaitlist)
+    .leftJoin(keyInvites, eq(keyWaitlist.inviteId, keyInvites.id))
+    .orderBy(desc(keyWaitlist.createdAt))
+    .limit(200);
+  return rows.map((r) => ({ ...r.w, joined: r.inviteStatus === "used" || Boolean(r.inviteUsedAt), emailStatus: r.emailStatus ?? null, inviteExpiresAt: r.inviteExpiresAt ?? null }));
 }
 
-export async function inviteFromWaitlist(id: string): Promise<KeyInvite | null> {
-  const [w] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, id)).limit(1);
-  if (!w) return null;
-  const invite = await createHouseInvite(`waitlist:${w.email}`);
-  await db.update(keyWaitlist).set({ status: "invited", inviteId: invite.id }).where(eq(keyWaitlist.id, id));
-  return invite;
+/** The database side of approving. Each step is one guarded statement — see ApprovalStore. */
+export const approvalStore: ApprovalStore = {
+  async getWaitlist(id) {
+    const [w] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, id)).limit(1);
+    return w ?? null;
+  },
+  async getInvite(id) {
+    const [i] = await db.select().from(keyInvites).where(eq(keyInvites.id, id)).limit(1);
+    return i ?? null;
+  },
+  async createInvite(entry) {
+    const [invite] = await db
+      .insert(keyInvites)
+      .values({ inviterId: null, token: generateInviteToken(), expiresAt: inviteExpiry(new Date()), note: `waitlist:${entry.email}`, waitlistId: entry.id })
+      .returning();
+    return invite;
+  },
+  async swapInvite(waitlistId, expected, next) {
+    const rows = await db
+      .update(keyWaitlist)
+      .set({ status: "invited", inviteId: next })
+      .where(and(eq(keyWaitlist.id, waitlistId), expected ? eq(keyWaitlist.inviteId, expected) : isNull(keyWaitlist.inviteId)))
+      .returning({ id: keyWaitlist.id });
+    return rows.length > 0;
+  },
+  async retireInvite(inviteId) {
+    await db.update(keyInvites).set({ status: "revoked" }).where(and(eq(keyInvites.id, inviteId), eq(keyInvites.status, "open"), isNull(keyInvites.emailStatus)));
+  },
+  async retireOlderInvites(waitlistId, keepInviteId) {
+    return db
+      .update(keyInvites)
+      .set({ status: "revoked" })
+      .where(and(eq(keyInvites.waitlistId, waitlistId), ne(keyInvites.id, keepInviteId), eq(keyInvites.status, "open"), isNull(keyInvites.inviterId)))
+      .returning({ id: keyInvites.id, clerkInvitationId: keyInvites.clerkInvitationId });
+  },
+  async setLink(inviteId, link) {
+    await db.update(keyInvites).set({ linkKind: link.kind, linkNote: link.note ? link.note.slice(0, 300) : null, clerkInvitationId: link.clerkInvitationId, clerkInvitationUrl: link.clerkInvitationUrl }).where(eq(keyInvites.id, inviteId));
+  },
+  async claimEmail(inviteId) {
+    const rows = await db.update(keyInvites).set({ emailStatus: "sending" }).where(and(eq(keyInvites.id, inviteId), isNull(keyInvites.emailStatus))).returning({ id: keyInvites.id });
+    return rows.length > 0;
+  },
+  async recordEmail(inviteId, r) {
+    await db
+      .update(keyInvites)
+      .set({ emailStatus: r.status, emailError: r.error ? r.error.slice(0, 300) : null, emailedAt: r.status === "sent" ? r.at : null })
+      .where(eq(keyInvites.id, inviteId));
+  },
+};
+
+/**
+ * "Approve" / "Resend" on the Waitlist: make the one-time house link (spends no
+ * member Key), tie it to the application, and email it. The approval and the
+ * link are saved before the email is tried, so a failed email loses nothing.
+ */
+export async function inviteFromWaitlist(waitlistId: string, expectedInviteId: string | null | undefined, origin: string): Promise<ApprovalResult> {
+  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: keyEmail(), clerk: clerkInvite() });
+}
+
+/** A waitlist Key for the admin page: the link, the person it is for, and how the email went. Member invites are never returned. */
+export async function getWaitlistInvite(inviteId: string): Promise<{ invite: KeyInvite; email: string } | null> {
+  if (!isUuid(inviteId)) return null;
+  const [row] = await db
+    .select({ invite: keyInvites, email: keyWaitlist.email })
+    .from(keyInvites)
+    .innerJoin(keyWaitlist, eq(keyInvites.waitlistId, keyWaitlist.id))
+    .where(and(eq(keyInvites.id, inviteId), isNull(keyInvites.inviterId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * What the person typed when they applied, for the invite they came in on.
+ * Looked up on the server from the invite (by its one-time token while the
+ * Key is still unclaimed, or by id once they are a member) — never from a URL.
+ */
+export async function applicationForInvite(by: { token: string; mustBeOpen: true } | { inviteId: string | null | undefined }): Promise<ApplicationPrefill | null> {
+  if ("inviteId" in by && !isUuid(by.inviteId)) return null;
+  const [row] = await db
+    .select({ invite: keyInvites, entry: keyWaitlist })
+    .from(keyInvites)
+    .innerJoin(keyWaitlist, eq(keyInvites.waitlistId, keyWaitlist.id))
+    .where("token" in by ? eq(keyInvites.token, by.token) : eq(keyInvites.id, by.inviteId as string))
+    .limit(1);
+  if (!row) return null;
+  if ("token" in by && inviteValidity(row.invite) !== "ok") return null;
+  return applicationPrefill(row.invite, row.entry);
 }
 
 export async function declineWaitlist(id: string) {

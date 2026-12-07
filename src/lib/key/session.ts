@@ -1,6 +1,7 @@
 import { currentUser } from "@clerk/nextjs/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { resolveAppOrigin } from "./approval";
 import { getMemberByClerkId, type KeyMember } from "./service";
 
 /** Cookie set by the invite landing page so onboarding knows which Key to claim. */
@@ -30,14 +31,27 @@ export async function requireKeyMember(): Promise<{ user: KeyUser; member: KeyMe
   return { user, member };
 }
 
-/** Public origin of this app (for invite links): KEY_APP_URL, else the request host. */
+/**
+ * Public origin of this app (for invite links, including the emailed one):
+ * KEY_APP_URL when it is a usable address, else the host this request came in
+ * on, else Vercel's production address. The rule itself is resolveAppOrigin
+ * (src/lib/key/approval.ts), which is unit tested.
+ */
 export async function appOrigin(): Promise<string> {
-  const fixed = process.env.KEY_APP_URL?.trim().replace(/\/+$/, "");
-  if (fixed) return fixed;
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
+  let h: Awaited<ReturnType<typeof headers>> | null = null;
+  try {
+    h = await headers();
+  } catch {
+    h = null; // no request in scope (a background job)
+  }
+  return resolveAppOrigin({
+    fixed: process.env.KEY_APP_URL,
+    forwardedHost: h?.get("x-forwarded-host"),
+    host: h?.get("host"),
+    forwardedProto: h?.get("x-forwarded-proto"),
+    vercelEnv: process.env.VERCEL_ENV,
+    vercelProductionUrl: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  });
 }
 
 export function firstName(member: KeyMember): string {

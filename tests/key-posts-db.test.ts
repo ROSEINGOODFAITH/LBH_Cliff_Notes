@@ -125,9 +125,13 @@ before(async () => {
   await sale("jules/4", "jules", 1, { source: "ulta_receipt" });
   await sale("jules/4", "jules", 1, { source: "ulta_receipt" });
   await sale("jules/6", "jules", 1);
-  // jules/7: the clear best. jules/8: ties jules/1 on bottles (5) but earned less, so it sorts under it.
+  // jules/7: the clear best. jules/8: ties jules/1 on bottles (5); with its in-store bonus it earned more, so it sorts above it.
   await sale("jules/7", "jules", 12);
   await sale("jules/8", "jules", 5, { commissionCents: 100 });
+  // An approved in-store video on jules/8 (the bonus row is what the Back Room's approve writes), and a declined one on jules/2.
+  await db.insert(s.keyInstoreVideos).values({ memberId: ids.jules, postId: ids["jules/2"], storeNum: "33", store: "Ulta #33 · Scottsdale, AZ", status: "declined", bonusCents: 20_000, declineReason: "Not filmed in the store.", createdAt: ago(4) });
+  await db.insert(s.keyInstoreVideos).values({ memberId: ids.jules, postId: ids["jules/8"], storeNum: "33", store: "Ulta #33 · Scottsdale, AZ", status: "approved", bonusCents: 20_000, createdAt: ago(3) });
+  await db.insert(s.keyAttributedOrders).values({ source: "instore_video", externalId: ids.jules, memberId: ids.jules, postId: ids["jules/8"], matchedBy: "bonus", netCents: 0, bottles: 0, commissionCents: 20_000, orderedAt: ago(3) });
   // Main-link sales and another member's sales never land on these posts.
   await sale(null, "jules", 30);
   await sale("dani/1", "dani", 4);
@@ -145,16 +149,25 @@ test("per-post numbers are the Submit tracker's numbers for the same post", { sk
   for (const r of rows) assert.deepEqual(r.stats, await svc.postStats(r.post.id), `post ${r.post.postNumber}`);
   const one = rows.find((r) => r.post.postNumber === 1)!;
   // 3 + 2 + 1 receipt − 1 refunded; held and rejected orders count nowhere.
-  assert.deepEqual(one.stats, { ordered: 2, receipts: 1, bottles: 5, cashCents: 1_539 + 1_026 + 513 - 513, anyPaid: true });
-  assert.deepEqual(one.split, { linkBottles: 4, receiptBottles: 1, linkCashCents: 2_052, receiptCashCents: 513 });
+  assert.deepEqual(one.stats, { ordered: 2, receipts: 1, bottles: 5, cashCents: 1_539 + 1_026 + 513 - 513, orderedCents: 2_052, receiptCents: 513, anyPaid: true });
+  assert.deepEqual(one.split, { linkBottles: 4, receiptBottles: 1, videoCents: 0 });
   const zero = rows.find((r) => r.post.postNumber === 2)!;
-  assert.deepEqual(zero.stats, { ordered: 0, receipts: 0, bottles: 0, cashCents: 0, anyPaid: false });
+  assert.deepEqual(zero.stats, { ordered: 0, receipts: 0, bottles: 0, cashCents: 0, orderedCents: 0, receiptCents: 0, anyPaid: false });
   const four = rows.find((r) => r.post.postNumber === 4)!;
-  assert.deepEqual(four.split, { linkBottles: 0, receiptBottles: 2, linkCashCents: 0, receiptCashCents: 1_026 });
+  assert.deepEqual(four.split, { linkBottles: 0, receiptBottles: 2, videoCents: 0 });
+  assert.equal(four.stats.receiptCents, 1_026);
+  // An approved in-store video: its bonus is on the post's "earned" (as on the tracker) and adds no bottles.
+  const eight = rows.find((r) => r.post.postNumber === 8)!;
+  assert.deepEqual(eight.stats, { ordered: 1, receipts: 0, bottles: 5, cashCents: 100 + 20_000, orderedCents: 100, receiptCents: 0, anyPaid: false });
+  assert.deepEqual(eight.split, { linkBottles: 5, receiptBottles: 0, videoCents: 20_000 });
   for (const r of rows) {
     assert.equal(r.split.linkBottles + r.split.receiptBottles, r.stats.bottles);
-    assert.equal(r.split.linkCashCents + r.split.receiptCashCents, r.stats.cashCents);
+    assert.equal(r.stats.orderedCents + r.stats.receiptCents + r.split.videoCents, r.stats.cashCents);
   }
+  // In-store video state per post: approved on 8, waiting on 2 is not possible at once (one live per creator), declined on 2.
+  assert.deepEqual(eight.inStore, { status: "approved", store: "Ulta #33 · Scottsdale, AZ", declineReason: null });
+  assert.deepEqual(zero.inStore, { status: "declined", store: "Ulta #33 · Scottsdale, AZ", declineReason: "Not filmed in the store." });
+  assert.equal(one.inStore, null);
 });
 
 test("another member's posts and numbers never show", { skip }, async () => {
@@ -167,7 +180,7 @@ test("another member's posts and numbers never show", { skip }, async () => {
 
 test("Best sorts by Bottles Sold and marks one top post; Newest sorts by post", { skip }, async () => {
   const best = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "best", limit: 50, now: NOW });
-  assert.deepEqual(numbers(best.rows), [7, 1, 8, 4, 3, 6, 2]); // 1 and 8 tie on 5 bottles: 1 earned more. 4 and 3 tie on both: the newer post first
+  assert.deepEqual(numbers(best.rows), [7, 8, 1, 4, 3, 6, 2]); // 8 and 1 tie on 5 bottles: 8 earned more. 4 and 3 tie on both: the newer post first
   const flat = best.rows.map((r) => ({ postNumber: r.post.postNumber, bottles: r.stats.bottles, cashCents: r.stats.cashCents }));
   assert.deepEqual(flat, [...flat].sort(comparePosts("best")));
   assert.deepEqual(numbers(best.rows.filter((r) => r.best)), [7]);
@@ -193,6 +206,7 @@ test("Live holds only links that still work; the rest are ended or expired", { s
   const add = (rows: typeof all.rows) => ({ count: rows.length, bottles: rows.reduce((t, r) => t + r.stats.bottles, 0), cashCents: rows.reduce((t, r) => t + r.stats.cashCents, 0) });
   assert.deepEqual(sum, { live: add(live.rows), all: add(all.rows) });
   assert.equal(sum.all.bottles, 5 + 2 + 2 + 1 + 12 + 5); // the 30 main-link bottles are not on a post
+  assert.equal(sum.all.cashCents, all.rows.reduce((t, r) => t + r.stats.cashCents, 0));
 });
 
 test("End link: only the owner, never the main code, safe to tap twice, sales stay", { skip }, async () => {

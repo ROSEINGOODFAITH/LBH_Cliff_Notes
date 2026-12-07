@@ -10,6 +10,7 @@ import { activationCheck } from "@/inngest/functions/activation-check";
 import { complianceOnPosted } from "@/inngest/functions/compliance-on-posted";
 import { modelOnDecision } from "@/inngest/functions/model-on-decision";
 import { keyAttributeOrder, keyLoungePublish } from "@/inngest/functions/key-attribution";
+import { keyQuarterAlertCheck, keyQuarterAlertSend } from "@/inngest/functions/key-quarter-alert";
 
 export const runtime = "nodejs";
 
@@ -32,5 +33,7 @@ export const { GET, POST, PUT } = serve({
     // THE KEY (creator army)
     keyAttributeOrder,
     keyLoungePublish,
+    keyQuarterAlertCheck,
+    keyQuarterAlertSend,
   ],
 });
