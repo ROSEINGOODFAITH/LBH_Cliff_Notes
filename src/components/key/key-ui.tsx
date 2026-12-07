@@ -264,7 +264,7 @@ const NAV = [
 
 export function KeyNav({ active, loungeNew = 0 }: { active?: string; loungeNew?: number }) {
   return (
-    <nav aria-label="Main" className="sticky bottom-0 z-10 grid grid-cols-5" style={{ background: "#0b0a09", padding: "8px 6px 16px" }}>
+    <nav aria-label="Main" className="k-nav sticky bottom-0 z-10 grid grid-cols-5" style={{ flexShrink: 0, background: "#0b0a09", padding: "8px 6px max(16px, env(safe-area-inset-bottom))" }}>
       {NAV.map((l) =>
         l.fab ? (
           <Link key={l.href} href={l.href} aria-label={l.label} aria-current={active === l.href ? "page" : undefined} className="k-plain flex items-center justify-center">
@@ -296,12 +296,18 @@ export function KeyNav({ active, loungeNew = 0 }: { active?: string; loungeNew?:
   );
 }
 
-/** Mobile column used by every creator screen. */
-export function KeyShell({ children, active, nav = true, loungeNew = 0, background }: { children: ReactNode; active?: string; nav?: boolean; loungeNew?: number; background?: string }) {
-  return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[430px] flex-col" style={{ background: background ?? "#d9d2c7" }}>
-      <div className="flex flex-1 flex-col">{children}</div>
+/**
+ * Mobile column used by every creator screen. `fixed` pins the column to the
+ * screen instead of letting the page scroll (The Lounge: only the messages
+ * scroll, the composer and the tab bar stay put).
+ */
+export function KeyShell({ children, active, nav = true, loungeNew = 0, background, fixed }: { children: ReactNode; active?: string; nav?: boolean; loungeNew?: number; background?: string; fixed?: boolean }) {
+  const column = (
+    <div className={`mx-auto flex w-full max-w-[430px] flex-col ${fixed ? "k-fixed" : "min-h-screen"}`} style={{ background: background ?? "#d9d2c7" }}>
+      <div className={`flex flex-1 flex-col${fixed ? " min-h-0" : ""}`}>{children}</div>
       {nav && <KeyNav active={active} loungeNew={loungeNew} />}
     </div>
   );
+  // The plain wrapper gives the app router an in-flow element to treat as the top of the page.
+  return fixed ? <div>{column}</div> : column;
 }

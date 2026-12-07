@@ -102,7 +102,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             </div>
             <label className="flex flex-col" style={{ gap: 4, fontSize: 12, color: "#4f4840" }}>
               PayPal email, or Venmo phone / @handle
-              <input name="payoutHandle" className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 15, background: "#f5f1ea" }} defaultValue={member.payoutHandle ?? ""} placeholder="you@email.com" autoCapitalize="none" autoCorrect="off" />
+              <input name="payoutHandle" className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 16, background: "#f5f1ea" }} defaultValue={member.payoutHandle ?? ""} placeholder="you@email.com" autoCapitalize="none" autoCorrect="off" />
             </label>
             <div className="flex items-center justify-between">
               {needsDest ? <Fix /> : <span style={{ fontSize: 12, color: "#4f4840" }}>{method === "store_credit" ? `Credit goes to ${member.email ?? "your account email"}` : "Looks good"}</span>}
@@ -134,7 +134,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
                   <span style={{ fontSize: 14, color: "#1a1714" }}>{label}</span>
                   {value ? <Chk label="On file" /> : <span style={{ fontSize: 12 }}>Optional</span>}
                 </span>
-                <input name={name} className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 15, background: "#f5f1ea" }} defaultValue={value ? `@${value}` : ""} placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" />
+                <input name={name} className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 16, background: "#f5f1ea" }} defaultValue={value ? `@${value}` : ""} placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" />
               </label>
             ))}
             <button type="submit" className="k-pill k-pill-sm" style={{ alignSelf: "flex-end" }}>
@@ -164,12 +164,12 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
               ).map(([name, label, value, ac]) => (
                 <label key={name} className="flex flex-col" style={{ gap: 4, fontSize: 12, color: "#4f4840" }}>
                   {label}
-                  <input name={name} className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 15, background: "#f5f1ea" }} defaultValue={value ?? ""} autoComplete={ac} />
+                  <input name={name} className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 16, background: "#f5f1ea" }} defaultValue={value ?? ""} autoComplete={ac} />
                 </label>
               ))}
               <label className="flex flex-col" style={{ gap: 4, fontSize: 12, color: "#4f4840" }}>
                 Signature scent
-                <select name="scent" className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 15, background: "#f5f1ea" }} defaultValue={member.scentPick ?? ""}>
+                <select name="scent" className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 16, background: "#f5f1ea" }} defaultValue={member.scentPick ?? ""}>
                   <option value="">Not picked yet</option>
                   {KEY_CONFIG.scents.map((x) => (
                     <option key={x.name} value={x.name}>

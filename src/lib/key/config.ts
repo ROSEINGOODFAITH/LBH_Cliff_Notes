@@ -178,7 +178,10 @@ export const KEY_CONFIG = {
     topics: ["Hooks", "Ulta wins", "Shoutouts"], // PLACEHOLDER
     maxPostChars: 600,
     maxReplyChars: 400,
+    /** Posts the thread opens with; each "Load earlier" adds this many more. */
     feedSize: 40,
+    /** The most posts one screen will ever load. */
+    feedMax: 400,
     /** A system post goes out every time the army crosses a multiple of this many bottles. */
     armyMilestoneEvery: 100, // PLACEHOLDER
     /** A rank-change system post goes out when a member moves into this top group. */

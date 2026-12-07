@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoFlagReason, canSee, initials, isDue, isTopic, milestonesCrossed, pacificTime, rankShoutout, systemKey, unreadCount, validateBody } from "../src/lib/key/lounge";
+import { autoFlagReason, canSee, feedLimit, initials, isDue, isTopic, loungeHref, milestonesCrossed, pacificTime, rankShoutout, systemKey, unreadCount, unreadMarker, validateBody, visitSince } from "../src/lib/key/lounge";
 
 test("post bodies are trimmed, capped, and may be empty only with a photo", () => {
   assert.deepEqual(validateBody("  hi\r\n\r\n\r\n\r\nthere  "), { ok: true, body: "hi\n\nthere" });
@@ -64,4 +64,69 @@ test("scheduling uses Pacific wall-clock time, daylight saving included", () => 
   assert.equal(pacificTime("2026-12-18")?.toISOString(), "2026-12-18T08:00:00.000Z");
   assert.equal(pacificTime("tomorrow"), null);
   assert.equal(pacificTime(null), null);
+});
+
+/* ------------------------------------------------- the thread (text chain) */
+
+test("the thread opens on one page and grows a page at a time, up to the cap", () => {
+  assert.equal(feedLimit(undefined, 40, 400), 40);
+  assert.equal(feedLimit("80", 40, 400), 80);
+  assert.equal(feedLimit("81", 40, 400), 120); // always whole pages
+  assert.equal(feedLimit("5", 40, 400), 40);
+  assert.equal(feedLimit("99999", 40, 400), 400);
+  assert.equal(feedLimit("-40", 40, 400), 40);
+  assert.equal(feedLimit("80; drop table", 40, 400), 40);
+  assert.equal(feedLimit(120, 40, 400), 120);
+});
+
+test("the 'N new' line sits straight above the first unread message", () => {
+  const t = (s: string) => new Date(s);
+  const seen = t("2026-12-06T12:00:00Z");
+  const posts = [
+    { at: t("2026-12-05T09:00:00Z"), mine: false }, // read
+    { at: t("2026-12-06T11:59:00Z"), mine: false }, // read
+    { at: t("2026-12-06T12:30:00Z"), mine: true }, // mine: never "new"
+    { at: t("2026-12-06T13:00:00Z"), mine: false }, // first unread
+    { at: t("2026-12-06T14:00:00Z"), mine: true },
+    { at: t("2026-12-06T15:00:00Z"), mine: false },
+  ];
+  assert.deepEqual(unreadMarker(posts, seen), { index: 3, count: 2 });
+  // Not above the oldest post when older ones are already read.
+  assert.notEqual(unreadMarker(posts, seen)?.index, 0);
+  // Nothing unread: no line at all.
+  assert.equal(unreadMarker(posts, t("2026-12-06T16:00:00Z")), null);
+  assert.equal(unreadMarker([], seen), null);
+  assert.equal(unreadMarker([{ at: t("2026-12-06T13:00:00Z"), mine: true }], seen), null);
+  // Everything on screen is unread: the line is above the first one shown.
+  assert.deepEqual(unreadMarker(posts, t("2026-12-01T00:00:00Z")), { index: 0, count: 4 });
+  // A post published at the exact moment they last looked counts as read.
+  assert.equal(unreadMarker([{ at: seen, mine: false }], seen), null);
+});
+
+test("the 'new' line survives Load earlier and reactions, but only during the same visit", () => {
+  const t = (s: string) => new Date(s);
+  const before = t("2026-12-05T20:00:00Z"); // what they had seen before this visit
+  const opened = t("2026-12-06T20:00:00Z"); // this visit marked the Lounge read
+  const ms = String(before.getTime());
+  // Five minutes into the visit: the link's line is used.
+  assert.equal(visitSince(ms, opened, t("2026-12-06T20:05:00Z")).getTime(), before.getTime());
+  // No link, or junk: fall back to what the member has seen.
+  assert.equal(visitSince(undefined, opened, t("2026-12-06T20:05:00Z")).getTime(), opened.getTime());
+  assert.equal(visitSince("yesterday", opened, t("2026-12-06T20:05:00Z")).getTime(), opened.getTime());
+  // A stale tab (over an hour since they last looked): ignored.
+  assert.equal(visitSince(ms, opened, t("2026-12-06T22:00:00Z")).getTime(), opened.getTime());
+  // A line newer than what they have really seen is never honoured.
+  assert.equal(visitSince(String(opened.getTime() + 1), opened, t("2026-12-06T20:05:00Z")).getTime(), opened.getTime());
+});
+
+test("Lounge links only carry a known topic, a sane page count and a numeric line", () => {
+  assert.equal(loungeHref({}), "/key/lounge");
+  assert.equal(loungeHref({ topic: "Hooks" }), "/key/lounge?topic=Hooks");
+  assert.equal(loungeHref({ topic: "Ulta wins", n: 80, since: 1796523282146 }), "/key/lounge?topic=Ulta+wins&n=80&since=1796523282146");
+  assert.equal(loungeHref({ topic: "Spam", n: "40", since: "<script>" }), "/key/lounge");
+  assert.equal(loungeHref({ n: "99999" }), "/key/lounge?n=400");
+  assert.equal(loungeHref({ n: "9999999999" }), "/key/lounge");
+  assert.equal(loungeHref({ topic: "Hooks" }, { held: "1" }), "/key/lounge?topic=Hooks&held=1");
+  assert.equal(loungeHref({}, { err: "Write something first." }), "/key/lounge?err=Write+something+first.");
+  assert.equal(loungeHref({ n: 80 }, {}, "#p-1"), "/key/lounge?n=80#p-1");
 });

@@ -236,6 +236,39 @@
 .key-app a.k-topic[aria-current="true"], .key-app a.k-topic[aria-current="true"]:hover { border: 0; background: #e6c780; color: #1a1206; font-weight: 600; }
 .key-app .k-react { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid #b9ae9e; border-radius: 9999px; background: none; color: #3a342d; font-size: 12px; cursor: pointer; }
 .key-app .k-react[aria-pressed="true"] { background: #141210; color: #e6c780; border-color: #141210; }
+/* iPhone Safari zooms the whole page when the cursor lands in a field whose text is under 16px. Creator fields never go under. */
+.key-app:not(.key-admin) :where(input, textarea, select) { font-size: 16px; }
+
+/* ---- The Lounge as a text thread: the column is pinned to the screen and only the messages scroll. ---- */
+html:has(.key-app .k-fixed), html:has(.key-app .k-fixed) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.key-app .k-fixed { position: fixed; top: var(--k-vv-top, 0px); bottom: 0; left: 0; right: 0; height: var(--k-vv-h, auto); overflow: hidden; }
+/* A column-reverse scroller rests at its end: the thread opens on the newest message with no script and no flash, stays there when a message is added, and holds the reader's place when earlier ones load above. */
+.key-app .k-thread { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column-reverse; }
+.key-app .k-thread > * { flex-shrink: 0; }
+.key-app .k-thread:focus-visible { outline: 2px solid #c39a4c; outline-offset: -2px; }
+/* Keyboard open (set by the thread script): the tab bar, pinned post and topic chips step aside so the messages keep some room. */
+.key-app .k-fixed[data-kb] .k-nav, .key-app .k-fixed[data-kb] .k-kb-hide { display: none; }
+.key-app .k-composer { padding: 8px 12px; }
+.key-app .k-fixed[data-kb] .k-composer { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+/* The tag chips show while a message is being written: the box has the cursor on a phone, or there is a draft. */
+.key-app .k-chips { display: none; scrollbar-width: none; overscroll-behavior-x: contain; }
+.key-app .k-fixed[data-compose] .k-chips, .key-app .k-composer[data-draft] .k-chips { display: flex; }
+.key-app .k-chips::-webkit-scrollbar { display: none; }
+.key-app nav[aria-label="Topics"] { scrollbar-width: none; overscroll-behavior-x: contain; }
+.key-app nav[aria-label="Topics"]::-webkit-scrollbar { display: none; }
+/* A very short screen (a phone on its side, or a browser that shrinks the page for the keyboard): same idea, but the tab bar stays. */
+@media (max-height: 560px) { .key-app .k-fixed .k-kb-hide { display: none; } }
+/* Under a message: key reaction and Reply on one line, Report at the far end; existing replies, then the open reply box, each on a line of their own. */
+.key-app .k-acts { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.key-app .k-acts > .k-report { order: 1; margin-left: auto; }
+.key-app .k-acts > ul { order: 2; flex: 0 0 100%; box-sizing: border-box; }
+.key-app .k-acts > details[open] { order: 3; flex: 0 0 100%; }
+.key-app .k-new { display: flex; align-items: center; gap: 10px; color: var(--k-gold-deep); }
+.key-app .k-new::before, .key-app .k-new::after { content: ""; flex: 1; height: 1px; background: #b9a47a; }
+/* overflow-anchor: none keeps the browser from holding on to this button (instead of the message under it) when earlier messages arrive. */
+.key-app a.k-earlier { overflow-anchor: none; align-self: center; display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border: 1px solid #a89e8f; border-radius: 9999px; font-size: 12px; font-weight: 600; color: var(--k-ink-2); }
+.key-app .k-clamp2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.key-app details[open] > summary .k-clamp2 { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
 .key-app input[type="file"].k-file { width: 100%; font-family: "Geist", sans-serif; font-size: 12px; color: var(--k-mute); }
 .key-app input[type="file"].k-file::file-selector-button { height: 44px; margin-right: 10px; padding: 0 16px; border: 1.5px solid var(--k-ink); border-radius: 9999px; background: none; color: var(--k-ink); font-family: "Geist", sans-serif; font-size: 13px; font-weight: 600; cursor: pointer; }
 .key-app details > summary { cursor: pointer; list-style: none; }

@@ -80,18 +80,29 @@ async function decorate(posts: LoungePost[], viewerId: string | null, opts: { ad
 
 /* ------------------------------------------------------------------ feeds */
 
-/** Creator feed: visible posts (plus the viewer's own held posts), oldest first like a room. */
-export async function loungeFeed(viewer: KeyMember, topic?: string | null): Promise<{ pinned: FeedPost | null; posts: FeedPost[] }> {
+/**
+ * Creator thread: visible posts (plus the viewer's own held posts), oldest
+ * first like a text chain. Returns the newest `limit` posts; `hasMore` says
+ * there are earlier ones to load.
+ */
+export async function loungeFeed(viewer: KeyMember, topic?: string | null, limit: number = KEY_CONFIG.lounge.feedSize): Promise<{ pinned: FeedPost | null; posts: FeedPost[]; hasMore: boolean }> {
   await publishDuePosts();
+  const take = Math.max(1, Math.min(KEY_CONFIG.lounge.feedMax, Math.floor(limit)));
   const visible = or(eq(keyLoungePosts.status, "visible"), and(eq(keyLoungePosts.status, "flagged"), eq(keyLoungePosts.memberId, viewer.id)));
   const conds = [visible, eq(keyLoungePosts.pinned, false)];
   if (isTopic(topic)) conds.push(eq(keyLoungePosts.topic, topic));
   const [rows, pinnedRows] = await Promise.all([
-    db.select().from(keyLoungePosts).where(and(...conds)).orderBy(desc(sql`coalesce(${keyLoungePosts.publishedAt}, ${keyLoungePosts.createdAt})`)).limit(KEY_CONFIG.lounge.feedSize),
+    db
+      .select()
+      .from(keyLoungePosts)
+      .where(and(...conds))
+      .orderBy(desc(sql`coalesce(${keyLoungePosts.publishedAt}, ${keyLoungePosts.createdAt})`), desc(keyLoungePosts.id))
+      .limit(take + 1),
     db.select().from(keyLoungePosts).where(and(eq(keyLoungePosts.pinned, true), eq(keyLoungePosts.status, "visible"))).orderBy(desc(keyLoungePosts.publishedAt)).limit(1),
   ]);
-  const [posts, pinned] = await Promise.all([decorate(rows.reverse(), viewer.id), decorate(pinnedRows, viewer.id)]);
-  return { pinned: pinned[0] ?? null, posts };
+  const hasMore = rows.length > take;
+  const [posts, pinned] = await Promise.all([decorate(rows.slice(0, take).reverse(), viewer.id), decorate(pinnedRows, viewer.id)]);
+  return { pinned: pinned[0] ?? null, posts, hasMore };
 }
 
 export type AdminFilter = "all" | "flagged" | "hidden" | string;
