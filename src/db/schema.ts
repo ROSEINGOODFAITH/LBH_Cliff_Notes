@@ -801,8 +801,8 @@ export const keyPayouts = pgTable(
     memberId: uuid("member_id")
       .notNull()
       .references(() => keyMembers.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(), // earnings | quarterly_bonus
-    period: text("period"), // batch id for earnings, 2026-Q4 for quarterly_bonus
+    kind: text("kind").notNull(), // earnings | quarterly_bonus | invite_bonus (flat store credit to the inviter)
+    period: text("period"), // batch id for earnings, 2026-Q4 for quarterly_bonus, the invited creator's id for invite_bonus
     method: text("method").notNull(),
     handle: text("handle"),
     cashCents: integer("cash_cents").notNull(),
@@ -881,6 +881,8 @@ export const keyAttributedOrders = pgTable(
     referrer: text("referrer"),
     landingSite: text("landing_site"),
     orderName: text("order_name"),
+    // BuyerFlag[] from invite-bonus.ts: did the buyer look like the credited creator or their inviter? Flags only; null = never compared.
+    buyerFlags: jsonb("buyer_flags"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     netCents: integer("net_cents").notNull(),
@@ -973,6 +975,42 @@ export const keyInstoreVideos = pgTable(
       .on(t.memberId)
       .where(sql`${t.status} in ('requested', 'approved')`),
     statusIdx: index("key_instore_videos_status_idx").on(t.status),
+  }),
+);
+
+/**
+ * Limited-time invite bonus: one row when an invited creator's first Bottle
+ * Sold qualifies. David approves or declines it by hand; approving creates
+ * one store-credit payout row for the inviter (kind invite_bonus). The
+ * partial unique index allows one pending / approved / declined row per
+ * invited creator, so retries cannot create two. `void` (the sale was
+ * refunded before approval) does not block the next sale that counts.
+ */
+export const keyInviteBonuses = pgTable(
+  "key_invite_bonuses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    inviterId: uuid("inviter_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    invitedId: uuid("invited_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    saleId: uuid("sale_id").references(() => keyAttributedOrders.id, { onDelete: "set null" }), // the qualifying sale
+    bonusCents: integer("bonus_cents").notNull(), // the amount on offer when it was earned
+    status: text("status").notNull().default("pending"), // pending | approved | declined | void
+    note: text("note"), // why it was declined, or why it was voided
+    payoutId: uuid("payout_id").references(() => keyPayouts.id, { onDelete: "set null" }), // set on approval
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    onePerInvited: uniqueIndex("key_invite_bonuses_one_per_invited")
+      .on(t.invitedId)
+      .where(sql`${t.status} in ('pending', 'approved', 'declined')`),
+    statusIdx: index("key_invite_bonuses_status_idx").on(t.status),
+    inviterIdx: index("key_invite_bonuses_inviter_idx").on(t.inviterId),
   }),
 );
 

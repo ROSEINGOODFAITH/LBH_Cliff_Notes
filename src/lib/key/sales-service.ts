@@ -11,7 +11,8 @@ import { adjustmentStatus, bottlesSold, commissionCents, receiptCommissionCents,
 import { codeEarnsCredit, codeStateAt, judgeAttribution, spikeTimeline, type DayCount, type HoldReason } from "./leak";
 import { addressKey, judgeReceipt, miniBudget, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
 import { slugFor } from "./vanity";
-import { bottlesInOrder, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { buyerFlags, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
 
@@ -119,11 +120,15 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
     const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, match.postNumber))).limit(1);
     postId = p?.id ?? null;
   }
+  // Did the buyer look like this creator, or like the creator who invited them? Flags only; the shopper's details are not kept.
+  const [inviter] = member.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
+  const flags = buyerFlags(buyerOf(order), member as Person, (inviter ?? null) as Person | null);
   const inserted = await db
     .insert(keyAttributedOrders)
     .values({
       source: "shopify",
       externalId: String(order.id),
+      buyerFlags: flags,
       shopifyOrderId: String(order.id),
       memberId: member.id,
       postId,
@@ -417,6 +422,11 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
   if (!r) return false;
   const net = r.totalCents ?? r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
   const bottles = bottlesSold(r.bottles);
+  // Did the shopper who sent the receipt look like this creator, or like the creator who invited them?
+  const [creator] = await db.select().from(keyMembers).where(eq(keyMembers.id, r.memberId)).limit(1);
+  const [inviter] = creator?.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, creator.invitedById)).limit(1) : [];
+  const ship = (r.shipTo ?? null) as { name?: string | null; address1?: string | null; address2?: string | null; zip?: string | null } | null;
+  const flags = creator ? buyerFlags({ email: r.shopperEmail, name: ship?.name ?? null, address: ship }, creator as Person, (inviter ?? null) as Person | null) : null;
   const when = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00Z`) : r.createdAt;
   const inserted = await db
     .insert(keyAttributedOrders)
@@ -428,6 +438,7 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
       postId: r.postId,
       matchedBy: "receipt",
       status: "credited",
+      buyerFlags: flags,
       netCents: net,
       bottles,
       commissionCents: receiptCommissionCents(net),

@@ -5,6 +5,7 @@ import { reviewPostAction } from "../actions";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 import { inStorePostMarks } from "@/lib/key/instore-service";
 import { InStoreChip, InStoreQueue } from "./instore-queue";
+import { InviteBonusQueue } from "./invite-bonus-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         TikTok captions are read automatically and checked for #ad, #sponsored or #LBHpartner. Instagram is checked by hand unless a Meta token is set. Sales are credited either way — this is your disclosure check.
       </p>
       <InStoreQueue />
+      <InviteBonusQueue />
       {!rows.length ? (
         <Empty>No posts submitted yet.</Empty>
       ) : (

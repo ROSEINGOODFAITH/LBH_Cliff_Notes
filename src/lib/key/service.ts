@@ -516,17 +516,23 @@ export async function memberEarnings(memberId: string, now = new Date()) {
       .select({ orderedAt: keyAttributedOrders.orderedAt, commissionCents: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId, status: keyAttributedOrders.status })
       .from(keyAttributedOrders)
       .where(eq(keyAttributedOrders.memberId, memberId)),
-    db.select({ cashCents: keyPayouts.cashCents, status: keyPayouts.status }).from(keyPayouts).where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "quarterly_bonus"))),
+    db
+      .select({ kind: keyPayouts.kind, cashCents: keyPayouts.cashCents, creditCents: keyPayouts.creditCents, status: keyPayouts.status })
+      .from(keyPayouts)
+      .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"]))),
   ]);
   const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
-  const bonusCents = bonus.reduce((t, b) => t + b.cashCents, 0);
+  const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0);
+  /** Approved invite bonuses: flat LBH store credit (never cash, never the +25%). */
+  const inviteCreditCents = bonus.filter((b) => b.kind === "invite_bonus").reduce((t, b) => t + b.creditCents, 0);
   return {
-    /** "Total earned": commission net of refunds + quarterly bonuses awarded. */
-    totalCents: s.totalCents + bonusCents,
+    /** "Total earned": commission net of refunds + quarterly bonuses awarded + invite bonus store credit. */
+    totalCents: s.totalCents + bonusCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
     paidCents: s.paidCents,
     bonusCents,
+    inviteCreditCents,
     asCreditCents: storeCreditValue(Math.max(0, s.payableCents)),
   };
 }

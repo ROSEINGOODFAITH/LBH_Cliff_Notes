@@ -21,6 +21,7 @@ import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
 import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, monthStart, n, waitlistCount } from "./service";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
 import { scheduleBonusResults } from "./lounge-service";
+import { INVITE_BONUS_KIND } from "./invite-bonus";
 
 export type KeyBonusPool = typeof keyBonusPools.$inferSelect;
 
@@ -243,6 +244,9 @@ export interface PayoutPreviewRow {
   creditCents: number;
   orderIds: string[];
   bonusItems: Array<{ id: string; cents: number; period: string | null }>;
+  /** Approved invite bonuses: flat LBH store credit whatever the payout method, no "+25%". Not part of cashCents. */
+  inviteCreditCents: number;
+  inviteItems: Array<{ id: string; cents: number }>;
 }
 
 /**
@@ -252,15 +256,16 @@ export interface PayoutPreviewRow {
  * Members under the minimum — or in the red — roll over.
  */
 export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[]> {
-  const [sales, bonus] = await Promise.all([
+  const [sales, bonus, invite] = await Promise.all([
     unpaidCreditedRows(),
     db.select().from(keyPayouts).where(and(eq(keyPayouts.kind, "quarterly_bonus"), eq(keyPayouts.status, "pending"), isNull(keyPayouts.batchId), lte(keyPayouts.payableOn, now))),
+    db.select().from(keyPayouts).where(and(eq(keyPayouts.kind, INVITE_BONUS_KIND), eq(keyPayouts.status, "pending"), isNull(keyPayouts.batchId), lte(keyPayouts.payableOn, now))),
   ]);
   const acc = new Map<string, PayoutPreviewRow>();
   const get = (id: string) => {
     let r = acc.get(id);
     if (!r) {
-      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [] };
+      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [], inviteCreditCents: 0, inviteItems: [] };
       acc.set(id, r);
     }
     return r;
@@ -277,6 +282,11 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     r.bonusCents += b.cashCents;
     r.bonusItems.push({ id: b.id, cents: b.cashCents, period: b.period });
   }
+  for (const b of invite) {
+    const r = get(b.memberId);
+    r.inviteCreditCents += b.creditCents;
+    r.inviteItems.push({ id: b.id, cents: b.creditCents });
+  }
   if (!acc.size) return [];
   const members = await db.select().from(keyMembers).where(inArray(keyMembers.id, [...acc.keys()]));
   for (const m of members) {
@@ -291,9 +301,10 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     .map((r) => {
       // A negative sales balance (refund after payout) also eats into a bonus before anything goes out.
       const cash = payableNow(r.commissionCents + r.bonusCents);
-      return { ...r, cashCents: cash, creditCents: r.method === "store_credit" ? storeCreditValue(cash) : 0 };
+      // An invite bonus is flat store credit on top: it is never cash, never gets the +25%, and is not eaten by refunds.
+      return { ...r, cashCents: cash, creditCents: (r.method === "store_credit" ? storeCreditValue(cash) : 0) + r.inviteCreditCents };
     })
-    .filter((r) => r.cashCents > 0 && r.handle)
+    .filter((r) => (r.cashCents > 0 || r.inviteCreditCents > 0) && r.handle)
     .sort((a, b) => b.cashCents - a.cashCents);
 }
 
@@ -329,8 +340,10 @@ export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolea
   for (const r of rows) {
     const credit = (cents: number) => (r.method === "store_credit" ? storeCreditValue(cents) : 0);
     // Bonus payouts keep their own rows. They are claimed first (guarded), then sales.
+    // A member who is here only for an invite bonus (cash under the minimum, or in the red) keeps rolling their cash over, as before.
+    const orderIds = r.cashCents > 0 ? r.orderIds : [];
     const bonusClaimed: Array<{ id: string; cents: number; period: string | null }> = [];
-    for (const b of r.bonusItems) {
+    for (const b of r.cashCents > 0 ? r.bonusItems : []) {
       const [mine] = await db
         .update(keyPayouts)
         .set({ batchId: batch.id, status: "approved", method: r.method, handle: r.payoutHandle })
@@ -338,13 +351,22 @@ export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolea
         .returning({ id: keyPayouts.id, cents: keyPayouts.cashCents });
       if (mine) bonusClaimed.push({ id: mine.id, cents: mine.cents, period: b.period });
     }
+    // Invite bonuses: each keeps its own row and goes out as flat store credit to the member's email, whatever their payout method.
+    for (const v of r.inviteItems) {
+      const [mine] = await db
+        .update(keyPayouts)
+        .set({ batchId: batch.id, status: "approved" })
+        .where(and(eq(keyPayouts.id, v.id), isNull(keyPayouts.batchId), eq(keyPayouts.status, "pending")))
+        .returning({ id: keyPayouts.id, credit: keyPayouts.creditCents });
+      if (mine && mine.credit > 0) items.push({ payoutId: mine.id, memberId: r.memberId, method: "store_credit", handle: null, email: r.email, name: r.name, cents: 0, creditCents: mine.credit, note: "Laurel Bath House invite bonus" });
+    }
     let salesCents = 0;
-    if (r.orderIds.length) {
+    if (orderIds.length) {
       const [earn] = await db
         .insert(keyPayouts)
         .values({ batchId: batch.id, memberId: r.memberId, kind: "earnings", period: batch.id, method: r.method, handle: r.payoutHandle, cashCents: 0, creditCents: 0, status: "approved" })
         .returning({ id: keyPayouts.id });
-      salesCents = await claimSales(earn.id, r.orderIds);
+      salesCents = await claimSales(earn.id, orderIds);
       const earningsCash = Math.max(0, salesCents);
       await db
         .update(keyPayouts)

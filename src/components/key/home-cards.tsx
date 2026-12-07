@@ -301,20 +301,34 @@ export function LoungeRow({ count, alert, faces, latest }: { count: number; aler
 
 /* ------------------------------------------------------------------- invite */
 
-/** Invite row for a member who still sees Start here (the round Invite action takes over after their first sale). */
-export function InviteRow({ keys }: { keys: number }) {
+/**
+ * Invite row for a member who still sees Start here (the round Invite action takes over after their first sale).
+ * `bonus` is set only while the limited-time invite bonus is on: a gold amount badge by the title and the one
+ * full sentence underneath. Without it the row is exactly what it was.
+ */
+export function InviteRow({ keys, bonus }: { keys: number; bonus?: { label: string; line: string } | null }) {
   return (
-    <Link href="/key/share" id="h-invite" className="k-plain flex items-center" style={{ gap: 12, minHeight: 68, padding: "12px 14px 12px 16px", background: "#0b0a09", color: "#f2e8d5", borderRadius: 20 }}>
-      <span className="h-orb" style={{ width: 44, height: 44 }}>
-        <IconKey label="Keys to invite a creator" quiet size={22} />
+    <Link href="/key/share" id="h-invite" className="k-plain flex flex-col" style={{ gap: 10, minHeight: 68, padding: "12px 14px 12px 16px", justifyContent: "center", background: "#0b0a09", color: "#f2e8d5", borderRadius: 20, ...(bonus ? { boxShadow: "inset 0 0 0 1px rgba(195,154,76,.6)" } : {}) }}>
+      <span className="flex items-center" style={{ gap: 12 }}>
+        <span className="h-orb" style={{ width: 44, height: 44 }}>
+          <IconKey label="Keys to invite a creator" quiet size={22} />
+        </span>
+        <span className="flex flex-1 flex-wrap items-center" style={{ gap: "4px 8px", minWidth: 0 }}>
+          <b style={{ fontSize: 15 }}>Invite a creator</b>
+          {bonus && (
+            <span className="k-gold" style={{ display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", borderRadius: 9999, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}>
+              {bonus.label}
+            </span>
+          )}
+        </span>
+        <span role="img" aria-label={`${num(keys)} ${keys === 1 ? "Key" : "Keys"} left`} className="flex items-center" style={{ gap: 2 }}>
+          {Array.from({ length: Math.max(KEY_CONFIG.invites.keysPerMember, Math.min(keys, 5)) }, (_, i) => (
+            <IconKey key={i} label="Key" quiet size={20} style={{ opacity: i < keys ? 1 : 0.28 }} />
+          ))}
+        </span>
+        <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
       </span>
-      <b style={{ flex: 1, fontSize: 15 }}>Invite a creator</b>
-      <span role="img" aria-label={`${num(keys)} ${keys === 1 ? "Key" : "Keys"} left`} className="flex items-center" style={{ gap: 2 }}>
-        {Array.from({ length: Math.max(KEY_CONFIG.invites.keysPerMember, Math.min(keys, 5)) }, (_, i) => (
-          <IconKey key={i} label="Key" quiet size={20} style={{ opacity: i < keys ? 1 : 0.28 }} />
-        ))}
-      </span>
-      <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
+      {bonus && <span style={{ fontSize: 13, lineHeight: "18px", color: "#cfc5b4" }}>{bonus.line}</span>}
     </Link>
   );
 }

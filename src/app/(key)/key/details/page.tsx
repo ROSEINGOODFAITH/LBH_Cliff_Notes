@@ -6,6 +6,7 @@ import { getKeyUser } from "@/lib/key/session";
 import { getMemberByClerkId } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { inStoreBonusLabel } from "@/lib/key/instore";
+import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { FindYourStore } from "@/components/key/gift-key-points";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,7 @@ export default async function DetailsPage() {
   const c = KEY_CONFIG;
   const ex = c.bigWin.example;
   const w = bigWinWhatIf(ex.saleCents, ex.armyPct, ex.memberShare);
+  const inviteLive = inviteOfferLive();
   return (
     <KeyShell nav={isMember} loungeNew={lounge.count}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 14 }}>
@@ -85,6 +87,14 @@ export default async function DetailsPage() {
             <span>Paid within {c.inStoreVideo.payDaysAfterRequest} days of posting, once approved. Social use only. Nothing is required.</span>
             <FindYourStore />
           </Row>
+          {inviteLive && (
+            <Row title="Invite bonus · limited time">
+              <span>
+                When a creator you invite with one of your Keys sells their first bottle, you get <b>{inviteBonusLabel()} in store credit</b>.
+              </span>
+              <span>One per invited creator. Approved by us first. Their first sale has to happen by {inviteBonusEndsLabel()}.</span>
+            </Row>
+          )}
           <Row title="Your code">
             <span>The code gives the discount. The link gives the credit. Share your link, not just the code.</span>
             <span>Each post gets its own code. It works for {c.codes.perPostExpiryDays} days.</span>

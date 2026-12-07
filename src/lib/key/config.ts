@@ -114,6 +114,33 @@ export const KEY_CONFIG = {
     expiryDays: 7, // PLACEHOLDER
   },
 
+  /* -------------------------------------------- limited-time invite bonus */
+
+  /**
+   * DAVID'S DECISION (Dec 2026), a limited-time offer: when a creator you
+   * invited with one of your Keys sells their first bottle, you get a flat
+   * store-credit bonus. David approves each one by hand (Back Room → Posts);
+   * it is issued as LBH store credit in the normal payout batch. It is a
+   * bonus, not a sale: no Bottle Sold, no rank, nothing into the pot, and the
+   * store-credit "+25%" does NOT apply on top of it.
+   *
+   * To stop the offer: set `enabled` to false (badge and copy disappear, no
+   * new bonuses are created) or let `endsOn` pass. Bonuses already earned are
+   * still paid either way.
+   */
+  inviteBonus: {
+    /** Master switch. */
+    enabled: true,
+    /** Flat store credit to the inviter, per invited creator. */
+    bonusCents: 10_000,
+    /** First day of the offer (Pacific). A first sale before this day earns nothing: the offer is not retroactive. */
+    startsOn: "2026-12-06",
+    /** Last day of the offer: the invited creator's first sale must happen on or before the end of this day, Pacific time. Default: the end of Q4 2026. */
+    endsOn: "2026-12-31",
+    timeZone: "America/Los_Angeles",
+    maxDeclineReasonChars: 300,
+  },
+
   /* --------------------------------------------------------------- codes */
 
   codes: {

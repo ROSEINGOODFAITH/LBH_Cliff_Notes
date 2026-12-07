@@ -28,6 +28,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
     ...(split.videoCents ? [`${formatMoney(split.videoCents)} in-store video ${split.videoByMember.size === 1 ? "bonus" : "bonuses"}`] : []),
     ...(quarterly ? [`${formatMoney(quarterly)} quarterly bonus`] : []),
   ];
+  const inviteCredit = rows.reduce((s, r) => s + r.inviteCreditCents, 0);
   const live = payoutsLive();
   return (
     <KeyAdminShell active="/key-admin/payouts" eyebrow="Payouts" msg={sp.msg} title={<>Approve &amp; <span className="k-it">pay.</span></>}>
@@ -35,7 +36,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         <div className="flex flex-col" style={{ gap: 4 }}>
           <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
           <span style={{ fontSize: 18 }}>
-            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
+            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
           </span>
           <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
             {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
@@ -65,7 +66,10 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                     </td>
                     <td className="a-num">{r.bonusCents ? formatMoney(r.bonusCents) : "—"}</td>
                     <td className="a-num" style={{ fontWeight: 600 }}>{formatMoney(r.cashCents)}</td>
-                    <td className="a-num">{r.creditCents ? formatMoney(r.creditCents) : "—"}</td>
+                    <td className="a-num">
+                      {r.creditCents ? formatMoney(r.creditCents) : "—"}
+                      {r.inviteCreditCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCreditCents)} invite bonus, always store credit</div> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -99,7 +103,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                     {mine.map(({ p, tiktokHandle, igHandle, vanity }) => (
                       <tr key={p.id}>
                         <td>@{tiktokHandle ?? igHandle ?? vanity}</td>
-                        <td className="a-mute" style={{ fontSize: 13 }}>{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : "Earnings"}</td>
+                        <td className="a-mute" style={{ fontSize: 13 }}>{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : p.kind === "invite_bonus" ? "Invite bonus · store credit" : "Earnings"}</td>
                         <td style={{ fontSize: 13 }}>{METHOD[p.method] ?? p.method}{p.handle && p.method !== "store_credit" ? ` · ${p.handle}` : ""}</td>
                         <td className="a-num">{p.method === "store_credit" ? `${formatMoney(p.creditCents)} credit` : formatMoney(p.cashCents)}</td>
                         <td className={p.status === "failed" ? "a-warn" : p.status === "sent" ? "a-gold" : ""} style={{ fontSize: 13 }}>

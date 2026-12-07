@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, type IconProps } from "./key-icons";
+import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconGift, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, type IconProps } from "./key-icons";
 
 /** Home dashboard pieces that need a tap handler: the two big tiles, the quick actions and the Start here strip. */
 
@@ -16,7 +16,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-const ROW_ICONS = { link: IconLink, receipt: IconReceipt, bottle: IconBottle, hourglass: IconHourglass, clock: IconClock, banknote: IconBanknote, pot: IconPot } satisfies Record<string, (p: IconProps) => React.ReactNode>;
+const ROW_ICONS = { link: IconLink, receipt: IconReceipt, bottle: IconBottle, hourglass: IconHourglass, clock: IconClock, banknote: IconBanknote, pot: IconPot, gift: IconGift } satisfies Record<string, (p: IconProps) => React.ReactNode>;
 
 export interface HomeRow {
   icon: keyof typeof ROW_ICONS;
@@ -114,8 +114,12 @@ export function HomeTiles({
   );
 }
 
-/** Three round buttons with one-word labels: Copy link, Post, Invite (with Keys left as a badge). */
-export function QuickActions({ link, keys }: { link: string | null; keys: number }) {
+/**
+ * Three round buttons with one-word labels: Copy link, Post, Invite (with Keys left as a badge).
+ * `inviteBonus` is set only while the limited-time invite bonus is on: the amount ("$100") shows as a
+ * second gold badge on the other side of the orb, with a tiny "limited time" tag under the label.
+ */
+export function QuickActions({ link, keys, inviteBonus }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null }) {
   const [done, setDone] = useState(false);
   return (
     <div className="flex justify-around" style={{ gap: 8 }}>
@@ -155,8 +159,19 @@ export function QuickActions({ link, keys }: { link: string | null; keys: number
             {keys}
             <span className="k-sr"> {keys === 1 ? "Key" : "Keys"} left</span>
           </span>
+          {inviteBonus && (
+            <span className="h-badge" aria-hidden="true" style={{ right: "auto", left: -16, padding: "0 6px", background: "linear-gradient(100deg, #b48a3e, #f3dc9c 45%, #c39a4c 70%, #e9cd86)", boxShadow: "0 0 10px rgba(255,212,130,.55)" }}>
+              {inviteBonus.label}
+            </span>
+          )}
         </span>
         Invite
+        {inviteBonus && (
+          <span style={{ marginTop: -4, fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 9, letterSpacing: ".1em", textTransform: "uppercase", color: "#e6c780", whiteSpace: "nowrap" }}>
+            <span aria-hidden="true">Limited time</span>
+            <span className="k-sr">{inviteBonus.line}</span>
+          </span>
+        )}
       </Link>
     </div>
   );
