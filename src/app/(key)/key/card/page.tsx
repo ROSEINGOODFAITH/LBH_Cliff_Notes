@@ -4,17 +4,19 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
-import { IconAt, IconBag, IconBanknote, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, KeyIconDefs } from "@/components/key/key-icons";
+import { IconAt, IconBag, IconBanknote, IconBottle, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, KeyIconDefs } from "@/components/key/key-icons";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney, storeCreditValue } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
-import { getGiftBox, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
+import { getMonthScents, getPath, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
 import { CopyButton } from "@/components/key/key-client";
 import { GuideIcon } from "@/components/key/guide-icons";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
-import { requestGiftBoxAction, saveCardAction } from "../actions";
+import { claimVipBoxAction, pickScentAction, saveCardAction } from "../actions";
+import { ClaimBoxForm, ScentPickForm } from "@/components/key/path-parts";
+import { boxCount, findMonthScent, pathCopy } from "@/lib/key/path";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +24,20 @@ const ERR: Record<string, string> = {
   paypal: "PayPal needs an email address.",
   handle: "Keep at least one handle.",
   address: "We need a street, city and ZIP.",
-  boxaddress: "Add your ship-to address first, then ask for the box.",
+  boxaddress: "We need a street, city and ZIP to send your box.",
+  boxlocked: "Not unlocked yet. Keep selling: it opens on its own.",
+  scent: "Tap a scent first.",
+  scentaddress: "We need a street, city and ZIP to send your scent.",
 };
 
 /** Which row an error belongs to, so it opens with the message showing. */
-const ERR_ROW: Record<string, string> = { paypal: "c-pay", handle: "c-handles", address: "ship", boxaddress: "ship" };
+const ERR_ROW: Record<string, string> = { paypal: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent" };
 
-/** ok = gold check, fix = "Fix" badge (hoisted to the top), add = "Add" badge, none = nothing to do. */
+/** ok = gold check, fix = "Fix" badge (hoisted to the top), add = a badge ("Add" unless the row names its own, like "Pick" or "Claim"), none = nothing to do. */
 type RowState = "ok" | "fix" | "add" | "none";
 
 /** One row: icon, short label, current value, state. Tapping it opens its form in place (one row open at a time). */
-function Row({ id, icon, label, value, state, open, children }: { id: string; icon: ReactNode; label: string; value: ReactNode; state: RowState; open?: boolean; children: ReactNode }) {
+function Row({ id, icon, label, value, state, badge, open, children }: { id: string; icon: ReactNode; label: string; value: ReactNode; state: RowState; badge?: string; open?: boolean; children: ReactNode }) {
   return (
     <details id={id} name="card-row" className="c-row" open={open}>
       <summary>
@@ -43,7 +48,7 @@ function Row({ id, icon, label, value, state, open, children }: { id: string; ic
         </span>
         {state === "ok" && <Chk label="Done" />}
         {state === "fix" && <span className="c-badge c-fix">Fix</span>}
-        {state === "add" && <span className="c-badge">Add</span>}
+        {state === "add" && <span className="c-badge">{badge ?? "Add"}</span>}
         <IconChevron label="More" quiet size={18} tone="current" className="h-chev" style={{ color: "#8a6420" }} />
       </summary>
       <div className="c-body">{children}</div>
@@ -54,10 +59,10 @@ function Row({ id, icon, label, value, state, open, children }: { id: string; ic
 const Fix = () => <span className="k-fix">Needs a fix</span>;
 
 /** My Card: every row shows its state at a glance. Store credit "+25%" is one of the few places a percentage is allowed. */
-export default async function CardPage({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string }> }) {
+export default async function CardPage({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string; open?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
-  const [box, earnings, lounge, link] = await Promise.all([getGiftBox(member.id), memberEarnings(member.id), loungeUnread(member), mainLink(member)]);
+  const [path, scents, earnings, lounge, link] = await Promise.all([getPath(member.id), getMonthScents(), memberEarnings(member.id), loungeUnread(member), mainLink(member)]);
   const ship = (member.shipTo ?? {}) as Record<string, string | null>;
   const hasAddress = Boolean(ship.address1 && ship.city && ship.zip);
   const method = member.payoutMethod as PayoutMethod;
@@ -72,7 +77,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
     { id: "venmo", label: "Venmo", note: "Cash", icon: <IconPhone label="Paid to your phone" quiet size={22} tone="current" /> },
     { id: "store_credit", label: "Store credit", note: `+${bonus} in credit`, icon: <IconBag label="Store credit" quiet size={22} tone="current" /> },
   ];
-  const openRow = sp.err ? ERR_ROW[sp.err] : undefined;
+  const openRow = sp.err ? ERR_ROW[sp.err] : sp.open === "c-scent" || sp.open === "c-box" ? sp.open : undefined;
   const methodLabel = opts.find((o) => o.id === method)?.label ?? "Store credit";
   const handles = [member.tiktokHandle, member.igHandle].filter((h): h is string => Boolean(h)).map((h) => `@${h}`);
   const address = hasAddress ? `${ship.address1}, ${ship.city}` : null;
@@ -186,7 +191,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
     ),
   });
 
-  const shipState: RowState = !hasAddress ? "fix" : member.scentPick ? "ok" : "add";
+  const shipState: RowState = hasAddress ? "ok" : "fix";
   rows.push({
     key: "ship",
     state: shipState,
@@ -196,7 +201,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
         id="ship"
         icon={<IconPin label="Ship to" quiet size={20} />}
         label="Ship to"
-        value={address ? (member.scentPick ? address : "Pick your signature scent") : "No address yet"}
+        value={address ?? "No address yet"}
         state={shipState}
         open={openRow === "ship"}
       >
@@ -217,17 +222,6 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
               <input name={name} className="k-input" defaultValue={value ?? ""} autoComplete={ac} />
             </label>
           ))}
-          <label className="c-field">
-            Signature scent
-            <select name="scent" className="k-input" defaultValue={member.scentPick ?? ""}>
-              <option value="">Not picked yet</option>
-              {KEY_CONFIG.scents.map((x) => (
-                <option key={x.name} value={x.name}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <button type="submit" className="k-pill k-pill-sm" style={{ alignSelf: "flex-end" }}>
             Save
           </button>
@@ -236,25 +230,78 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
     ),
   });
 
-  const boxState: RowState = box ? "ok" : "add";
+  // Your path, stop 1: the scent we send. Skipped at onboarding? Pick it here (one per creator).
+  const copy = pathCopy();
+  const scentDone = path.scent.state !== "pick";
+  const scentShot = path.scent.state === "pick" ? null : findMonthScent(scents, path.scent.scent)?.image;
+  rows.push({
+    key: "scent",
+    state: scentDone ? "ok" : "add",
+    node: (
+      <Row
+        key="scent"
+        id="c-scent"
+        icon={<IconBottle label="Your scent" quiet size={20} />}
+        label="Your scent"
+        value={path.scent.state === "pick" ? "Not picked yet" : `${path.scent.scent} · ${path.scent.state === "sent" ? "sent" : "on its way"}`}
+        state={scentDone ? "ok" : "add"}
+        badge="Pick"
+        open={openRow === "c-scent"}
+      >
+        {path.scent.state === "pick" ? (
+          <ScentPickForm scents={scents} ship={ship} memberName={member.name} action={pickScentAction} />
+        ) : (
+          <div className="flex items-center" style={{ gap: 12 }}>
+            {scentShot && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="p-thumb" src={scentShot} alt="" width={64} height={64} />
+            )}
+            <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{path.scent.scent}</span>
+              <span style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>{path.scent.state === "sent" ? "Sent. On the House." : "On its way. On the House."}</span>
+            </span>
+          </div>
+        )}
+      </Row>
+    ),
+  });
+
+  // Your path, stop 2: the VIP Ulta box. Locked until the unlock count, then "Claim", then on its way / sent.
+  const box = path.box;
+  const boxMine = box.state === "on_its_way" || box.state === "sent";
   rows.push({
     key: "box",
-    state: boxState,
+    state: boxMine ? "ok" : box.state === "claim" ? "add" : "none",
     node: (
-      <Row key="box" id="c-box" icon={<IconGift label="Gift box" quiet size={20} />} label="Gift box" value={box ? (box.status === "sent" ? "Sent" : "On the list") : "Not asked for yet"} state={boxState} open={openRow === "c-box"}>
+      <Row
+        key="box"
+        id="c-box"
+        icon={<IconGift label={KEY_CONFIG.path.vipBoxName} quiet size={20} />}
+        label={KEY_CONFIG.path.vipBoxName}
+        value={box.state === "locked" ? `Locked · ${boxCount(box)} bottles` : box.state === "claim" ? "Unlocked" : box.state === "sent" ? "Sent" : "On its way"}
+        state={boxMine ? "ok" : box.state === "claim" ? "add" : "none"}
+        badge="Claim"
+        open={openRow === "c-box"}
+      >
         <div className="flex items-center" style={{ gap: 12 }}>
-          <Image src={KEY_CONFIG.giftBox.image} alt={KEY_CONFIG.giftBox.displayName} width={72} height={72} style={{ width: 72, height: 72, flexShrink: 0, borderRadius: 14, objectFit: "cover" }} />
+          <Image className="p-thumb p-thumb-cover" src={KEY_CONFIG.giftBox.image} alt="" width={128} height={128} style={{ width: 64, height: 64 }} />
           <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{KEY_CONFIG.giftBox.displayName}</span>
-            <span style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>{box ? (box.status === "sent" ? "Sent. Enjoy it." : "On the list. Ships soon.") : KEY_CONFIG.giftBox.contents}</span>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{box.state === "locked" ? copy.box.title : boxMine ? (box.state === "sent" ? "Sent. Enjoy it." : "On the list. Ships soon.") : "Unlocked. It's yours."}</span>
+            <span style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>{copy.boxDetail}</span>
           </span>
         </div>
-        {!box && (
-          <form action={requestGiftBoxAction} className="flex justify-end" style={{ marginTop: 10 }}>
-            <button type="submit" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px", whiteSpace: "nowrap", flexShrink: 0 }}>
-              Send me the box
-            </button>
-          </form>
+        {box.state === "locked" && (
+          <div className="flex items-center" style={{ gap: 10, marginTop: 10 }}>
+            <div role="progressbar" aria-label="Bottles sold toward your VIP box" aria-valuemin={0} aria-valuemax={box.goal} aria-valuenow={box.bottles} aria-valuetext={`${boxCount(box)} bottles`} className="k-bar" style={{ flex: 1 }}>
+              <div className="k-gold" style={{ width: `${box.progress * 100}%`, height: "100%", borderRadius: 9999 }} />
+            </div>
+            <b style={{ fontSize: 13, whiteSpace: "nowrap" }}>{boxCount(box)}</b>
+          </div>
+        )}
+        {box.state === "claim" && (
+          <div style={{ marginTop: 12 }}>
+            <ClaimBoxForm ship={ship} memberName={member.name} action={claimVipBoxAction} back="card" />
+          </div>
         )}
       </Row>
     ),
@@ -289,7 +336,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             </span>
           )}
         </div>
-        {sp.saved && <Notice tone="ok">{sp.saved === "box" ? "Your gift box is on the list. We'll ship it soon." : "Saved."}</Notice>}
+        {sp.saved && <Notice tone="ok">{sp.saved === "box" ? "Your VIP box is on the list. We'll ship it soon." : sp.saved === "scent" ? "Your scent is on the list. We'll send it soon." : "Saved."}</Notice>}
         {sp.err && <Notice tone="warn">{ERR[sp.err] ?? "Something went wrong. Try again."}</Notice>}
 
         {/* Anything that needs a fix comes first, in its own gold-ringed group. */}

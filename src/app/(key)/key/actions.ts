@@ -17,10 +17,12 @@ import {
   getDrop,
   getMemberByClerkId,
   getOrCreateDraftPost,
-  requestGiftBox,
+  claimVipBox,
+  requestScent,
   savePostUrl,
   shipToComplete,
   updateMember,
+  updateWaitingShipTo,
 } from "@/lib/key/service";
 import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
 import { assignPresetOrVanity } from "@/lib/key/prebuilt-service";
@@ -103,20 +105,27 @@ export async function onboardHandlesAction(fd: FormData) {
   redirect("/key/onboarding?step=2");
 }
 
-/** Step 2 · Your gift box ("Send me the box" / "Skip for now"). */
-export async function onboardGiftBoxAction(fd: FormData) {
+/**
+ * Step 2 · Pick your scent. One of this month's scents plus a ship-to address
+ * puts a request on the "Scents to send" list. "Not now" skips it: nothing is
+ * created, and they can pick later from My Card.
+ */
+export async function onboardScentAction(fd: FormData) {
   const member = await onboardingMember();
-  const wantsBox = s(fd, "box") === "yes";
-  if (wantsBox) {
+  const skip = s(fd, "skip") === "1";
+  if (!skip) {
+    const scent = s(fd, "scent");
+    const back = (err: string) => redirect(`/key/onboarding?step=2&err=${err}${scent ? `&scent=${encodeURIComponent(scent)}` : ""}`);
+    if (!scent) back("scent");
     const shipTo = shipToFrom(fd);
-    if (!shipToComplete(shipTo)) redirect("/key/onboarding?step=2&err=address");
+    if (!shipToComplete(shipTo)) back("address");
     await updateMember(member.id, { shipTo });
-    const res = await requestGiftBox(member, shipTo, "onboarding");
-    if (!res.ok) redirect("/key/onboarding?step=2&err=address");
+    const res = await requestScent(member, scent, shipTo, "onboarding");
+    if (!res.ok) back(res.reason);
   }
   const fresh = (await getMemberByClerkId(member.clerkUserId!)) ?? member;
   const word = await assignPresetOrVanity(fresh); // a pre-built member gets the code they already use; everyone else the usual pick
-  await updateMember(member.id, { onboardingStep: 3 });
+  await updateMember(member.id, { onboardingStep: Math.max(member.onboardingStep, 3) });
   redirect(word ? "/key/onboarding?step=3" : "/key/onboarding?step=3&err=word");
 }
 
@@ -127,10 +136,19 @@ export async function changeWordAction(fd: FormData) {
   redirect(res.ok ? "/key/onboarding?step=3" : `/key/onboarding?step=3&change=1&err=${encodeURIComponent(res.reason ?? "Try another word.")}`);
 }
 
+/** Step 3 · Here's your Code → on to the last screen, "Your path". */
+export async function onboardCodeAction() {
+  const member = await onboardingMember();
+  if (!member.vanity) redirect("/key/onboarding?step=3&err=word");
+  await updateMember(member.id, { onboardingStep: Math.max(member.onboardingStep, 4) });
+  redirect("/key/onboarding?step=4");
+}
+
+/** Step 4 · Your path → "Enter the House". */
 export async function finishOnboardingAction() {
   const member = await onboardingMember();
   if (!member.vanity) redirect("/key/onboarding?step=3&err=word");
-  await updateMember(member.id, { status: "active", onboardingStep: 4 });
+  await updateMember(member.id, { status: "active", onboardingStep: 5 });
   (await cookies()).delete(INVITE_COOKIE);
   redirect("/key");
 }
@@ -185,21 +203,47 @@ export async function saveCardAction(fd: FormData) {
   } else if (section === "ship") {
     const shipTo = shipToFrom(fd);
     if (!shipToComplete(shipTo)) redirect("/key/card?err=address");
-    const scent = s(fd, "scent");
-    await updateMember(member.id, { shipTo, scentPick: scent && KEY_CONFIG.scents.some((x) => x.name === scent) ? scent : member.scentPick });
+    await updateMember(member.id, { shipTo });
+    // Anything still waiting to ship (their scent, their VIP box) goes to the new address.
+    await updateWaitingShipTo(member.id, shipTo);
   }
   revalidatePath("/key/card");
   redirect("/key/card?saved=1");
 }
 
-/** Skipped the gift box at onboarding? Ask for it later from My Card. */
-export async function requestGiftBoxAction() {
+/** Skipped "Pick your scent" at onboarding? Pick it later from My Card. One scent per creator. */
+export async function pickScentAction(fd: FormData) {
   const { member } = await requireKeyMember();
-  const shipTo = (member.shipTo ?? null) as ShipTo | null;
-  if (!shipToComplete(shipTo)) redirect("/key/card?err=boxaddress#ship");
-  await requestGiftBox(member, shipTo, "card");
+  const shipTo = shipToFrom(fd);
+  if (!s(fd, "scent")) redirect("/key/card?err=scent#c-scent");
+  if (!shipToComplete(shipTo)) redirect("/key/card?err=scentaddress#c-scent");
+  await updateMember(member.id, { shipTo });
+  const res = await requestScent(member, s(fd, "scent"), shipTo, "card");
+  if (!res.ok) redirect(`/key/card?err=${res.reason === "scent" ? "scent" : "scentaddress"}#c-scent`);
   revalidatePath("/key/card");
-  redirect("/key/card?saved=box");
+  revalidatePath("/key");
+  redirect("/key/card?saved=scent");
+}
+
+/**
+ * "Claim your VIP box" (Home → /key/path, or My Card). The address is
+ * confirmed here; the unlock count and the one-box rule are checked on the
+ * server inside claimVipBox, so a stale or edited screen cannot open it early
+ * and a double tap cannot ask twice.
+ */
+export async function claimVipBoxAction(fd: FormData) {
+  const { member } = await requireKeyMember();
+  const back = s(fd, "back") === "card" ? "card" : "path";
+  const to = (q: string) => redirect(back === "card" ? `/key/card?${q}#c-box` : `/key/path?${q}#p-box`);
+  const typed = shipToFrom(fd);
+  const shipTo = shipToComplete(typed) ? typed : ((member.shipTo ?? null) as ShipTo | null);
+  const res = await claimVipBox(member, shipTo, back);
+  if (!res.ok) to(res.reason === "locked" ? "err=boxlocked" : "err=boxaddress");
+  if (shipToComplete(typed)) await updateMember(member.id, { shipTo: typed });
+  revalidatePath("/key/card");
+  revalidatePath("/key/path");
+  revalidatePath("/key");
+  to("saved=box");
 }
 
 /* ---------------------------------------------------------------- share */

@@ -1,6 +1,6 @@
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { listMembers } from "@/lib/key/service";
+import { listMembers, vipBoxByMember } from "@/lib/key/service";
 import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } from "@/lib/key/prebuilt";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
@@ -15,8 +15,16 @@ export const dynamic = "force-dynamic";
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, pre] = await Promise.all([listMembers(), prebuildMaps()]);
+  const [rows, boxes, pre] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps()]);
   const std = { link: rateLabel(KEY_CONFIG.commissionRate), ulta: rateLabel(KEY_CONFIG.ultaReceiptCommissionRate) };
+  const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
+  /** How close a member is to the VIP Ulta box: "3 of 5", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
+  const vip = (id: string, bottles: number) => {
+    const status = boxes.get(id);
+    if (status === "sent") return "sent";
+    if (status === "requested") return "asked";
+    return bottles >= goal ? "unlocked" : `${Math.max(0, bottles)} of ${goal}`;
+  };
   return (
     <KeyAdminShell active="/key-admin/members" eyebrow="Members & Keys" msg={sp.msg} title={<>Members <span className="k-it">&amp; Keys.</span></>}>
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
@@ -30,8 +38,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 1180 }}>
-            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>Their rate</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
+          <table style={{ minWidth: 1260 }}>
+            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th>Their rate</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map((m) => {
                 const built = pre.byMember.get(m.id);
@@ -61,6 +69,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <td className="a-mute k-mono" style={{ fontSize: 12 }}>{m.vanity ? `/${m.vanity}` : "—"}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(m.joinedAt)}</td>
                   <td className="a-num">{m.lifetimeBottles.toLocaleString("en-US")}</td>
+                  <td className="a-mute" style={{ fontSize: 13, whiteSpace: "nowrap" }}>{vip(m.id, m.lifetimeBottles)}</td>
                   <td>
                     {/* The key puts the saved rates back in the boxes after a save or a refused one (the message changes). */}
                     <form key={sp.msg ?? ""} action={memberRatesAction} className="flex items-end" style={{ gap: 8 }}>

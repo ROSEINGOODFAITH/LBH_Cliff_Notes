@@ -1,6 +1,7 @@
 import "./home.css";
 import { Cap, KeyShell } from "@/components/key/key-ui";
 import { IconKey, KeyIconDefs } from "@/components/key/key-icons";
+import { PathStrip } from "@/components/key/path-strip";
 import { BigWinCard, BonusCard, InviteRow, LoungeRow } from "@/components/key/home-cards";
 import { HomeTiles, QuickActions, StartHere, type HomeRow } from "@/components/key/home-client";
 import { KEY_CONFIG } from "@/lib/key/config";
@@ -84,6 +85,7 @@ export default async function KeyHome() {
         />
         {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} />}
       </section>
+      <PathStrip member={member} />
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>
         <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />

@@ -49,8 +49,8 @@ every screen, calculator and ledger follows.
 Creators never see percentages or formulas, except on "The details" (`/key/details`), the
 "10% off" line on the code screen, "+25%" on My Card, the pot's 5% wherever the pot is
 explained (Army, Home, The details, the invite page), the Submit tracker ("You earn 15%" on
-orders, "You earn 25%" on Ulta receipts), and the gift box step of onboarding (link 15% vs
-Ulta receipt 25%, and the $200 in-store video bonus).
+orders, "You earn 25%" on Ulta receipts). The path screens (Pick your scent, Your path, the
+Home strip, My Card) show counts and dollars only: "2 of 5" and the $200 in-store video bonus.
 
 ## Heads-up before you push
 
@@ -70,6 +70,10 @@ Ulta receipt 25%, and the $200 in-store video bonus).
    email to that person. To stop it, set **`KEY_EMAIL=off`**. See "Approving the waitlist".
 5. Pushing also applies `drizzle/0011_key_approval_email.sql`: eight new columns and one index
    on `key_invites`, nothing removed. Safe on a database that already has rows.
+6. Pushing also applies `drizzle/0016_key_scent_path.sql` (see "Scent-first onboarding and
+   Your path"): three new columns on `key_gift_box_requests`, one new table, and the
+   one-request-per-member index becomes one-per-member-per-kind. No row is changed or removed.
+   Gift box requests made before it are kept as VIP box requests.
 
 ## 1. What is live vs mock
 
@@ -80,7 +84,7 @@ default, and always in tests). The Command Center shows which is which at the bo
 |---|---|---|
 | Shopify order + refund webhooks | `SHOPIFY_WEBHOOK_SECRET` | Webhook returns 503, so no sales are attributed |
 | Shopify discount codes (creator + per-post, 10% off; disable / rotate) | `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN` | Code is saved in the app only. Codes list says "mock" / "not yet" |
-| Gift-box draft order | same Shopify vars (+ optional `KEY_GIFT_BOX_VARIANT_ID`) | No draft order. Ship from the Gift boxes list and mark sent |
+| Draft order for a scent or a VIP box | same Shopify vars (+ optional `KEY_GIFT_BOX_VARIANT_ID` for the box; a scent uses the variant ID saved with it in "This month's scents") | No draft order, nothing created in Shopify. Ship from the Ship list and mark sent |
 | Store credit payouts | same Shopify vars **and** live payouts on | Item is "ready — pay by hand" |
 | PayPal + Venmo payouts | `KEY_PAYOUTS_LIVE=true` + `PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET` | Every item is "ready — pay by hand" |
 | Receipt reader | `ANTHROPIC_API_KEY` | Shopper types the receipt details. Incomplete ones go to review |
@@ -109,7 +113,7 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
 | `KEY_ALERT_EMAIL` | Where the quarter-end alert goes. Owner only: it shows the 5% and every share. Optional: if empty it goes to the first email in `teamEmails` in `brand.config.ts`. Several addresses can be separated by commas |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
-| `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
+| `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX (the VIP Ulta box). Optional |
 | `KEY_PAYOUTS_LIVE` | Must be exactly `true` for money to move |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | PayPal app with **Payouts** enabled (covers PayPal and Venmo) |
 | `PAYPAL_ENV` | `sandbox` to test. Anything else = live |
@@ -131,6 +135,8 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
   `emailed_at`) and what its link does at sign-up (`link_kind`, `link_note`,
   `clerk_invitation_id`, `clerk_invitation_url`). Adds only; existing waitlist invites are
   linked to their application.
+- `drizzle/0016_key_scent_path.sql` — scent-first onboarding and Your path. See the section
+  with that name for what it does and why it is safe.
 - The pot (Dec 2026) needs **no migration**. The pot is computed from the sales ledger, and
   the top-up reuses the existing `key_bonus_pools.amount_cents` column (empty = $0). A
   quarter gets a row there only when you save a top-up or approve it.
@@ -189,10 +195,11 @@ that hits the CRM is sent to `/key`, or gets a 403 on API calls.
    "They'll be asked for a code when they make their login."
 
 What the approved person does: taps **Open your Key** → makes a password (email already
-filled in and already proven) → gift box → "Here's your Code" → Home. No pitch screen, no
-code email, and no "Create Your Profile" step: the handle from their application is saved
-for them (they can fix it or add the other one on My Card). A member's own "Share Key" link
-keeps the old path: pitch screen, sign-up with a code, and all three onboarding steps.
+filled in and already proven) → Pick your scent → "Here's your Code" → Your path → Home
+(three steps). No pitch screen, no code email, and no "Create Your Profile" step: the handle
+from their application is saved for them (they can fix it or add the other one on My Card).
+A member's own "Share Key" link keeps the longer path: pitch screen, sign-up with a code,
+then four steps (handles, scent, code, path).
 
 - **Resend** makes a fresh link and emails that one. The earlier link stops working (and its
   Clerk invitation is cancelled), so there is always exactly one working link. Someone who
@@ -359,13 +366,78 @@ and the $200 in-store video callout beside it.
   with Shopify in mock mode it reads "ready — pay by hand".
 - It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the pot.
 
-**The guide**: `/key/guide` ("What not to do"), linked from the gift box step, Submit and My
-Card. All of its copy is in `src/lib/key/guide.ts`.
+**The guide**: `/key/guide` ("What not to do"), linked from the last onboarding screen
+("Your path"), Submit and My Card. All of its copy is in `src/lib/key/guide.ts`.
 
 **Migrations**: `drizzle/0013_key_instore_videos.sql` creates one new table,
 `key_instore_videos`, and two indexes. `drizzle/0014_key_invite_bonuses.sql` creates
 `key_invite_bonuses` with its indexes and adds one nullable column, `buyer_flags`, to
 `key_attributed_orders`. Both only add, can run twice, and change no existing row.
+
+## 11. Scent-first onboarding and Your path
+
+David's rule (Dec 2026). One path with three stops, shown the same way in onboarding, on
+Home, on My Card, on The details and in the approval email:
+
+1. **Pick your scent.** We send it.
+2. **Sell 5 bottles.** Your VIP Ulta box unlocks.
+3. **Film inside Ulta.** $200 per approved video. Only approved videos are paid. (Open from
+   day one; the flow itself is on Submit, section 10.)
+
+**What the creator does**
+
+- Onboarding step "Pick your scent" replaces the gift box step: four scent cards, a ship-to
+  address, Continue. "Not now" skips it; they can pick later from My Card until they have one.
+  One scent per creator. They can change the pick until it is marked sent.
+- The last onboarding screen is "Your path" (the three stops). The button there is "Enter the
+  House". A waitlist approval sees three steps; a Share Key invitee sees four.
+- Home shows a compact "Your path" strip under the top section. A tap opens `/key/path`, the
+  same three stops in full. At 5 bottles the strip turns gold with "Claim your VIP box".
+  Once the scent is on its way, the box is claimed and the in-store video is approved, the
+  strip shrinks to one line.
+- My Card has two rows: "Your scent" and "VIP Ulta box". The old "Signature scent" picker in
+  the Ship to row is gone (the scent they pick is saved in its place).
+
+**The rules, as built**
+
+- The VIP Ulta box is the LBH TRAVELER GIFT BOX (5 traveler sprays + 1 stick fragrance). It
+  unlocks at **5 lifetime Bottles Sold** (`path.vipBoxUnlockBottles` in
+  `src/lib/key/config.ts`). The count is the leaderboard's: credited sales only (held ones do
+  not count), net of refunds, Ulta receipts included.
+- Claiming confirms the address and adds one request to "VIP boxes to send". The server
+  checks the count at that moment, and the database allows one box per member, so a stale
+  screen cannot open it early and a double tap cannot ask twice.
+- Anyone who asked for the gift box before this change keeps it as a VIP box that is already
+  theirs: it stays on the list (or stays "sent"), and they are never asked to unlock it.
+- Changing the address on My Card also changes it on anything still waiting to ship.
+- All of the words and numbers come from config through `src/lib/key/path.ts`. A test fails
+  if a screen types in "5 bottles", "$200" or a rate.
+
+**Back Room → Ship list** (the old "Gift boxes" page, same address)
+
+- **Scents to send** and **VIP boxes to send**: member, what to send, address, the day they
+  asked (Pacific), **Mark sent**. With Shopify in mock mode nothing is created in Shopify:
+  ship from the list. When Shopify is live a "Create draft order" button appears, as before.
+- **Sent**: everything marked sent.
+- **This month's scents**: the four scents on "Pick your scent" (name, bottle picture, optional
+  Shopify variant ID). Starts as Cannoli, E-Mochi, Not Vanilla, Pulse (from config). What you
+  save replaces it for the next person; requests already made keep their scent.
+- **Members & Keys** has a "VIP box" column: "3 of 5", "unlocked", "asked" or "sent".
+
+**Migration**: `drizzle/0016_key_scent_path.sql`. `key_gift_box_requests` gets `kind`
+(default `vip_box`, so every existing row becomes a VIP box request), `scent` and
+`scent_variant_id`; the unique index on member becomes unique on member + kind (the new one
+is created first, then the old index is dropped; an index holds no data); and a new, empty
+table `key_month_scents` is created. It only touches `key_*` tables, deletes and rewrites no
+row, and can run twice. Its journal `when` is later than 0013 and 0014 on purpose: drizzle
+skips a migration whose `when` is older than the newest one already applied, so any
+migration added after this one needs a later `when` again. Like 0013 and 0014 it is written by hand
+and has no snapshot file (`drizzle/meta` snapshots stop at 0011), so `npm run db:generate`
+would currently try to re-create these tables and columns: keep writing migrations by hand,
+or bring the snapshot up to date first.
+
+**Bottle pictures**: `public/key/scents/` (four files copied from the website's
+`public/lp/ulta-v2/` set). Nothing is loaded from another site.
 
 ## Checks
 

@@ -973,7 +973,13 @@ export const keyBonusPools = pgTable(
   (t) => ({ periodUnique: uniqueIndex("key_bonus_pools_period_unique").on(t.period) }),
 );
 
-/** Gift boxes to send: one LBH TRAVELER GIFT BOX request per member (onboarding or later from My Card). */
+/**
+ * The ship list: things Laurel Bath House sends a member, one row per request.
+ *   kind 'scent'   → the scent they picked at onboarding (or later from My Card): `scent` says which.
+ *   kind 'vip_box' → the VIP Ulta box (LBH TRAVELER GIFT BOX), claimed once they have sold enough bottles.
+ * One of each per member (unique on member + kind). Rows from before Dec 2026 had no kind: they were
+ * gift box requests and read as 'vip_box' (the column default), so nobody loses a box they asked for.
+ */
 export const keyGiftBoxRequests = pgTable(
   "key_gift_box_requests",
   {
@@ -981,9 +987,12 @@ export const keyGiftBoxRequests = pgTable(
     memberId: uuid("member_id")
       .notNull()
       .references(() => keyMembers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("vip_box"), // scent | vip_box
+    scent: text("scent"), // kind 'scent': the scent's name when they picked it
+    scentVariantId: text("scent_variant_id"), // kind 'scent': the Shopify variant on file for that scent when they picked it (optional)
     status: text("status").notNull().default("requested"), // requested | sent | cancelled
     shipTo: jsonb("ship_to").notNull(),
-    requestedFrom: text("requested_from").notNull().default("onboarding"), // onboarding | card
+    requestedFrom: text("requested_from").notNull().default("onboarding"), // onboarding | card | path
     shopifyDraftOrderId: text("shopify_draft_order_id"),
     shopifyDraftOrderName: text("shopify_draft_order_name"),
     note: text("note"),
@@ -992,10 +1001,24 @@ export const keyGiftBoxRequests = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
-    memberUnique: uniqueIndex("key_gift_box_requests_member_unique").on(t.memberId),
+    memberKindUnique: uniqueIndex("key_gift_box_requests_member_kind_unique").on(t.memberId, t.kind),
     statusIdx: index("key_gift_box_requests_status_idx").on(t.status),
   }),
 );
+
+/**
+ * This month's scents: the (up to four) scents the "Pick your scent" screen offers, set by David in
+ * the Back Room. One row per slot. While the table is empty the app shows the starting list in
+ * config.ts (path.monthScents).
+ */
+export const keyMonthScents = pgTable("key_month_scents", {
+  slot: integer("slot").primaryKey(), // 1..4, the order on the screen
+  name: text("name").notNull(),
+  image: text("image"), // a file under /public (e.g. /key/scents/cannoli.webp) or an https address
+  shopifyVariantId: text("shopify_variant_id"), // optional: used for the draft order when Shopify is live
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * In-store video bonus: a creator marks a post "Filmed inside Ulta" and picks

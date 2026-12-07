@@ -1,0 +1,81 @@
+/* THE KEY — "Your path": Pick your scent, the three stops, the Home strip. Scoped under .key-app.
+   Imported by the path components themselves (path-parts.tsx, path-strip.tsx), so no page has to. */
+
+/* ---- scent cards: two by two, the picked one gets the gold ring and a check ---- */
+.key-app .p-scents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.key-app .p-scent {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 150px; padding: 12px 8px 12px;
+  border-radius: 20px; background: var(--k-greige-2); border: 1.5px solid transparent; cursor: pointer; text-align: center;
+  -webkit-tap-highlight-color: transparent; transition: box-shadow .15s ease, background .15s ease;
+}
+.key-app .p-scent img { display: block; width: 100%; height: 132px; object-fit: contain; }
+.key-app .p-scent-sm { min-height: 0; padding: 8px 6px 10px; }
+.key-app .p-scent-sm img { height: 96px; }
+.key-app .p-scent-name { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-size: 23px; line-height: 26px; color: var(--k-ink); overflow-wrap: anywhere; }
+.key-app .p-scent-sm .p-scent-name { font-size: 20px; line-height: 22px; }
+.key-app .p-scent .k-chk { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; opacity: 0; transform: scale(.6); transition: opacity .12s ease, transform .12s ease; }
+.key-app input:checked + .p-scent { background: #f5f1ea; border-color: #c39a4c; box-shadow: 0 0 0 1.5px #c39a4c, 0 0 20px rgba(255,212,130,.7); }
+.key-app input:checked + .p-scent .k-chk { opacity: 1; transform: none; }
+.key-app input:focus-visible + .p-scent { outline: 2px solid #c39a4c; outline-offset: 2px; }
+
+/* ---- "Not now": a quiet toggle. On: the cards dim, the address goes away, one line says what happens next ---- */
+.key-app .p-skip { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 500; color: var(--k-ink-2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
+.key-app .p-skip .k-chk { display: none; }
+.key-app input:checked + .p-skip { text-decoration: none; font-weight: 600; color: var(--k-ink); }
+.key-app input:checked + .p-skip .k-chk { display: inline-flex; }
+.key-app input:focus-visible + .p-skip { outline: 2px solid #c39a4c; outline-offset: 2px; border-radius: 9999px; }
+.key-app .p-skip-note { display: none; }
+.key-app .p-form:has(.p-skip-box:checked) .p-ship { display: none; }
+.key-app .p-form:has(.p-skip-box:checked) .p-skip-note { display: block; }
+.key-app .p-form:has(.p-skip-box:checked) .p-scents { opacity: .4; }
+
+/* ---- the three stops, joined by a line ---- */
+.key-app .p-stops { position: relative; display: flex; flex-direction: column; margin: 0; padding: 0 14px; list-style: none; border-radius: 20px; background: var(--k-greige-2); }
+.key-app .p-stop { position: relative; }
+.key-app .p-stop + .p-stop { border-top: 1px solid var(--k-line-2); }
+/* the connecting line runs behind the round icons, from the first to the last */
+.key-app .p-stop::before { content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: #c9b78f; }
+.key-app .p-stop:first-child::before { top: 38px; }
+.key-app .p-stop:last-child::before { bottom: auto; height: 38px; }
+.key-app .p-stop.is-done::before, .key-app .p-stop.is-done + .p-stop::before { background: #b48a3e; }
+.key-app .p-stop > details > summary { position: relative; display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 10px 0; -webkit-tap-highlight-color: transparent; }
+.key-app .p-orb { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 9999px; background: #141210; border: 1px solid #c39a4c; }
+.key-app .p-orb .k-chk { position: absolute; right: -5px; bottom: -4px; width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--k-greige-2); }
+.key-app .p-orb.is-gold { border: 0; box-shadow: 0 0 16px rgba(255,212,130,.75); background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px), linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f); color: #2a1e08; }
+.key-app .p-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.key-app .p-title { font-size: 16px; font-weight: 600; line-height: 21px; }
+.key-app .p-sub { font-size: 14px; line-height: 19px; color: var(--k-ink-2); }
+.key-app .p-note { margin-top: 3px; color: var(--k-gold-deep); letter-spacing: .1em; line-height: 14px; }
+.key-app .p-chip { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 30px; padding: 0 11px 0 8px; border-radius: 9999px; background: #141210; color: #e6c780; font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.key-app .p-chip.is-plain { padding: 0 11px; }
+.key-app .p-chip.is-gold { background: linear-gradient(135deg, #9c7633, #f3dc9c 50%, #b48a3e); color: #2a1e08; }
+.key-app .p-stop details[open] > summary .h-chev, .key-app .p-stop details[open] > summary .p-chev { transform: rotate(180deg); }
+.key-app .p-chev { transition: transform .15s ease; }
+.key-app .p-body { padding: 0 0 14px 56px; font-size: 14px; line-height: 20px; color: var(--k-ink-2); }
+.key-app .p-thumb { display: block; flex-shrink: 0; width: 64px; height: 64px; border-radius: 14px; background: #f5f1ea; object-fit: contain; }
+.key-app .p-thumb-cover { object-fit: cover; }
+/* forms that sit inside a stop or a My Card row */
+.key-app .p-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--k-mute); }
+.key-app .p-field .k-input { height: 48px; border-radius: 12px; background: #f5f1ea; font-size: 16px; }
+
+/* ---- Home: the compact strip ---- */
+.key-app .p-strip { display: block; margin: 18px 24px 0; padding: 12px 14px 12px; border-radius: 20px; background: var(--k-greige-2); color: var(--k-ink); }
+.key-app .p-strip.is-claim { box-shadow: inset 0 0 0 1.5px #c39a4c, 0 0 22px rgba(255,212,130,.7); }
+.key-app a.p-strip-go, .key-app a.p-strip-go:hover { display: block; color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.key-app .p-strip-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; color: var(--k-gold-deep); }
+.key-app .p-cells { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
+.key-app .p-rail { position: absolute; top: 21px; left: 16.667%; width: 33.333%; height: 2px; background: #c9b78f; }
+.key-app .p-rail + .p-rail { left: 50%; }
+.key-app .p-rail.is-done { background: #b48a3e; }
+.key-app .p-cell { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 0 2px; text-align: center; }
+.key-app .p-cell .p-orb .k-chk { box-shadow: 0 0 0 2px var(--k-greige-2); }
+.key-app .p-cell-val { max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.key-app .p-cell-cap { color: var(--k-mute); font-size: 9px; letter-spacing: .1em; line-height: 12px; text-wrap: balance; }
+.key-app .p-strip .k-pill { margin-top: 12px; height: 50px; }
+/* all three behind them: one quiet line */
+.key-app .p-strip.is-done { padding: 0 14px; }
+.key-app .p-strip.is-done .p-strip-go { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .key-app .p-scent, .key-app .p-scent .k-chk, .key-app .p-chev { transition: none; }
+}

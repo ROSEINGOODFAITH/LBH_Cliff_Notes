@@ -461,3 +461,16 @@ export function IconOpen(p: IconProps) {
     </Svg>
   );
 }
+
+/* ---- Your path (appended) ---- */
+
+/** A video camera: film a video (the in-store Ulta video on "Your path"). */
+export function IconVideo(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="2.75" y="6.5" width="12.5" height="11" rx="2.25" />
+      <path d="M15.25 10.4l5.1-2.9a.6.6 0 0 1 .9.52v7.96a.6.6 0 0 1-.9.52l-5.1-2.9" />
+      <path d="M6.25 10h2.5" />
+    </Svg>
+  );
+}
