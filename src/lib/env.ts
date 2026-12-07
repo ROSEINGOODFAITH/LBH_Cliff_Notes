@@ -50,8 +50,16 @@ const envSchema = z.object({
   // ---- THE KEY (creator army) ----
   SHOPIFY_WEBHOOK_SECRET: z.string().min(1).optional(), // verifies orders/paid + refunds/create
   BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(), // Vercel Blob for receipt photos
-  KEY_LOUNGE_URL: z.string().url().optional(),
-  KEY_MOCK: z.string().optional(), // "1" = adapters never touch the network
+  KEY_MOCK: z.string().optional(), // "1" = every Key adapter stays a mock (never touches the network)
+  KEY_PAYOUTS_LIVE: z.string().optional(), // must be exactly "true" for money to move
+  PAYPAL_CLIENT_ID: z.string().min(1).optional(), // PayPal Payouts API (PayPal + Venmo)
+  PAYPAL_CLIENT_SECRET: z.string().min(1).optional(),
+  PAYPAL_ENV: z.string().optional(), // "sandbox" for testing; anything else = live
+  KEY_GIFT_BOX_VARIANT_ID: z.string().min(1).optional(), // Shopify variant for LBH TRAVELER GIFT BOX draft orders
+  KEY_INSTAGRAM_OEMBED_TOKEN: z.string().min(1).optional(), // Meta token for the Instagram #ad check
+  KEY_AD_CHECK: z.string().optional(), // "off" disables the TikTok oEmbed #ad check
+  KEY_OCR_MODEL: z.string().optional(), // Claude model for receipt reading
+  KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links)
 });
 
 export type Env = z.infer<typeof envSchema>;

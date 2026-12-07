@@ -1,0 +1,344 @@
+/**
+ * Shopify Admin GraphQL adapter for The Key.
+ * REAL: when SHOPIFY_STORE_DOMAIN + SHOPIFY_ADMIN_TOKEN are set. MOCK otherwise.
+ *
+ *  - create the creator's discount code and per-post codes (10% off, per-post expiry)
+ *  - deactivate a code (disable / rotate)
+ *  - create the gift-box draft order
+ *  - issue store credit
+ *
+ * The request builders and response parsers are pure and unit tested with
+ * fixtures (tests/key-adapters.test.ts). The network is never tested.
+ */
+import { KEY_CONFIG } from "../config";
+import { centsToDecimal } from "../money";
+import { envSet, keyMockMode, timedFetch } from "./mode";
+
+export interface GqlRequest {
+  query: string;
+  variables: Record<string, unknown>;
+}
+
+export interface ShipTo {
+  name?: string | null;
+  address1?: string | null;
+  address2?: string | null;
+  city?: string | null;
+  province?: string | null;
+  zip?: string | null;
+  country?: string | null;
+}
+
+/* ------------------------------------------------------------ discount codes */
+
+export interface DiscountInput {
+  code: string;
+  /** 0.1 = 10% off. */
+  percentOff: number;
+  startsAt: Date;
+  /** Per-post codes end 30 days after creation; null = no end. */
+  endsAt: Date | null;
+  title?: string;
+}
+
+export function discountCreateRequest(d: DiscountInput): GqlRequest {
+  return {
+    query: `mutation KeyDiscountCreate($basicCodeDiscount: DiscountCodeBasicInput!) {
+  discountCodeBasicCreate(basicCodeDiscount: $basicCodeDiscount) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: {
+      basicCodeDiscount: {
+        title: d.title ?? `The Key · ${d.code}`,
+        code: d.code,
+        startsAt: d.startsAt.toISOString(),
+        endsAt: d.endsAt ? d.endsAt.toISOString() : null,
+        customerSelection: { all: true },
+        customerGets: { value: { percentage: d.percentOff }, items: { all: true } },
+        appliesOncePerCustomer: false,
+        combinesWith: { shippingDiscounts: true, orderDiscounts: false, productDiscounts: false },
+      },
+    },
+  };
+}
+
+export function discountDeactivateRequest(id: string): GqlRequest {
+  return {
+    query: `mutation KeyDiscountDeactivate($id: ID!) {
+  discountCodeDeactivate(id: $id) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: { id },
+  };
+}
+
+type UserError = { field?: string[] | null; code?: string | null; message: string };
+
+export interface ParsedMutation {
+  ok: boolean;
+  id: string | null;
+  message: string;
+  /** The code already exists in Shopify — safe to treat as created. */
+  alreadyExists?: boolean;
+}
+
+function topErrors(json: unknown): string | null {
+  const errs = (json as { errors?: Array<{ message?: string }> | string } | null)?.errors;
+  if (!errs) return null;
+  return typeof errs === "string" ? errs : errs.map((e) => e.message ?? "error").join("; ");
+}
+
+function payloadOf<T>(json: unknown, key: string): T | null {
+  return ((json as { data?: Record<string, unknown> } | null)?.data?.[key] as T | undefined) ?? null;
+}
+
+export function parseDiscountMutation(json: unknown, key: "discountCodeBasicCreate" | "discountCodeDeactivate"): ParsedMutation {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, message: top };
+  const p = payloadOf<{ codeDiscountNode?: { id?: string } | null; userErrors?: UserError[] }>(json, key);
+  if (!p) return { ok: false, id: null, message: "Empty response from Shopify." };
+  const errs = p.userErrors ?? [];
+  if (errs.length) {
+    const taken = errs.some((e) => e.code === "TAKEN" || /must be unique|already been taken/i.test(e.message));
+    return { ok: false, id: null, message: errs.map((e) => e.message).join("; "), alreadyExists: taken };
+  }
+  const id = p.codeDiscountNode?.id ?? null;
+  return { ok: Boolean(id), id, message: id ? "ok" : "Shopify returned no discount id." };
+}
+
+/* ------------------------------------------------------------ gift box order */
+
+export interface GiftBoxInput {
+  email: string | null;
+  shipTo: ShipTo;
+  memberNo: number;
+  handle: string | null;
+  /** Shopify variant GID for the LBH TRAVELER GIFT BOX (KEY_GIFT_BOX_VARIANT_ID). Without it a custom $0 line is used. */
+  variantId?: string | null;
+}
+
+function splitName(name: string | null | undefined): { firstName: string; lastName: string } {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return { firstName: "Creator", lastName: "" };
+  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
+}
+
+function variantGid(v: string): string {
+  return v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`;
+}
+
+export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
+  const { firstName, lastName } = splitName(g.shipTo.name);
+  const province = (g.shipTo.province ?? "").trim();
+  const lineItem = g.variantId
+    ? { variantId: variantGid(g.variantId), quantity: 1 }
+    : { title: KEY_CONFIG.giftBox.productTitle, quantity: 1, originalUnitPrice: "0.00", requiresShipping: true };
+  return {
+    query: `mutation KeyGiftBoxDraftOrder($input: DraftOrderInput!) {
+  draftOrderCreate(input: $input) {
+    draftOrder { id name }
+    userErrors { field message }
+  }
+}`,
+    variables: {
+      input: {
+        ...(g.email ? { email: g.email } : {}),
+        note: `The Key · ${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents}) for member No. ${String(g.memberNo).padStart(4, "0")}${g.handle ? ` · @${g.handle}` : ""}`,
+        tags: ["the-key", "gift-box"],
+        lineItems: [lineItem],
+        appliedDiscount: { title: "Creator gift", value: 100, valueType: "PERCENTAGE" },
+        shippingAddress: {
+          firstName,
+          lastName,
+          address1: g.shipTo.address1 ?? "",
+          address2: g.shipTo.address2 ?? "",
+          city: g.shipTo.city ?? "",
+          ...(province.length === 2 ? { provinceCode: province.toUpperCase() } : province ? { province } : {}),
+          zip: g.shipTo.zip ?? "",
+          countryCode: ((g.shipTo.country ?? "US").trim().toUpperCase() || "US").slice(0, 2),
+        },
+      },
+    },
+  };
+}
+
+export function parseDraftOrder(json: unknown): ParsedMutation & { name: string | null } {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, name: null, message: top };
+  const p = payloadOf<{ draftOrder?: { id?: string; name?: string } | null; userErrors?: UserError[] }>(json, "draftOrderCreate");
+  if (!p) return { ok: false, id: null, name: null, message: "Empty response from Shopify." };
+  if (p.userErrors?.length) return { ok: false, id: null, name: null, message: p.userErrors.map((e) => e.message).join("; ") };
+  const id = p.draftOrder?.id ?? null;
+  return { ok: Boolean(id), id, name: p.draftOrder?.name ?? null, message: id ? "ok" : "Shopify returned no draft order." };
+}
+
+/* -------------------------------------------------------------- store credit */
+
+export function customerLookupRequest(email: string): GqlRequest {
+  return {
+    query: `query KeyCustomerByEmail($q: String!) { customers(first: 1, query: $q) { nodes { id email } } }`,
+    variables: { q: `email:"${email.replace(/["\\]/g, "")}"` },
+  };
+}
+
+export function parseCustomerLookup(json: unknown): string | null {
+  const nodes = payloadOf<{ nodes?: Array<{ id?: string }> }>(json, "customers")?.nodes ?? [];
+  return nodes[0]?.id ?? null;
+}
+
+export function customerCreateRequest(email: string, name?: string | null): GqlRequest {
+  const { firstName, lastName } = splitName(name);
+  return {
+    query: `mutation KeyCustomerCreate($input: CustomerInput!) { customerCreate(input: $input) { customer { id } userErrors { field message } } }`,
+    variables: { input: { email, ...(name ? { firstName, lastName } : {}), tags: ["the-key"] } },
+  };
+}
+
+export function parseCustomerCreate(json: unknown): ParsedMutation {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, message: top };
+  const p = payloadOf<{ customer?: { id?: string } | null; userErrors?: UserError[] }>(json, "customerCreate");
+  if (p?.userErrors?.length) return { ok: false, id: null, message: p.userErrors.map((e) => e.message).join("; ") };
+  const id = p?.customer?.id ?? null;
+  return { ok: Boolean(id), id, message: id ? "ok" : "Shopify returned no customer." };
+}
+
+export function storeCreditRequest(customerId: string, cents: number, currency: string = KEY_CONFIG.payouts.currency): GqlRequest {
+  return {
+    query: `mutation KeyStoreCredit($id: ID!, $creditInput: StoreCreditAccountCreditInput!) {
+  storeCreditAccountCredit(id: $id, creditInput: $creditInput) {
+    storeCreditAccountTransaction { amount { amount currencyCode } account { id balance { amount currencyCode } } }
+    userErrors { field code message }
+  }
+}`,
+    variables: { id: customerId, creditInput: { creditAmount: { amount: centsToDecimal(cents), currencyCode: currency } } },
+  };
+}
+
+export function parseStoreCredit(json: unknown): ParsedMutation {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, message: top };
+  const p = payloadOf<{ storeCreditAccountTransaction?: { account?: { id?: string } } | null; userErrors?: UserError[] }>(json, "storeCreditAccountCredit");
+  if (!p) return { ok: false, id: null, message: "Empty response from Shopify." };
+  if (p.userErrors?.length) return { ok: false, id: null, message: p.userErrors.map((e) => e.message).join("; ") };
+  const id = p.storeCreditAccountTransaction?.account?.id ?? null;
+  return { ok: Boolean(id), id, message: id ? "ok" : "Shopify returned no store credit account." };
+}
+
+/* ---------------------------------------------------------------- adapter */
+
+export interface AdapterResult {
+  ok: boolean;
+  /** Provider id / reference, when there is one. */
+  ref: string | null;
+  message: string;
+  mock: boolean;
+}
+
+export interface KeyShopifyAdapter {
+  readonly live: boolean;
+  createDiscountCode(d: DiscountInput): Promise<AdapterResult>;
+  deactivateDiscountCode(discountId: string): Promise<AdapterResult>;
+  createGiftBoxDraftOrder(g: GiftBoxInput): Promise<AdapterResult & { name: string | null }>;
+  issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
+}
+
+/** What the mock was asked to do — handy in tests and for the "mock" notes in the admin. */
+export const mockShopifyLog: Array<{ op: string; detail: string }> = [];
+
+export const mockShopify: KeyShopifyAdapter = {
+  live: false,
+  async createDiscountCode(d) {
+    mockShopifyLog.push({ op: "createDiscountCode", detail: d.code });
+    return { ok: true, ref: `mock-discount-${d.code}`, message: "Mock: code not created in Shopify.", mock: true };
+  },
+  async deactivateDiscountCode(id) {
+    mockShopifyLog.push({ op: "deactivateDiscountCode", detail: id });
+    return { ok: true, ref: id, message: "Mock: code not deactivated in Shopify.", mock: true };
+  },
+  async createGiftBoxDraftOrder(g) {
+    mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: String(g.memberNo) });
+    return { ok: true, ref: null, name: null, message: "Mock: no draft order created — send the box by hand.", mock: true };
+  },
+  async issueStoreCredit(input) {
+    mockShopifyLog.push({ op: "issueStoreCredit", detail: `${input.email}:${input.cents}` });
+    return { ok: false, ref: null, message: "Mock: store credit not issued.", mock: true };
+  },
+};
+
+async function gql(req: GqlRequest): Promise<unknown> {
+  const domain = process.env.SHOPIFY_STORE_DOMAIN!.trim();
+  const version = process.env.SHOPIFY_API_VERSION?.trim() || "2025-10";
+  let last: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    last = await timedFetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-shopify-access-token": process.env.SHOPIFY_ADMIN_TOKEN!.trim() },
+      body: JSON.stringify(req),
+    });
+    if (last.status !== 429 && last.status < 500) break;
+    await new Promise((r) => setTimeout(r, 600 * 2 ** attempt));
+  }
+  if (!last || !last.ok) return { errors: `Shopify HTTP ${last?.status ?? "error"}` };
+  return last.json();
+}
+
+async function safely<T extends AdapterResult>(fn: () => Promise<T>, fallback: (message: string) => T): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    return fallback(e instanceof Error ? e.message : "Shopify call failed.");
+  }
+}
+
+export const realShopify: KeyShopifyAdapter = {
+  live: true,
+  createDiscountCode: (d) =>
+    safely(
+      async () => {
+        const r = parseDiscountMutation(await gql(discountCreateRequest(d)), "discountCodeBasicCreate");
+        if (r.alreadyExists) return { ok: true, ref: null, message: "Code already exists in Shopify.", mock: false };
+        return { ok: r.ok, ref: r.id, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, message, mock: false }),
+    ),
+  deactivateDiscountCode: (id) =>
+    safely(
+      async () => {
+        const r = parseDiscountMutation(await gql(discountDeactivateRequest(id)), "discountCodeDeactivate");
+        return { ok: r.ok, ref: r.id, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, message, mock: false }),
+    ),
+  createGiftBoxDraftOrder: (g) =>
+    safely(
+      async () => {
+        const r = parseDraftOrder(await gql(giftBoxDraftOrderRequest({ ...g, variantId: g.variantId ?? process.env.KEY_GIFT_BOX_VARIANT_ID ?? null })));
+        return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
+    ),
+  issueStoreCredit: (input) =>
+    safely(
+      async () => {
+        let customerId = parseCustomerLookup(await gql(customerLookupRequest(input.email)));
+        if (!customerId) {
+          const created = parseCustomerCreate(await gql(customerCreateRequest(input.email, input.name)));
+          if (!created.ok || !created.id) return { ok: false, ref: null, message: `Could not create the customer: ${created.message}`, mock: false };
+          customerId = created.id;
+        }
+        const r = parseStoreCredit(await gql(storeCreditRequest(customerId, input.cents)));
+        return { ok: r.ok, ref: r.id, message: r.ok ? "Store credit issued." : r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, message, mock: false }),
+    ),
+};
+
+export function keyShopify(): KeyShopifyAdapter {
+  if (keyMockMode() || !envSet("SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN")) return mockShopify;
+  return realShopify;
+}

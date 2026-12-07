@@ -1,0 +1,36 @@
+/**
+ * External-service adapters for The Key. Each has a REAL implementation (used
+ * only when its env vars are set) and a MOCK (default; always in tests and
+ * when KEY_MOCK=1). See KEY_SETUP.md for the env vars per adapter.
+ *
+ *  storage  → Vercel Blob (BLOB_READ_WRITE_TOKEN)                    | in-memory mock
+ *  shopify  → Admin GraphQL (SHOPIFY_STORE_DOMAIN + _ADMIN_TOKEN)    | mock
+ *  payouts  → PayPal Payouts (KEY_PAYOUTS_LIVE=true + PAYPAL_CLIENT_*) | "ready — pay by hand"
+ *  ocr      → Claude vision (ANTHROPIC_API_KEY)                      | manual fields
+ *  adcheck  → TikTok oEmbed (public) / Instagram (token)             | manual
+ */
+export * from "./mode";
+export * from "./storage";
+export * from "./shopify";
+export * from "./payouts";
+export * from "./ocr";
+export * from "./adcheck";
+
+import { envSet, keyMockMode } from "./mode";
+import { payoutsLive } from "./payouts";
+import { instagramCheckConfigured } from "./adcheck";
+
+/** What is live right now — shown on the admin Command Center. */
+export function adapterStatus() {
+  const mock = keyMockMode();
+  return {
+    mock,
+    storage: !mock && envSet("BLOB_READ_WRITE_TOKEN"),
+    shopify: !mock && envSet("SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"),
+    payouts: payoutsLive(),
+    ocr: !mock && envSet("ANTHROPIC_API_KEY"),
+    tiktokAdCheck: !mock && process.env.KEY_AD_CHECK !== "off",
+    instagramAdCheck: !mock && instagramCheckConfigured(),
+    webhook: envSet("SHOPIFY_WEBHOOK_SECRET"),
+  };
+}
