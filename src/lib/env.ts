@@ -59,7 +59,8 @@ const envSchema = z.object({
   KEY_INSTAGRAM_OEMBED_TOKEN: z.string().min(1).optional(), // Meta token for the Instagram #ad check
   KEY_AD_CHECK: z.string().optional(), // "off" disables the TikTok oEmbed #ad check
   KEY_OCR_MODEL: z.string().optional(), // Claude model for receipt reading
-  KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links)
+  KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links and the Back Room link in the quarter-end alert)
+  KEY_ALERT_EMAIL: z.string().optional(), // where the quarter-end alert goes (owner only); unset = the first team email in brand.config.ts
 });
 
 export type Env = z.infer<typeof envSchema>;
