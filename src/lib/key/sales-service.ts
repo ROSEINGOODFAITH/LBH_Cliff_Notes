@@ -1,0 +1,473 @@
+/**
+ * The Key — sales (server only): Shopify order attribution with leaked-code
+ * protection, refund reversals, the Held sales queue, per-code usage, and
+ * Ulta receipts. Rules live in leak.ts / money.ts / receipts.ts.
+ */
+import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { affiliates, keyAttributedOrders, keyLinks, keyMembers, keyPosts, keyReceipts } from "@/db/schema";
+import { KEY_CONFIG } from "./config";
+import { adjustmentStatus, bottlesSold, commissionCents, refundReversal } from "./money";
+import { codeEarnsCredit, codeStateAt, judgeAttribution, spikeTimeline, type DayCount, type HoldReason } from "./leak";
+import { addressKey, judgeReceipt, miniBudget, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
+import { slugFor } from "./vanity";
+import { bottlesInOrder, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
+import { announceSale } from "./lounge-service";
+
+export type KeyReceipt = typeof keyReceipts.$inferSelect;
+export type KeySale = typeof keyAttributedOrders.$inferSelect;
+
+const DAY = 86_400_000;
+const utcDayStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+/* ============================================================ attribution */
+
+/** Code-only Shopify orders on a code in a window (credited, held or rejected — every use counts as a use). */
+async function codeOnlyUses(code: string, from: Date, to: Date): Promise<number> {
+  const [row] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.matchedBy, "code"), eq(keyAttributedOrders.code, code), gte(keyAttributedOrders.orderedAt, from), lt(keyAttributedOrders.orderedAt, to)));
+  return n(row?.c);
+}
+
+export interface Attribution {
+  memberId: string;
+  linkId: string | null;
+  postNumber: number | null;
+  code: string | null;
+  matchedBy: "link" | "code";
+  status: "credited" | "held";
+  holdReasons: HoldReason[];
+}
+
+/**
+ * "The code gives the discount, the link gives the credit."
+ *  1. creator link on the order → credited automatically;
+ *  2. code only → credited unless flagged (coupon-site referrer, or a spike in
+ *     code-only uses) — flagged orders are HELD for admin review;
+ *  3. an expired / disabled / rotated-away code earns nothing on its own.
+ */
+export async function resolveAttribution(order: ShopifyOrderPayload, orderedAt: Date): Promise<Attribution | null> {
+  const sig = extractAttribution(order);
+
+  // Which creator code (if any) was used, and is it still earning credit?
+  let codeLink: KeyLink | null = null;
+  let liveCode = false;
+  if (sig.codes.length) {
+    const links = await db.select().from(keyLinks).where(inArray(keyLinks.code, sig.codes));
+    codeLink = links.find((l) => codeEarnsCredit(l, orderedAt)) ?? links[0] ?? null;
+    liveCode = Boolean(codeLink && codeEarnsCredit(codeLink, orderedAt));
+  }
+
+  // 1 · the link.
+  if (sig.vanity) {
+    const link = (await activeLinkForSlug(slugFor(sig.vanity, sig.postNumber))) ?? (await activeLinkForSlug(sig.vanity));
+    if (link) {
+      const sameMemberCode = codeLink && codeLink.memberId === link.memberId ? codeLink.code : null;
+      return { memberId: link.memberId, linkId: link.id, postNumber: link.postNumber, code: sameMemberCode, matchedBy: "link", status: "credited", holdReasons: [] };
+    }
+  }
+
+  // 2 · code only.
+  if (codeLink && liveCode) {
+    const day = utcDayStart(orderedAt);
+    const [today, trailing] = await Promise.all([
+      codeOnlyUses(codeLink.code, day, new Date(day.getTime() + DAY)),
+      codeOnlyUses(codeLink.code, new Date(day.getTime() - KEY_CONFIG.leakProtection.trailingDays * DAY), day),
+    ]);
+    const verdict = judgeAttribution({ hasLink: false, hasCode: true, referrer: sig.referrer, landingSite: sig.landingSite, codeOnlyUsesToday: today + 1, trailingCodeOnlyUses: trailing });
+    if (verdict.credit === "none") return null;
+    return { memberId: codeLink.memberId, linkId: codeLink.id, postNumber: codeLink.postNumber, code: codeLink.code, matchedBy: "code", status: verdict.credit, holdReasons: verdict.reasons };
+  }
+
+  // Existing CRM affiliate codes that belong to a member behave like a main code (code only → same checks).
+  if (sig.codes.length && !codeLink) {
+    const [aff] = await db
+      .select({ creatorId: affiliates.creatorId, code: affiliates.discountCode })
+      .from(affiliates)
+      .where(inArray(sql`upper(${affiliates.discountCode})`, sig.codes))
+      .limit(1);
+    if (aff) {
+      const [m] = await db.select({ id: keyMembers.id }).from(keyMembers).where(eq(keyMembers.creatorId, aff.creatorId)).limit(1);
+      if (m) {
+        const code = aff.code.toUpperCase();
+        const day = utcDayStart(orderedAt);
+        const [today, trailing] = await Promise.all([codeOnlyUses(code, day, new Date(day.getTime() + DAY)), codeOnlyUses(code, new Date(day.getTime() - KEY_CONFIG.leakProtection.trailingDays * DAY), day)]);
+        const verdict = judgeAttribution({ hasLink: false, hasCode: true, referrer: sig.referrer, landingSite: sig.landingSite, codeOnlyUsesToday: today + 1, trailingCodeOnlyUses: trailing });
+        if (verdict.credit !== "none") return { memberId: m.id, linkId: null, postNumber: null, code, matchedBy: "code", status: verdict.credit, holdReasons: verdict.reasons };
+      }
+    }
+  }
+  return null;
+}
+
+export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise<{ status: "recorded" | "held" | "duplicate" | "unattributed" | "ignored"; memberId?: string }> {
+  if (order.test || order.cancelled_at) return { status: "ignored" };
+  const parsed = new Date(order.processed_at ?? order.created_at ?? Date.now());
+  const orderedAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const match = await resolveAttribution(order, orderedAt);
+  if (!match) return { status: "unattributed" };
+  const [member] = await db.select().from(keyMembers).where(eq(keyMembers.id, match.memberId)).limit(1);
+  if (!member || member.status === "removed") return { status: "unattributed" };
+
+  const net = orderNetCents(order);
+  const bottles = bottlesSold(bottlesInOrder(order));
+  let postId: string | null = null;
+  if (match.postNumber) {
+    const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, match.postNumber))).limit(1);
+    postId = p?.id ?? null;
+  }
+  const inserted = await db
+    .insert(keyAttributedOrders)
+    .values({
+      source: "shopify",
+      externalId: String(order.id),
+      shopifyOrderId: String(order.id),
+      memberId: member.id,
+      postId,
+      linkId: match.linkId,
+      matchedBy: match.matchedBy,
+      code: match.code,
+      status: match.status,
+      holdReasons: match.holdReasons,
+      referrer: order.referring_site?.slice(0, 500) ?? null,
+      landingSite: order.landing_site?.slice(0, 500) ?? null,
+      orderName: order.name ?? null,
+      netCents: net,
+      bottles,
+      commissionCents: commissionCents(net),
+      orderedAt,
+    })
+    .onConflictDoNothing()
+    .returning({ id: keyAttributedOrders.id });
+  if (!inserted.length) return { status: "duplicate", memberId: member.id };
+  if (match.status === "held") return { status: "held", memberId: member.id };
+  await announceSale(member.id, bottles);
+  return { status: "recorded", memberId: member.id };
+}
+
+/**
+ * Refund → negative ledger adjustment (idempotent per refund id). It follows
+ * the sale it reverses: credited → nets out of the next payout (or, if the
+ * sale was already paid, out of future earnings); held → held with it;
+ * rejected → rejected (nothing was credited).
+ */
+export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promise<{ status: "reversed" | "duplicate" | "not_attributed" | "nothing_to_reverse" }> {
+  const orderId = String(refund.order_id);
+  const [sale] = await db
+    .select()
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.externalId, orderId)))
+    .limit(1);
+  if (!sale) return { status: "not_attributed" };
+  const [prev] = await db
+    .select({
+      net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
+      commission: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
+      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
+    })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "adjustment"), eq(keyAttributedOrders.shopifyOrderId, orderId)));
+  const totals = refundTotals(refund);
+  const delta = refundReversal(sale, {
+    refundedNetCents: totals.netCents,
+    refundedBottles: totals.bottles,
+    alreadyReversed: { netCents: n(prev?.net), commissionCents: n(prev?.commission), bottles: n(prev?.bottles) },
+  });
+  if (!delta.netCents && !delta.commissionCents && !delta.bottles) return { status: "nothing_to_reverse" };
+  const inserted = await db
+    .insert(keyAttributedOrders)
+    .values({
+      source: "adjustment",
+      externalId: `${orderId}:refund:${refund.id}`,
+      shopifyOrderId: orderId,
+      memberId: sale.memberId,
+      postId: sale.postId,
+      linkId: sale.linkId,
+      matchedBy: "refund",
+      code: sale.code,
+      status: adjustmentStatus(sale.status),
+      orderName: sale.orderName,
+      ...delta,
+      orderedAt: new Date(refund.created_at ?? Date.now()),
+    })
+    .onConflictDoNothing()
+    .returning({ id: keyAttributedOrders.id });
+  return { status: inserted.length ? "reversed" : "duplicate" };
+}
+
+/* ============================================================ held sales */
+
+export async function listHeldSales() {
+  const rows = await db
+    .select({ s: keyAttributedOrders, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo })
+    .from(keyAttributedOrders)
+    .innerJoin(keyMembers, eq(keyAttributedOrders.memberId, keyMembers.id))
+    .where(and(eq(keyAttributedOrders.status, "held"), ne(keyAttributedOrders.source, "adjustment")))
+    .orderBy(desc(keyAttributedOrders.orderedAt))
+    .limit(200);
+  return rows.map((r) => ({ sale: r.s, handle: handleOf(r), memberNo: r.memberNo, reasons: (r.s.holdReasons ?? []) as HoldReason[] }));
+}
+
+export async function heldSalesCount(): Promise<number> {
+  const [row] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.status, "held"), ne(keyAttributedOrders.source, "adjustment")));
+  return n(row?.c);
+}
+
+/**
+ * Admin decision on a held sale: approve → credit, reject → no credit. Any
+ * refund adjustments held with the sale are released or thrown away with it.
+ */
+export async function reviewHeldSale(id: string, approve: boolean, by: string): Promise<{ ok: boolean; message: string }> {
+  const next = approve ? "credited" : "rejected";
+  const now = new Date();
+  const [sale] = await db
+    .update(keyAttributedOrders)
+    .set({ status: next, reviewedBy: by, reviewedAt: now })
+    .where(and(eq(keyAttributedOrders.id, id), eq(keyAttributedOrders.status, "held")))
+    .returning();
+  if (!sale) return { ok: false, message: "That sale was already decided." };
+  if (sale.shopifyOrderId) {
+    await db
+      .update(keyAttributedOrders)
+      .set({ status: next, reviewedBy: by, reviewedAt: now })
+      .where(and(eq(keyAttributedOrders.source, "adjustment"), eq(keyAttributedOrders.shopifyOrderId, sale.shopifyOrderId), eq(keyAttributedOrders.status, "held")));
+  }
+  if (approve) {
+    const [net] = await db
+      .select({ b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` })
+      .from(keyAttributedOrders)
+      .where(and(eq(keyAttributedOrders.status, "credited"), sale.shopifyOrderId ? eq(keyAttributedOrders.shopifyOrderId, sale.shopifyOrderId) : eq(keyAttributedOrders.id, sale.id)));
+    await announceSale(sale.memberId, n(net?.b));
+  }
+  return { ok: true, message: approve ? "Approved — the creator is credited." : "Rejected — no credit." };
+}
+
+/* =========================================================== code usage */
+
+/** Per-code daily code-only uses (last `days` days) with the spike line — shows where a spike starts. */
+export async function codeUsage(code: string, days = 30, now = new Date()) {
+  const from = new Date(utcDayStart(now).getTime() - (days - 1) * DAY);
+  const rows = await db
+    .select({
+      day: sql<string>`to_char(${keyAttributedOrders.orderedAt} at time zone 'UTC', 'YYYY-MM-DD')`,
+      matchedBy: keyAttributedOrders.matchedBy,
+      status: keyAttributedOrders.status,
+      c: sql<number>`count(*)`,
+    })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.code, code), gte(keyAttributedOrders.orderedAt, from)))
+    .groupBy(sql`1`, keyAttributedOrders.matchedBy, keyAttributedOrders.status);
+  const codeOnly = new Map<string, number>();
+  const withLink = new Map<string, number>();
+  const held = new Map<string, number>();
+  for (const r of rows) {
+    const target = r.matchedBy === "code" ? codeOnly : withLink;
+    target.set(r.day, (target.get(r.day) ?? 0) + n(r.c));
+    if (r.status === "held") held.set(r.day, (held.get(r.day) ?? 0) + n(r.c));
+  }
+  const series: DayCount[] = [];
+  for (let i = 0; i < days; i++) {
+    const day = new Date(from.getTime() + i * DAY).toISOString().slice(0, 10);
+    series.push({ day, uses: codeOnly.get(day) ?? 0 });
+  }
+  const timeline = spikeTimeline(series);
+  return { code, spikeStart: timeline.spikeStart, days: timeline.days.map((d) => ({ ...d, withLink: withLink.get(d.day) ?? 0, held: held.get(d.day) ?? 0 })) };
+}
+
+/** Admin code list: every code with its state and recent use. */
+export async function codesOverview(now = new Date()) {
+  const since = new Date(now.getTime() - KEY_CONFIG.leakProtection.trailingDays * DAY);
+  const [links, use] = await Promise.all([
+    db
+      .select({ l: keyLinks, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo })
+      .from(keyLinks)
+      .innerJoin(keyMembers, eq(keyLinks.memberId, keyMembers.id))
+      .orderBy(desc(keyLinks.createdAt))
+      .limit(400),
+    db
+      .select({
+        code: keyAttributedOrders.code,
+        total: sql<number>`count(*)`,
+        codeOnly: sql<number>`coalesce(sum(case when ${keyAttributedOrders.matchedBy} = 'code' then 1 else 0 end), 0)`,
+        held: sql<number>`coalesce(sum(case when ${keyAttributedOrders.status} = 'held' then 1 else 0 end), 0)`,
+      })
+      .from(keyAttributedOrders)
+      .where(and(eq(keyAttributedOrders.source, "shopify"), gte(keyAttributedOrders.orderedAt, since)))
+      .groupBy(keyAttributedOrders.code),
+  ]);
+  const byCode = new Map(use.filter((u) => u.code).map((u) => [u.code as string, u]));
+  return links.map((r) => {
+    const u = byCode.get(r.l.code);
+    return { link: r.l, handle: handleOf(r), memberNo: r.memberNo, state: codeStateAt(r.l, now), recent: { total: n(u?.total), codeOnly: n(u?.codeOnly), held: n(u?.held) } };
+  });
+}
+
+/* =============================================================== receipts */
+
+async function minisThisMonth(now = new Date()): Promise<number> {
+  const [row] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(keyReceipts)
+    .where(and(gte(keyReceipts.createdAt, monthStart(now)), inArray(keyReceipts.miniStatus, ["to_ship", "shipped"]), inArray(keyReceipts.status, ["pending", "approved"])));
+  return n(row?.c);
+}
+
+export async function miniBudgetNow() {
+  return miniBudget(await minisThisMonth());
+}
+
+export async function submitReceipt(args: {
+  member: KeyMember;
+  postNumber: number | null;
+  imageUrl: string;
+  receiptNumber: string | null;
+  storeNumber: string | null;
+  purchaseDate: string | null;
+  totalCents: number | null;
+  bottles: number;
+  ocrSawNoLbhItem: boolean;
+  miniPick: string | null;
+  shopperEmail: string;
+  shipTo: Record<string, string | null>;
+  ocr: unknown;
+}): Promise<{ status: "approved" | "pending" | "duplicate"; sendMini: boolean }> {
+  const dedupeKey = receiptDedupeKey(args);
+  const pKey = personKey(args.shopperEmail);
+  const aKey = addressKey(args.shipTo);
+  const live = inArray(keyReceipts.status, ["pending", "approved"]);
+  const [dupe, person, address, budget] = await Promise.all([
+    dedupeKey ? db.select({ id: keyReceipts.id }).from(keyReceipts).where(eq(keyReceipts.dedupeKey, dedupeKey)).limit(1) : Promise.resolve([]),
+    pKey ? db.select({ id: keyReceipts.id }).from(keyReceipts).where(and(eq(keyReceipts.personKey, pKey), live)).limit(1) : Promise.resolve([]),
+    aKey ? db.select({ id: keyReceipts.id }).from(keyReceipts).where(and(eq(keyReceipts.addressKey, aKey), live)).limit(1) : Promise.resolve([]),
+    miniBudgetNow(),
+  ]);
+  const verdict = judgeReceipt({
+    dedupeKey,
+    isDuplicate: dupe.length > 0,
+    totalCents: args.totalCents,
+    bottles: args.bottles,
+    repeatPerson: person.length > 0,
+    repeatAddress: address.length > 0,
+    budgetHasRoom: budget.hasRoom,
+    ocrSawNoLbhItem: args.ocrSawNoLbhItem,
+  });
+  let postId: string | null = null;
+  if (args.postNumber) {
+    const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, args.member.id), eq(keyPosts.postNumber, args.postNumber))).limit(1);
+    postId = p?.id ?? null;
+  }
+  const isDupe = verdict.decision === "duplicate";
+  const [receipt] = await db
+    .insert(keyReceipts)
+    .values({
+      memberId: args.member.id,
+      postId,
+      imageUrl: args.imageUrl,
+      receiptNumber: args.receiptNumber,
+      storeNumber: args.storeNumber,
+      purchaseDate: args.purchaseDate,
+      totalCents: args.totalCents,
+      bottles: Math.max(1, bottlesSold(args.bottles)),
+      dedupeKey: isDupe ? null : dedupeKey,
+      miniPick: args.miniPick,
+      miniStatus: verdict.sendMini ? "to_ship" : "none",
+      shopperEmail: args.shopperEmail,
+      personKey: pKey,
+      addressKey: aKey,
+      shipTo: args.shipTo,
+      ocr: args.ocr as object,
+      reviewReasons: verdict.reasons,
+      status: isDupe ? "duplicate" : "pending",
+    })
+    .onConflictDoNothing()
+    .returning();
+  if (!receipt) return { status: "duplicate", sendMini: false }; // lost a race on the dedupe key
+  if (verdict.decision === "auto_approve") {
+    await approveReceipt(receipt.id, "auto", true);
+    return { status: "approved", sendMini: verdict.sendMini };
+  }
+  return { status: isDupe ? "duplicate" : "pending", sendMini: verdict.sendMini };
+}
+
+/** Approve → credit the creator through one ledger row. One receipt bottle = one Bottle Sold. Idempotent. */
+export async function approveReceipt(id: string, reviewer: string, auto = false): Promise<boolean> {
+  const [r] = await db
+    .update(keyReceipts)
+    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: new Date(), autoApproved: auto })
+    .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")))
+    .returning();
+  if (!r) return false;
+  const net = r.totalCents ?? r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
+  const bottles = bottlesSold(r.bottles);
+  const when = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00Z`) : r.createdAt;
+  const inserted = await db
+    .insert(keyAttributedOrders)
+    .values({
+      source: "ulta_receipt",
+      externalId: r.id,
+      receiptId: r.id,
+      memberId: r.memberId,
+      postId: r.postId,
+      matchedBy: "receipt",
+      status: "credited",
+      netCents: net,
+      bottles,
+      commissionCents: commissionCents(net),
+      // The 3-day hold runs from approval, not from the purchase date on the receipt.
+      orderedAt: Number.isNaN(when.getTime()) || when.getTime() < r.createdAt.getTime() - 60 * DAY ? r.createdAt : new Date(Math.max(when.getTime(), r.createdAt.getTime())),
+    })
+    .onConflictDoNothing()
+    .returning({ id: keyAttributedOrders.id });
+  if (inserted.length) await announceSale(r.memberId, bottles);
+  return true;
+}
+
+export async function rejectReceipt(id: string, reviewer: string): Promise<void> {
+  await db
+    .update(keyReceipts)
+    .set({ status: "rejected", miniStatus: "none", dedupeKey: null, reviewedBy: reviewer, reviewedAt: new Date() })
+    .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")));
+}
+
+export async function setMiniStatus(id: string, status: "to_ship" | "shipped" | "none"): Promise<void> {
+  await db.update(keyReceipts).set({ miniStatus: status }).where(eq(keyReceipts.id, id));
+}
+
+export async function listReceipts(status: "pending" | "approved" | "rejected" | "duplicate") {
+  const rows = await db
+    .select({ r: keyReceipts, vanity: keyMembers.vanity, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle })
+    .from(keyReceipts)
+    .innerJoin(keyMembers, eq(keyReceipts.memberId, keyMembers.id))
+    .where(eq(keyReceipts.status, status))
+    .orderBy(desc(keyReceipts.createdAt))
+    .limit(100);
+  return rows.map((x) => ({ r: x.r, handle: handleOf(x), reasons: (x.r.reviewReasons ?? []) as ReviewReason[] }));
+}
+
+export async function minisToShip() {
+  return db
+    .select()
+    .from(keyReceipts)
+    .where(and(eq(keyReceipts.status, "approved"), eq(keyReceipts.miniStatus, "to_ship")))
+    .orderBy(keyReceipts.createdAt)
+    .limit(200);
+}
+
+export async function pendingReceiptCount(): Promise<number> {
+  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyReceipts).where(eq(keyReceipts.status, "pending"));
+  return n(row?.c);
+}
+
+/** Sales rows not yet in a payout — used by the payout preview. */
+export async function unpaidCreditedRows() {
+  return db
+    .select({ id: keyAttributedOrders.id, memberId: keyAttributedOrders.memberId, commissionCents: keyAttributedOrders.commissionCents, netCents: keyAttributedOrders.netCents, orderedAt: keyAttributedOrders.orderedAt })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.status, "credited"), isNull(keyAttributedOrders.payoutId)));
+}

@@ -1,6 +1,6 @@
 import { inngest } from "@/lib/inngest";
-import { attributeShopifyOrder, reverseShopifyRefund, saveQuarterSnapshot } from "@/lib/key/service";
-import { previousQuarter } from "@/lib/key/pools";
+import { attributeShopifyOrder, reverseShopifyRefund } from "@/lib/key/sales-service";
+import { publishDuePosts } from "@/lib/key/lounge-service";
 import type { ShopifyOrderPayload, ShopifyRefundPayload } from "@/lib/key/shopify-order";
 
 /**
@@ -21,17 +21,13 @@ export const keyAttributeOrder = inngest.createFunction(
 );
 
 /**
- * Preview (never pay) the Army Bonus Pool for the quarter that just ended.
- * Runs on the 15th of Jan/Apr/Jul/Oct; David approves it in /key-admin.
+ * THE LOUNGE — publish scheduled posts whose time has come (e.g. the
+ * "Quarterly bonus results" post on the pay date). Runs every 5 minutes; the
+ * publish is a guarded UPDATE, so overlapping runs are harmless. Feeds also
+ * call the same function on read, so the app works without Inngest.
  */
-export const keyQuarterPoolPreview = inngest.createFunction(
-  { id: "key-quarter-pool-preview" },
-  { cron: "TZ=America/Los_Angeles 0 9 15 1,4,7,10 *" },
-  async ({ step }) => {
-    const q = previousQuarter(new Date());
-    return step.run("snapshot", async () => {
-      const p = await saveQuarterSnapshot(q);
-      return { period: q.label, poolCents: p.poolCents, members: p.shares.length };
-    });
-  },
+export const keyLoungePublish = inngest.createFunction(
+  { id: "key-lounge-publish" },
+  { cron: "*/5 * * * *" },
+  async ({ step }) => step.run("publish-due-posts", async () => ({ published: await publishDuePosts() })),
 );

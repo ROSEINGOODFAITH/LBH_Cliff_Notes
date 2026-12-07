@@ -1,49 +1,45 @@
 /**
- * The Key — DB-backed service layer (server only). All money math is delegated
- * to the pure modules (money / pools / invites / receipts) so it stays tested.
+ * The Key — core DB-backed service (server only): members, invites, waitlist,
+ * codes + links, posts, drops, gift boxes, and the read models every screen
+ * uses. All rules/math live in the pure modules (money / bonus / bigwin /
+ * leak / invites / receipts / lounge) so they stay unit tested.
+ *
+ * Sales live in sales-service.ts, the bonus + payouts in payout-service.ts,
+ * The Lounge in lounge-service.ts.
  *
  * Neon HTTP has no interactive transactions, so every race-sensitive step is a
  * single guarded statement (UPDATE … WHERE … RETURNING / ON CONFLICT DO NOTHING).
  */
-import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  affiliates,
-  keyAttributedOrders,
-  keyDrops,
-  keyInvites,
-  keyLinks,
-  keyMembers,
-  keyPayoutBatches,
-  keyPayouts,
-  keyPoolSnapshots,
-  keyPosts,
-  keyReceipts,
-  keyWaitlist,
-} from "@/db/schema";
-import { KEY_CONFIG, type PayoutMethod } from "./config";
-import { commissionCents, countedBottles, isPending, refundReversal, storeCreditValue } from "./money";
-import { armyPoolCents, quarterOf, splitPool, type Quarter } from "./pools";
-import { freshKeysDue, generateInviteToken, inviteExpiry, inviteValidity, kickerCents } from "./invites";
-import { receiptDecision, receiptDedupeKey } from "./receipts";
-import { codeFor, slugFor } from "./vanity";
-import {
-  bottlesInOrder,
-  extractAttribution,
-  orderNetCents,
-  refundTotals,
-  type ShopifyOrderPayload,
-  type ShopifyRefundPayload,
-} from "./shopify-order";
-import { payouts as payoutAdapter } from "./adapters";
+import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInvites, keyLinks, keyMembers, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
+import { KEY_CONFIG } from "./config";
+import { storeCreditValue, summarizeEarnings } from "./money";
+import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
+import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
+import { codeExpiry, rotatedCode } from "./leak";
+import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
+import { adChecker, adFlagFrom, keyShopify, type AdCheck, type ShipTo } from "./adapters";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
 export type KeyPost = typeof keyPosts.$inferSelect;
-export type KeyReceipt = typeof keyReceipts.$inferSelect;
 export type KeyDrop = typeof keyDrops.$inferSelect;
+export type KeyLink = typeof keyLinks.$inferSelect;
+export type KeyGiftBox = typeof keyGiftBoxRequests.$inferSelect;
 
-const n = (v: unknown) => Number(v ?? 0);
+export const n = (v: unknown) => Number(v ?? 0);
+
+/** Only credited rows count — held and rejected sales count nowhere. */
+export const CREDITED = eq(keyAttributedOrders.status, "credited");
+
+export function handleOf(m: { tiktokHandle?: string | null; igHandle?: string | null; vanity?: string | null; memberNo?: number | null }): string {
+  return `@${m.tiktokHandle ?? m.igHandle ?? m.vanity ?? (m.memberNo ? `member${m.memberNo}` : "member")}`;
+}
+
+export function memberNoLabel(no: number): string {
+  return String(no).padStart(4, "0");
+}
 
 /* ================================================================ members */
 
@@ -57,14 +53,30 @@ export async function getMemberByVanity(word: string): Promise<KeyMember | null>
   return m ?? null;
 }
 
-export async function getInviteByToken(token: string): Promise<(KeyInvite & { inviterName: string | null; inviterHandle: string | null }) | null> {
+export async function getMemberById(id: string): Promise<KeyMember | null> {
+  const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, id)).limit(1);
+  return m ?? null;
+}
+
+export async function activeMemberCount(): Promise<number> {
+  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyMembers).where(eq(keyMembers.status, "active"));
+  return n(row?.c);
+}
+
+export async function getInviteByToken(token: string): Promise<(KeyInvite & { inviterName: string | null; inviterHandle: string | null; inviterNo: number | null }) | null> {
   const [row] = await db
-    .select({ invite: keyInvites, inviterName: keyMembers.name, inviterHandle: keyMembers.tiktokHandle })
+    .select({ invite: keyInvites, inviterName: keyMembers.name, tt: keyMembers.tiktokHandle, ig: keyMembers.igHandle, vanity: keyMembers.vanity, no: keyMembers.memberNo })
     .from(keyInvites)
     .leftJoin(keyMembers, eq(keyInvites.inviterId, keyMembers.id))
     .where(eq(keyInvites.token, token))
     .limit(1);
-  return row ? { ...row.invite, inviterName: row.inviterName, inviterHandle: row.inviterHandle } : null;
+  if (!row) return null;
+  return { ...row.invite, inviterName: row.inviterName, inviterHandle: row.no ? handleOf({ tiktokHandle: row.tt, igHandle: row.ig, vanity: row.vanity }) : null, inviterNo: row.no };
+}
+
+export async function nextMemberNo(): Promise<number> {
+  const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${keyMembers.memberNo}), 0) + 1` }).from(keyMembers);
+  return n(next);
 }
 
 /**
@@ -91,14 +103,13 @@ export async function claimInviteAndCreateMember(args: {
     .returning();
   if (!claimed) return { ok: false, reason: "used" };
 
-  const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${keyMembers.memberNo}), 0) + 1` }).from(keyMembers);
   const [member] = await db
     .insert(keyMembers)
     .values({
       clerkUserId: args.clerkUserId,
       email: args.email,
       name: args.name,
-      memberNo: n(next),
+      memberNo: await nextMemberNo(),
       invitedById: invite.inviterId,
       inviteId: invite.id,
       keysAvailable: KEY_CONFIG.invites.keysPerMember,
@@ -113,33 +124,189 @@ export async function updateMember(id: string, patch: Partial<typeof keyMembers.
   await db.update(keyMembers).set(patch).where(eq(keyMembers.id, id));
 }
 
-/** Claim the vanity word and create the base link (/word, WORD). Fails if taken. */
-export async function claimVanity(member: KeyMember, word: string): Promise<{ ok: boolean; reason?: string }> {
-  if (member.vanity) return { ok: member.vanity === word, reason: member.vanity === word ? undefined : "You already have a word." };
-  const taken = await db.select({ id: keyLinks.id }).from(keyLinks).where(eq(keyLinks.slug, word)).limit(1);
-  if (taken.length) return { ok: false, reason: "That word is taken." };
+/* ========================================================== codes + links */
+
+/** The live row for a slug (a rotated slug has older, disabled rows too). */
+export async function activeLinkForSlug(slug: string): Promise<KeyLink | null> {
+  const [l] = await db
+    .select()
+    .from(keyLinks)
+    .where(and(eq(keyLinks.slug, slug.toLowerCase()), isNull(keyLinks.disabledAt)))
+    .orderBy(desc(keyLinks.createdAt))
+    .limit(1);
+  return l ?? null;
+}
+
+/** For the storefront: which code should /word or /word/n apply right now? */
+export async function resolveSlug(slug: string, now = new Date()): Promise<{ slug: string; code: string; active: boolean; expiresAt: Date | null } | null> {
+  const link = await activeLinkForSlug(slug);
+  if (!link) return null;
+  const active = !link.expiresAt || link.expiresAt.getTime() > now.getTime();
+  return { slug: link.slug, code: link.code, active, expiresAt: link.expiresAt };
+}
+
+/**
+ * Create a link row + its Shopify discount code (10% off; per-post codes end
+ * after 30 days). The Shopify call goes through the adapter — a mock by
+ * default — and a failure never blocks the creator: the row is kept and the
+ * admin code list shows it as "not in Shopify yet".
+ */
+async function issueLink(v: { memberId: string; slug: string; code: string; postNumber: number | null; rotatedFromId?: string | null; expiresAt?: Date | null }): Promise<KeyLink | null> {
+  const now = new Date();
+  const expiresAt = v.expiresAt !== undefined ? v.expiresAt : codeExpiry(now, v.postNumber);
+  const [link] = await db
+    .insert(keyLinks)
+    .values({ memberId: v.memberId, slug: v.slug, code: v.code, postNumber: v.postNumber, rotatedFromId: v.rotatedFromId ?? null, expiresAt })
+    .onConflictDoNothing()
+    .returning();
+  if (!link) return null;
+  const res = await keyShopify().createDiscountCode({ code: v.code, percentOff: KEY_CONFIG.shopperDiscountRate, startsAt: now, endsAt: expiresAt });
+  if (res.ok && res.ref) {
+    await db.update(keyLinks).set({ shopifyDiscountId: res.ref }).where(eq(keyLinks.id, link.id));
+    return { ...link, shopifyDiscountId: res.ref };
+  }
+  return link;
+}
+
+async function wordTaken(word: string, exceptMemberId: string): Promise<boolean> {
+  const [m] = await db.select({ id: keyMembers.id }).from(keyMembers).where(and(eq(keyMembers.vanity, word), ne(keyMembers.id, exceptMemberId))).limit(1);
+  if (m) return true;
+  const [l] = await db.select({ id: keyLinks.id }).from(keyLinks).where(and(eq(keyLinks.code, codeFor(word)), ne(keyLinks.memberId, exceptMemberId))).limit(1);
+  return Boolean(l);
+}
+
+/**
+ * Give the member their word (/word, code WORD). While still onboarding they
+ * can swap it: the old main code is switched off and a new one issued.
+ */
+export async function claimVanity(member: KeyMember, input: string): Promise<{ ok: boolean; reason?: string; word?: string }> {
+  const check = validateVanity(input);
+  if (!check.ok) return { ok: false, reason: check.reason };
+  const word = check.word;
+  if (member.vanity === word) return { ok: true, word };
+  if (member.vanity && member.status !== "onboarding") return { ok: false, reason: "Your word is set. Ask us if it needs to change." };
+  if (await wordTaken(word, member.id)) return { ok: false, reason: "That word is taken." };
   try {
-    await db.insert(keyLinks).values({ memberId: member.id, slug: slugFor(word), code: codeFor(word) });
     await db.update(keyMembers).set({ vanity: word }).where(eq(keyMembers.id, member.id));
-    return { ok: true };
   } catch {
     return { ok: false, reason: "That word is taken." };
   }
+  if (member.vanity) {
+    const old = await db.select().from(keyLinks).where(and(eq(keyLinks.memberId, member.id), isNull(keyLinks.disabledAt)));
+    for (const l of old) await switchOffLink(l, "disabled");
+  }
+  const link = await issueLink({ memberId: member.id, slug: slugFor(word), code: codeFor(word), postNumber: null });
+  if (!link) {
+    await db.update(keyMembers).set({ vanity: member.vanity }).where(eq(keyMembers.id, member.id));
+    return { ok: false, reason: "That word is taken." };
+  }
+  return { ok: true, word };
+}
+
+/** Auto-pick the member's word from their handles (first free candidate). */
+export async function assignVanity(member: KeyMember): Promise<string | null> {
+  if (member.vanity) return member.vanity;
+  for (const word of vanityCandidates([member.tiktokHandle, member.igHandle], member.name)) {
+    const res = await claimVanity(member, word);
+    if (res.ok) return word;
+  }
+  return null;
+}
+
+async function switchOffLink(link: KeyLink, reason: "disabled" | "rotated"): Promise<boolean> {
+  const [off] = await db
+    .update(keyLinks)
+    .set({ disabledAt: new Date(), disabledReason: reason })
+    .where(and(eq(keyLinks.id, link.id), isNull(keyLinks.disabledAt)))
+    .returning({ id: keyLinks.id });
+  if (!off) return false;
+  if (link.shopifyDiscountId) await keyShopify().deactivateDiscountCode(link.shopifyDiscountId);
+  return true;
+}
+
+/** Admin: stop a code. Credit stops from this moment; the shopper discount is switched off in Shopify. */
+export async function disableCode(linkId: string): Promise<{ ok: boolean; message: string }> {
+  const [link] = await db.select().from(keyLinks).where(eq(keyLinks.id, linkId)).limit(1);
+  if (!link) return { ok: false, message: "Code not found." };
+  const off = await switchOffLink(link, "disabled");
+  return { ok: off, message: off ? `${link.code} is off. No credit from now on.` : `${link.code} was already off.` };
+}
+
+/** Admin: rotate a code — the old one stops earning from this moment and a new one takes over the same link. */
+export async function rotateCode(linkId: string): Promise<{ ok: boolean; message: string; code?: string }> {
+  const [link] = await db.select().from(keyLinks).where(eq(keyLinks.id, linkId)).limit(1);
+  if (!link) return { ok: false, message: "Code not found." };
+  if (link.disabledAt) return { ok: false, message: `${link.code} is already off.` };
+  const word = link.slug.split("/")[0];
+  const taken = new Set((await db.select({ code: keyLinks.code }).from(keyLinks).where(sql`${keyLinks.code} like ${`${word.toUpperCase()}%`}`)).map((r) => r.code));
+  const off = await switchOffLink(link, "rotated");
+  if (!off) return { ok: false, message: `${link.code} is already off.` };
+  for (let i = 0; i < 5; i++) {
+    const code = rotatedCode(word, link.postNumber, taken);
+    const fresh = await issueLink({ memberId: link.memberId, slug: link.slug, code, postNumber: link.postNumber, rotatedFromId: link.id, expiresAt: link.expiresAt });
+    if (fresh) {
+      await db.update(keyPosts).set({ linkId: fresh.id }).where(eq(keyPosts.linkId, link.id));
+      return { ok: true, code, message: `${link.code} is off. New code: ${code}.` };
+    }
+    taken.add(code);
+  }
+  return { ok: false, message: "Old code is off, but a new one could not be issued. Try again." };
+}
+
+export async function memberLinks(memberId: string): Promise<KeyLink[]> {
+  return db.select().from(keyLinks).where(eq(keyLinks.memberId, memberId)).orderBy(desc(keyLinks.createdAt));
+}
+
+/** The member's live main link (survives a rotation). */
+export async function mainLink(member: KeyMember): Promise<KeyLink | null> {
+  return member.vanity ? activeLinkForSlug(slugFor(member.vanity)) : null;
+}
+
+/* ================================================================== drops */
+
+export async function getOpenDrop(): Promise<KeyDrop | null> {
+  const [d] = await db.select().from(keyDrops).where(eq(keyDrops.status, "open")).orderBy(desc(keyDrops.createdAt)).limit(1);
+  return d ?? null;
+}
+
+export async function getDrop(id: string): Promise<KeyDrop | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [d] = await db.select().from(keyDrops).where(eq(keyDrops.id, id)).limit(1);
+  return d ?? null;
+}
+
+export async function listDrops(): Promise<KeyDrop[]> {
+  return db.select().from(keyDrops).orderBy(desc(keyDrops.createdAt)).limit(50);
+}
+
+export async function nextDropNumber(): Promise<number> {
+  const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${keyDrops.number}), 0) + 1` }).from(keyDrops);
+  return n(next);
+}
+
+export async function insertDrop(v: {
+  name: string;
+  product: string;
+  ultaOnly: boolean;
+  brief: string | null;
+  hooks: string[];
+  budgetCapCents: number | null;
+  keysToRelease: number | null;
+  releaseNear: string | null;
+  openTo: string | null;
+  closesAt: Date | null;
+}): Promise<KeyDrop> {
+  const [d] = await db.insert(keyDrops).values({ ...v, number: await nextDropNumber(), status: "open" }).returning();
+  return d;
+}
+
+export async function closeDrop(id: string) {
+  await db.update(keyDrops).set({ status: "closed" }).where(eq(keyDrops.id, id));
 }
 
 /* ================================================================== posts */
 
-export async function getOpenDrop(): Promise<KeyDrop | null> {
-  const [d] = await db
-    .select()
-    .from(keyDrops)
-    .where(eq(keyDrops.status, "open"))
-    .orderBy(desc(keyDrops.createdAt))
-    .limit(1);
-  return d ?? null;
-}
-
-/** The member's current draft post (with its own /word/n link), created on first tap. */
+/** The member's current draft post (with its own /word/n link + code), created on first tap. */
 export async function getOrCreateDraftPost(member: KeyMember): Promise<KeyPost> {
   const [draft] = await db
     .select()
@@ -148,34 +315,59 @@ export async function getOrCreateDraftPost(member: KeyMember): Promise<KeyPost> 
     .orderBy(desc(keyPosts.postNumber))
     .limit(1);
   if (draft) return draft;
-  if (!member.vanity) throw new Error("Pick your word first.");
-  const [{ maxN }] = await db
-    .select({ maxN: sql<number>`coalesce(max(${keyPosts.postNumber}), 0)` })
-    .from(keyPosts)
-    .where(eq(keyPosts.memberId, member.id));
+  if (!member.vanity) throw new Error("Finish setting up your code first.");
+  const [{ maxN }] = await db.select({ maxN: sql<number>`coalesce(max(${keyPosts.postNumber}), 0)` }).from(keyPosts).where(eq(keyPosts.memberId, member.id));
   const postNumber = n(maxN) + 1;
-  const [link] = await db
-    .insert(keyLinks)
-    .values({ memberId: member.id, slug: slugFor(member.vanity, postNumber), code: codeFor(member.vanity, postNumber), postNumber })
-    .onConflictDoNothing()
-    .returning();
+  const link = await issueLink({ memberId: member.id, slug: slugFor(member.vanity, postNumber), code: codeFor(member.vanity, postNumber), postNumber });
   const drop = await getOpenDrop();
   const [post] = await db
     .insert(keyPosts)
     .values({ memberId: member.id, postNumber, linkId: link?.id ?? null, dropId: drop?.id ?? null })
+    .onConflictDoNothing()
     .returning();
-  return post;
+  if (post) return post;
+  const [again] = await db.select().from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, postNumber))).limit(1);
+  return again;
+}
+
+/** The post shown on Submit: the open draft, else the latest post. */
+export async function currentPost(memberId: string): Promise<KeyPost | null> {
+  const [p] = await db.select().from(keyPosts).where(eq(keyPosts.memberId, memberId)).orderBy(desc(keyPosts.postNumber)).limit(1);
+  return p ?? null;
+}
+
+export async function getPostLink(post: KeyPost): Promise<KeyLink | null> {
+  if (!post.linkId) return null;
+  const [l] = await db.select().from(keyLinks).where(eq(keyLinks.id, post.linkId)).limit(1);
+  return l ?? null;
 }
 
 export async function listMemberPosts(memberId: string): Promise<KeyPost[]> {
   return db.select().from(keyPosts).where(eq(keyPosts.memberId, memberId)).orderBy(desc(keyPosts.postNumber)).limit(20);
 }
 
-export async function savePostUrl(memberId: string, postId: string, platform: "tiktok" | "instagram", url: string | null, locked: boolean) {
+/**
+ * Save (lock) or unlock one platform's post URL. Locking runs the #ad check
+ * for that platform through the adapter (TikTok oEmbed; Instagram manual
+ * unless a token is set) and stores what it found.
+ */
+export async function savePostUrl(memberId: string, postId: string, platform: "tiktok" | "instagram", url: string | null, locked: boolean): Promise<KeyPost | null> {
+  const [current] = await db.select().from(keyPosts).where(and(eq(keyPosts.id, postId), eq(keyPosts.memberId, memberId))).limit(1);
+  if (!current) return null;
+  const checks = { ...((current.adCheck ?? {}) as Record<string, AdCheck>) };
+  if (locked && url) checks[platform] = await adChecker().check(platform, url);
+  else delete checks[platform];
   const patch = platform === "tiktok" ? { tiktokUrl: url, tiktokLocked: locked } : { igUrl: url, igLocked: locked };
+  const otherLocked = platform === "tiktok" ? current.igLocked : current.tiktokLocked;
+  const anyLocked = locked || otherLocked;
   const [post] = await db
     .update(keyPosts)
-    .set({ ...patch, ...(locked ? { status: "submitted", submittedAt: new Date() } : {}) })
+    .set({
+      ...patch,
+      adCheck: checks,
+      adFlag: adFlagFrom(Object.values(checks)),
+      ...(locked ? { status: current.status === "draft" ? "submitted" : current.status, submittedAt: current.submittedAt ?? new Date() } : anyLocked ? {} : { status: "draft" }),
+    })
     .where(and(eq(keyPosts.id, postId), eq(keyPosts.memberId, memberId)))
     .returning();
   return post ?? null;
@@ -186,122 +378,175 @@ export async function postStats(postId: string) {
     .select({
       ordered: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'shopify' then 1 else 0 end), 0)`,
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
-      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.countedBottles}), 0)`,
+      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
+      paid: sql<number>`coalesce(sum(case when ${keyAttributedOrders.payoutId} is not null then 1 else 0 end), 0)`,
     })
     .from(keyAttributedOrders)
-    .where(eq(keyAttributedOrders.postId, postId));
-  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash) };
+    .where(and(eq(keyAttributedOrders.postId, postId), CREDITED));
+  return { ordered: n(row?.ordered), receipts: n(row?.receipts), bottles: n(row?.bottles), cashCents: n(row?.cash), anyPaid: n(row?.paid) > 0 };
+}
+
+export async function listPostQueue() {
+  return db
+    .select({ p: keyPosts, vanity: keyMembers.vanity, tt: keyMembers.tiktokHandle, ig: keyMembers.igHandle, no: keyMembers.memberNo, drop: keyDrops.name })
+    .from(keyPosts)
+    .innerJoin(keyMembers, eq(keyPosts.memberId, keyMembers.id))
+    .leftJoin(keyDrops, eq(keyPosts.dropId, keyDrops.id))
+    .where(inArray(keyPosts.status, ["submitted", "approved"]))
+    .orderBy(desc(keyPosts.submittedAt))
+    .limit(60);
+}
+
+export async function reviewPost(id: string, approve: boolean, adFlag: boolean | null, note: string | null) {
+  await db
+    .update(keyPosts)
+    .set({ status: approve ? "approved" : "rejected", ...(adFlag === null ? {} : { adFlag }), reviewNote: note, reviewedAt: new Date() })
+    .where(eq(keyPosts.id, id));
 }
 
 /* ================================================================== stats */
 
-function monthStart(d = new Date()): Date {
+export function monthStart(d = new Date()): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
 export async function armyTotals(range?: { from?: Date; to?: Date }) {
-  const conds = [];
+  const conds = [CREDITED];
   if (range?.from) conds.push(gte(keyAttributedOrders.orderedAt, range.from));
   if (range?.to) conds.push(lt(keyAttributedOrders.orderedAt, range.to));
   const [row] = await db
     .select({
       net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
-      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.countedBottles}), 0)`,
+      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       commission: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
-      kicker: sql<number>`coalesce(sum(${keyAttributedOrders.kickerCents}), 0)`,
+      receiptBottles: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then ${keyAttributedOrders.bottles} else 0 end), 0)`,
     })
     .from(keyAttributedOrders)
-    .where(conds.length ? and(...conds) : undefined);
-  const [{ members }] = await db.select({ members: sql<number>`count(*)` }).from(keyMembers).where(eq(keyMembers.status, "active"));
-  return { netCents: n(row?.net), bottles: n(row?.bottles), commissionCents: n(row?.commission), kickerCents: n(row?.kicker), members: n(members) };
+    .where(and(...conds));
+  const bottles = n(row?.bottles);
+  const receiptBottles = n(row?.receiptBottles);
+  return { netCents: n(row?.net), bottles, commissionCents: n(row?.commission), receiptBottles, linkBottles: bottles - receiptBottles };
+}
+
+/** Army lifetime Bottles Sold (credited only). */
+export async function armyLifetimeBottles(): Promise<number> {
+  return (await armyTotals()).bottles;
 }
 
 export async function memberBottles(memberId: string, from?: Date, to?: Date): Promise<number> {
-  const conds = [eq(keyAttributedOrders.memberId, memberId)];
+  const conds = [eq(keyAttributedOrders.memberId, memberId), CREDITED];
   if (from) conds.push(gte(keyAttributedOrders.orderedAt, from));
   if (to) conds.push(lt(keyAttributedOrders.orderedAt, to));
-  const [row] = await db.select({ b: sql<number>`coalesce(sum(${keyAttributedOrders.countedBottles}), 0)` }).from(keyAttributedOrders).where(and(...conds));
+  const [row] = await db.select({ b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` }).from(keyAttributedOrders).where(and(...conds));
   return n(row?.b);
 }
 
-/** Per-member counted bottles in a range — feeds the leaderboard and pool splits. */
+/** Per-member Bottles Sold in a range — feeds the leaderboard, the bonus split and the Big Win ledger. */
 export async function bottlesByMember(from?: Date, to?: Date): Promise<Array<{ memberId: string; bottles: number; netCents: number }>> {
-  const conds = [];
+  const conds = [CREDITED];
   if (from) conds.push(gte(keyAttributedOrders.orderedAt, from));
   if (to) conds.push(lt(keyAttributedOrders.orderedAt, to));
   const rows = await db
     .select({
       memberId: keyAttributedOrders.memberId,
-      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.countedBottles}), 0)`,
+      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
     })
     .from(keyAttributedOrders)
-    .where(conds.length ? and(...conds) : undefined)
+    .where(and(...conds))
     .groupBy(keyAttributedOrders.memberId);
   return rows.map((r) => ({ memberId: r.memberId, bottles: n(r.bottles), netCents: n(r.net) }));
 }
+
+export async function handlesFor(ids: string[]): Promise<Map<string, { handle: string; memberNo: number }>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({ id: keyMembers.id, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo })
+    .from(keyMembers)
+    .where(inArray(keyMembers.id, ids));
+  return new Map(rows.map((m) => [m.id, { handle: handleOf(m), memberNo: m.memberNo }]));
+}
+
+export type BoardPeriod = "quarter" | "all";
 
 export interface LeaderRow {
   rank: number;
   memberId: string;
   handle: string;
   bottles: number;
+  rising: boolean;
 }
 
-export async function leaderboard(period: "month" | "all", limit = 50): Promise<LeaderRow[]> {
-  const rows = await bottlesByMember(period === "month" ? monthStart() : undefined);
-  const ids = rows.map((r) => r.memberId);
-  const members = ids.length
-    ? await db.select({ id: keyMembers.id, tt: keyMembers.tiktokHandle, ig: keyMembers.igHandle, vanity: keyMembers.vanity }).from(keyMembers).where(inArray(keyMembers.id, ids))
-    : [];
-  const byId = new Map(members.map((m) => [m.id, m]));
-  return rows
-    .filter((r) => r.bottles > 0)
-    .sort((a, b) => b.bottles - a.bottles)
-    .slice(0, limit)
-    .map((r, i) => {
-      const m = byId.get(r.memberId);
-      return { rank: i + 1, memberId: r.memberId, handle: `@${m?.tt ?? m?.ig ?? m?.vanity ?? "member"}`, bottles: r.bottles };
-    });
+export interface Board {
+  period: BoardPeriod;
+  rows: LeaderRow[];
+  /** Everyone ranked, for standing lookups. */
+  ranked: RankedSeller[];
+}
+
+/** Leaderboard: "This quarter" (the one the bonus is split on) or "All time". */
+export async function leaderboard(period: BoardPeriod, limit = 25, now = new Date()): Promise<Board> {
+  const q = quarterOf(now);
+  const [rows, week] = await Promise.all([
+    bottlesByMember(period === "quarter" ? q.start : undefined, period === "quarter" ? q.end : undefined),
+    bottlesByMember(new Date(now.getTime() - 7 * 86_400_000)),
+  ]);
+  const ranked = rankSellers(rows);
+  const rising = risingMembers(ranked, rankSellers(week));
+  const top = ranked.slice(0, limit);
+  const names = await handlesFor(top.map((r) => r.memberId));
+  return {
+    period,
+    ranked,
+    rows: top.map((r) => ({ rank: r.rank, memberId: r.memberId, handle: names.get(r.memberId)?.handle ?? "@member", bottles: r.bottles, rising: rising.has(r.memberId) })),
+  };
+}
+
+/** A member's own standing on a board: rank (null = not on it yet), bottles, and bottles to the top 10. */
+export function standing(board: Board, memberId: string) {
+  const me = board.ranked.find((r) => r.memberId === memberId) ?? null;
+  const bottles = me?.bottles ?? 0;
+  return { rank: me?.rank ?? null, bottles, toTop: bottlesToTopN(bottles, board.ranked, memberId), inTop: Boolean(me && me.rank <= KEY_CONFIG.quarterlyBonus.topN) };
 }
 
 export async function memberEarnings(memberId: string, now = new Date()) {
-  const rows = await db
-    .select({ orderedAt: keyAttributedOrders.orderedAt, commission: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId })
-    .from(keyAttributedOrders)
-    .where(eq(keyAttributedOrders.memberId, memberId));
-  const kickers = await db
-    .select({ orderedAt: keyAttributedOrders.orderedAt, kicker: keyAttributedOrders.kickerCents, payoutId: keyAttributedOrders.kickerPayoutId })
-    .from(keyAttributedOrders)
-    .where(eq(keyAttributedOrders.kickerMemberId, memberId));
-  let earned = 0;
-  let pending = 0;
-  let paid = 0;
-  const all = [
-    ...rows.map((r) => ({ at: r.orderedAt, cents: r.commission, paid: Boolean(r.payoutId) })),
-    ...kickers.map((r) => ({ at: r.orderedAt, cents: r.kicker, paid: Boolean(r.payoutId) })),
-  ];
-  for (const r of all) {
-    if (r.paid) paid += r.cents;
-    else if (isPending(r.at, now)) pending += r.cents;
-    else earned += r.cents;
-  }
-  return { earnedCents: earned, asCreditCents: storeCreditValue(earned), pendingCents: pending, paidCents: paid };
+  const [rows, bonus] = await Promise.all([
+    db
+      .select({ orderedAt: keyAttributedOrders.orderedAt, commissionCents: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId, status: keyAttributedOrders.status })
+      .from(keyAttributedOrders)
+      .where(eq(keyAttributedOrders.memberId, memberId)),
+    db.select({ cashCents: keyPayouts.cashCents, status: keyPayouts.status }).from(keyPayouts).where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "quarterly_bonus"))),
+  ]);
+  const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
+  const bonusCents = bonus.reduce((t, b) => t + b.cashCents, 0);
+  return {
+    /** "Total earned": commission net of refunds + quarterly bonuses awarded. */
+    totalCents: s.totalCents + bonusCents,
+    pendingCents: s.pendingCents,
+    payableCents: Math.max(0, s.payableCents),
+    paidCents: s.paidCents,
+    bonusCents,
+    asCreditCents: storeCreditValue(Math.max(0, s.payableCents)),
+  };
 }
 
-export async function lineage(memberId: string) {
-  return db
-    .select({ id: keyMembers.id, handle: keyMembers.tiktokHandle, ig: keyMembers.igHandle, vanity: keyMembers.vanity, joinedAt: keyMembers.joinedAt, status: keyMembers.status })
-    .from(keyMembers)
-    .where(eq(keyMembers.invitedById, memberId))
-    .orderBy(desc(keyMembers.joinedAt));
+/** Lineage for Share Key: who sent you, your picks, and their picks. Names only — never money. */
+export async function lineage(member: KeyMember) {
+  const sel = { id: keyMembers.id, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo, joinedAt: keyMembers.joinedAt, invitedById: keyMembers.invitedById, inviteId: keyMembers.inviteId };
+  const [inviter] = member.invitedById ? await db.select(sel).from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
+  const picks = await db.select(sel).from(keyMembers).where(eq(keyMembers.invitedById, member.id)).orderBy(keyMembers.joinedAt);
+  const theirs = picks.length ? await db.select(sel).from(keyMembers).where(inArray(keyMembers.invitedById, picks.map((p) => p.id))).orderBy(keyMembers.joinedAt) : [];
+  return {
+    inviter: inviter ? handleOf(inviter) : null,
+    picks: picks.map((p) => ({ id: p.id, handle: handleOf(p), joinedAt: p.joinedAt, inviteId: p.inviteId, picks: theirs.filter((t) => t.invitedById === p.id).map((t) => handleOf(t)) })),
+  };
 }
 
 /* ================================================================ invites */
 
 export async function listInvites(memberId: string): Promise<KeyInvite[]> {
-  return db.select().from(keyInvites).where(eq(keyInvites.inviterId, memberId)).orderBy(desc(keyInvites.createdAt)).limit(20);
+  return db.select().from(keyInvites).where(eq(keyInvites.inviterId, memberId)).orderBy(keyInvites.createdAt).limit(40);
 }
 
 /** Spend one Key → one-time invite link. Guarded decrement so Keys can't go negative. */
@@ -317,22 +562,40 @@ export async function createMemberInvite(memberId: string): Promise<{ ok: true; 
   return { ok: true, invite };
 }
 
+/** A link that expired unused gives its Key back (guarded so it only happens once). */
+export async function reclaimExpiredInvites(memberId: string, now = new Date()): Promise<number> {
+  const back = await db
+    .update(keyInvites)
+    .set({ status: "revoked", note: "expired — Key returned" })
+    .where(and(eq(keyInvites.inviterId, memberId), eq(keyInvites.status, "open"), lt(keyInvites.expiresAt, now)))
+    .returning({ id: keyInvites.id });
+  if (back.length) await db.update(keyMembers).set({ keysAvailable: sql`${keyMembers.keysAvailable} + ${back.length}` }).where(eq(keyMembers.id, memberId));
+  return back.length;
+}
+
 /** Admin/house invite (e.g. from the waitlist). Spends no member Key. */
 export async function createHouseInvite(note?: string): Promise<KeyInvite> {
   const [invite] = await db.insert(keyInvites).values({ inviterId: null, token: generateInviteToken(), expiresAt: inviteExpiry(new Date()), note: note ?? null }).returning();
   return invite;
 }
 
-async function grantMilestoneKeys(memberId: string): Promise<void> {
-  const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
-  if (!m) return;
-  const lifetime = await memberBottles(memberId);
-  const due = freshKeysDue(lifetime, m.keyMilestonesGranted ?? []);
-  if (!due.keys) return;
-  await db
-    .update(keyMembers)
-    .set({ keysAvailable: m.keysAvailable + due.keys, keyMilestonesGranted: [...(m.keyMilestonesGranted ?? []), ...due.milestones] })
-    .where(eq(keyMembers.id, memberId));
+/** Admin: grant (or take back) Keys. */
+export async function grantKeys(memberId: string, grant: number): Promise<number | null> {
+  const m = await getMemberById(memberId);
+  if (!m) return null;
+  const next = keysAfterGrant(m.keysAvailable, grant);
+  await db.update(keyMembers).set({ keysAvailable: next }).where(eq(keyMembers.id, memberId));
+  return next;
+}
+
+export async function listMembers(limit = 200) {
+  const rows = await db.select().from(keyMembers).orderBy(desc(keyMembers.joinedAt)).limit(limit);
+  const bottles = new Map((await bottlesByMember()).map((b) => [b.memberId, b.bottles]));
+  return rows.map((m) => ({ ...m, handle: handleOf(m), lifetimeBottles: bottles.get(m.id) ?? 0 }));
+}
+
+export async function setMemberStatus(memberId: string, status: "active" | "paused" | "removed") {
+  await db.update(keyMembers).set({ status }).where(eq(keyMembers.id, memberId));
 }
 
 /* ================================================================ waitlist */
@@ -341,8 +604,13 @@ export async function addToWaitlist(v: { name: string | null; email: string; tik
   await db.insert(keyWaitlist).values(v).onConflictDoNothing();
 }
 
+export async function waitlistCount(): Promise<number> {
+  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyWaitlist).where(eq(keyWaitlist.status, "new"));
+  return n(row?.c);
+}
+
 export async function listWaitlist() {
-  return db.select().from(keyWaitlist).orderBy(desc(keyWaitlist.createdAt)).limit(100);
+  return db.select().from(keyWaitlist).orderBy(desc(keyWaitlist.createdAt)).limit(200);
 }
 
 export async function inviteFromWaitlist(id: string): Promise<KeyInvite | null> {
@@ -353,446 +621,65 @@ export async function inviteFromWaitlist(id: string): Promise<KeyInvite | null> 
   return invite;
 }
 
-/* ============================================================ attribution */
+export async function declineWaitlist(id: string) {
+  await db.update(keyWaitlist).set({ status: "declined" }).where(eq(keyWaitlist.id, id));
+}
 
-async function kickerFor(member: KeyMember, commission: number, saleAt: Date): Promise<{ kickerMemberId: string | null; kickerCents: number }> {
-  if (!member.invitedById) return { kickerMemberId: null, kickerCents: 0 };
+/* ================================================================ gift box */
+
+export function shipToComplete(s: ShipTo | null | undefined): s is ShipTo {
+  return Boolean(s?.address1 && s.city && s.zip);
+}
+
+export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
+  const [g] = await db.select().from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.memberId, memberId)).limit(1);
+  return g ?? null;
+}
+
+/** One gift box per member: asked for at onboarding, or later from My Card. */
+export async function requestGiftBox(member: KeyMember, shipTo: ShipTo, from: "onboarding" | "card"): Promise<{ ok: boolean; reason?: string }> {
+  if (!shipToComplete(shipTo)) return { ok: false, reason: "We need a full ship-to address." };
+  const inserted = await db.insert(keyGiftBoxRequests).values({ memberId: member.id, shipTo, requestedFrom: from }).onConflictDoNothing().returning({ id: keyGiftBoxRequests.id });
+  if (!inserted.length) {
+    // Already asked: keep the address current while it hasn't shipped.
+    await db.update(keyGiftBoxRequests).set({ shipTo }).where(and(eq(keyGiftBoxRequests.memberId, member.id), eq(keyGiftBoxRequests.status, "requested")));
+  }
+  return { ok: true };
+}
+
+export async function listGiftBoxes(status: "requested" | "sent") {
+  return db
+    .select({ g: keyGiftBoxRequests, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo, email: keyMembers.email, name: keyMembers.name })
+    .from(keyGiftBoxRequests)
+    .innerJoin(keyMembers, eq(keyGiftBoxRequests.memberId, keyMembers.id))
+    .where(eq(keyGiftBoxRequests.status, status))
+    .orderBy(status === "sent" ? desc(keyGiftBoxRequests.sentAt) : keyGiftBoxRequests.createdAt)
+    .limit(200);
+}
+
+export async function giftBoxCount(): Promise<number> {
+  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyGiftBoxRequests).where(eq(keyGiftBoxRequests.status, "requested"));
+  return n(row?.c);
+}
+
+/** Admin: create the Shopify draft order for a gift box (adapter; mock by default). */
+export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; message: string }> {
   const [row] = await db
-    .select({ s: sql<number>`coalesce(sum(${keyAttributedOrders.kickerCents}), 0)` })
-    .from(keyAttributedOrders)
-    .where(eq(keyAttributedOrders.memberId, member.id));
-  const cents = kickerCents({ inviteeCommissionCents: commission, inviteeJoinedAt: member.joinedAt, saleAt, alreadyEarnedCents: n(row?.s) });
-  return { kickerMemberId: cents > 0 ? member.invitedById : null, kickerCents: cents };
-}
-
-/** Find the member + (optional) post for an order's attribution signals. Code beats link cookie. */
-export async function resolveAttribution(order: ShopifyOrderPayload) {
-  const sig = extractAttribution(order);
-  if (sig.codes.length) {
-    const [link] = await db.select().from(keyLinks).where(inArray(keyLinks.code, sig.codes)).limit(1);
-    if (link) return { memberId: link.memberId, postNumber: link.postNumber, code: link.code, matchedBy: "code" as const };
-    // Reuse the existing CRM affiliate code table: affiliate → creator → key member.
-    const [aff] = await db
-      .select({ creatorId: affiliates.creatorId, code: affiliates.discountCode })
-      .from(affiliates)
-      .where(inArray(sql`upper(${affiliates.discountCode})`, sig.codes))
-      .limit(1);
-    if (aff) {
-      const [m] = await db.select({ id: keyMembers.id }).from(keyMembers).where(eq(keyMembers.creatorId, aff.creatorId)).limit(1);
-      if (m) return { memberId: m.id, postNumber: null, code: aff.code.toUpperCase(), matchedBy: "code" as const };
-    }
-  }
-  if (sig.vanity) {
-    const [link] = await db.select().from(keyLinks).where(eq(keyLinks.slug, slugFor(sig.vanity, sig.postNumber))).limit(1);
-    const base = link ?? (await db.select().from(keyLinks).where(eq(keyLinks.slug, sig.vanity)).limit(1))[0];
-    if (base) return { memberId: base.memberId, postNumber: link?.postNumber ?? null, code: null, matchedBy: "link" as const };
-  }
-  return null;
-}
-
-export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise<{ status: "recorded" | "duplicate" | "unattributed" | "ignored"; memberId?: string }> {
-  if (order.test || order.cancelled_at) return { status: "ignored" };
-  const match = await resolveAttribution(order);
-  if (!match) return { status: "unattributed" };
-  const [member] = await db.select().from(keyMembers).where(eq(keyMembers.id, match.memberId)).limit(1);
-  if (!member) return { status: "unattributed" };
-
-  const net = orderNetCents(order);
-  const bottles = bottlesInOrder(order);
-  const commission = commissionCents(net);
-  const orderedAt = new Date(order.processed_at ?? order.created_at ?? Date.now());
-  const kicker = await kickerFor(member, commission, orderedAt);
-  let postId: string | null = null;
-  if (match.postNumber) {
-    const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, match.postNumber))).limit(1);
-    postId = p?.id ?? null;
-  }
-  const inserted = await db
-    .insert(keyAttributedOrders)
-    .values({
-      source: "shopify",
-      externalId: String(order.id),
-      shopifyOrderId: String(order.id),
-      memberId: member.id,
-      postId,
-      matchedBy: match.matchedBy,
-      code: match.code,
-      netCents: net,
-      bottles,
-      countedBottles: countedBottles(bottles, "shopify"),
-      commissionCents: commission,
-      kickerMemberId: kicker.kickerMemberId,
-      kickerCents: kicker.kickerCents,
-      orderedAt,
-    })
-    .onConflictDoNothing()
-    .returning({ id: keyAttributedOrders.id });
-  if (!inserted.length) return { status: "duplicate", memberId: member.id };
-  await grantMilestoneKeys(member.id);
-  return { status: "recorded", memberId: member.id };
-}
-
-/** Refund → negative ledger adjustment (idempotent per refund id). */
-export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promise<{ status: "reversed" | "duplicate" | "not_attributed" }> {
-  const orderId = String(refund.order_id);
-  const [sale] = await db
-    .select()
-    .from(keyAttributedOrders)
-    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.externalId, orderId)))
+    .select({ g: keyGiftBoxRequests, m: keyMembers })
+    .from(keyGiftBoxRequests)
+    .innerJoin(keyMembers, eq(keyGiftBoxRequests.memberId, keyMembers.id))
+    .where(eq(keyGiftBoxRequests.id, id))
     .limit(1);
-  if (!sale) return { status: "not_attributed" };
-  const [prev] = await db
-    .select({
-      net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`,
-      commission: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
-      bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
-      counted: sql<number>`coalesce(sum(${keyAttributedOrders.countedBottles}), 0)`,
-      kicker: sql<number>`coalesce(sum(${keyAttributedOrders.kickerCents}), 0)`,
-    })
-    .from(keyAttributedOrders)
-    .where(and(eq(keyAttributedOrders.source, "adjustment"), eq(keyAttributedOrders.shopifyOrderId, orderId)));
-  const totals = refundTotals(refund);
-  const delta = refundReversal(sale, {
-    refundedNetCents: totals.netCents,
-    refundedBottles: totals.bottles,
-    alreadyReversed: { netCents: n(prev?.net), commissionCents: n(prev?.commission), bottles: n(prev?.bottles), countedBottles: n(prev?.counted), kickerCents: n(prev?.kicker) },
-  });
-  const inserted = await db
-    .insert(keyAttributedOrders)
-    .values({
-      source: "adjustment",
-      externalId: `${orderId}:refund:${refund.id}`,
-      shopifyOrderId: orderId,
-      memberId: sale.memberId,
-      postId: sale.postId,
-      matchedBy: "refund",
-      code: sale.code,
-      ...delta,
-      kickerMemberId: sale.kickerMemberId,
-      orderedAt: new Date(refund.created_at ?? Date.now()),
-    })
-    .onConflictDoNothing()
-    .returning({ id: keyAttributedOrders.id });
-  return { status: inserted.length ? "reversed" : "duplicate" };
-}
-
-/* =============================================================== receipts */
-
-export async function submitReceipt(args: {
-  member: KeyMember;
-  imageUrl: string;
-  receiptNumber: string | null;
-  storeNumber: string | null;
-  purchaseDate: string | null;
-  totalCents: number | null;
-  bottles: number;
-  miniPick: string | null;
-  shopperEmail: string;
-  shipTo: Record<string, string | null>;
-  ocr: unknown;
-}): Promise<{ status: "approved" | "pending" | "duplicate" }> {
-  const dedupeKey = receiptDedupeKey(args);
-  let isDuplicate = false;
-  if (dedupeKey) {
-    const hit = await db.select({ id: keyReceipts.id }).from(keyReceipts).where(eq(keyReceipts.dedupeKey, dedupeKey)).limit(1);
-    isDuplicate = hit.length > 0;
+  if (!row) return { ok: false, message: "Request not found." };
+  if (row.g.shopifyDraftOrderId) return { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
+  const res = await keyShopify().createGiftBoxDraftOrder({ email: row.m.email, shipTo: row.g.shipTo as ShipTo, memberNo: row.m.memberNo, handle: row.m.tiktokHandle ?? row.m.igHandle });
+  if (res.ok && res.ref) {
+    await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderId: res.ref, shopifyDraftOrderName: res.name }).where(eq(keyGiftBoxRequests.id, id));
+    return { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify.` };
   }
-  const decision = receiptDecision({ dedupeKey, isDuplicate, totalCents: args.totalCents, bottles: args.bottles });
-  const status = decision === "duplicate" ? "duplicate" : "pending";
-  const [receipt] = await db
-    .insert(keyReceipts)
-    .values({
-      memberId: args.member.id,
-      imageUrl: args.imageUrl,
-      receiptNumber: args.receiptNumber,
-      storeNumber: args.storeNumber,
-      purchaseDate: args.purchaseDate,
-      totalCents: args.totalCents,
-      bottles: Math.max(1, args.bottles),
-      dedupeKey: decision === "duplicate" ? null : dedupeKey,
-      miniPick: args.miniPick,
-      shopperEmail: args.shopperEmail,
-      shipTo: args.shipTo,
-      ocr: args.ocr as object,
-      status,
-    })
-    .onConflictDoNothing()
-    .returning();
-  if (!receipt) return { status: "duplicate" }; // lost a race on the dedupe key
-  if (decision === "auto_approve") {
-    await approveReceipt(receipt.id, "auto", true);
-    return { status: "approved" };
-  }
-  return { status };
+  return { ok: false, message: res.mock ? "Shopify isn't connected (mock mode) — ship this one by hand, then mark it sent." : `Shopify said: ${res.message}` };
 }
 
-/** Approve → credit the creator (1× cash, 2× Bottles Sold) via one ledger row. Idempotent. */
-export async function approveReceipt(id: string, reviewer: string, auto = false): Promise<boolean> {
-  const [r] = await db
-    .update(keyReceipts)
-    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: new Date(), autoApproved: auto })
-    .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")))
-    .returning();
-  if (!r) return false;
-  const [member] = await db.select().from(keyMembers).where(eq(keyMembers.id, r.memberId)).limit(1);
-  if (!member) return false;
-  const net = r.totalCents ?? r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
-  const commission = commissionCents(net);
-  const orderedAt = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00Z`) : r.createdAt;
-  const kicker = await kickerFor(member, commission, orderedAt);
-  await db
-    .insert(keyAttributedOrders)
-    .values({
-      source: "ulta_receipt",
-      externalId: r.id,
-      receiptId: r.id,
-      memberId: member.id,
-      matchedBy: "receipt",
-      netCents: net,
-      bottles: r.bottles,
-      countedBottles: countedBottles(r.bottles, "ulta_receipt"),
-      commissionCents: commission,
-      kickerMemberId: kicker.kickerMemberId,
-      kickerCents: kicker.kickerCents,
-      orderedAt: Number.isNaN(orderedAt.getTime()) ? r.createdAt : orderedAt,
-    })
-    .onConflictDoNothing();
-  await grantMilestoneKeys(member.id);
-  return true;
-}
-
-export async function rejectReceipt(id: string, reviewer: string): Promise<void> {
-  await db.update(keyReceipts).set({ status: "rejected", reviewedBy: reviewer, reviewedAt: new Date() }).where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")));
-}
-
-export async function listReceipts(status: string) {
-  return db
-    .select({ r: keyReceipts, vanity: keyMembers.vanity })
-    .from(keyReceipts)
-    .innerJoin(keyMembers, eq(keyReceipts.memberId, keyMembers.id))
-    .where(eq(keyReceipts.status, status))
-    .orderBy(desc(keyReceipts.createdAt))
-    .limit(100);
-}
-
-/* ================================================================== posts (admin) */
-
-export async function listPostQueue() {
-  return db
-    .select({ p: keyPosts, vanity: keyMembers.vanity, tt: keyMembers.tiktokHandle })
-    .from(keyPosts)
-    .innerJoin(keyMembers, eq(keyPosts.memberId, keyMembers.id))
-    .where(eq(keyPosts.status, "submitted"))
-    .orderBy(desc(keyPosts.submittedAt))
-    .limit(100);
-}
-
-export async function reviewPost(id: string, approve: boolean, adFlag: boolean | null, note: string | null) {
-  await db
-    .update(keyPosts)
-    .set({ status: approve ? "approved" : "rejected", adFlag, reviewNote: note, reviewedAt: new Date() })
-    .where(eq(keyPosts.id, id));
-}
-
-/* ================================================================== drops */
-
-export async function createDrop(v: { name: string; product: string; ultaOnly: boolean; brief: string | null; closesAt: Date | null }) {
-  await db.insert(keyDrops).values({ ...v, status: "open" });
-}
-export async function listDrops() {
-  return db.select().from(keyDrops).orderBy(desc(keyDrops.createdAt)).limit(50);
-}
-export async function closeDrop(id: string) {
-  await db.update(keyDrops).set({ status: "closed" }).where(eq(keyDrops.id, id));
-}
-
-/* ================================================================== pools */
-
-export async function armyQuarterPreview(q: Quarter) {
-  const rows = await bottlesByMember(q.start, q.end);
-  const armyNet = rows.reduce((s, r) => s + r.netCents, 0);
-  const pool = armyPoolCents(armyNet);
-  const shares = splitPool(pool, rows.map((r) => ({ memberId: r.memberId, bottles: r.bottles })));
-  return { quarter: q, armyNetCents: armyNet, poolCents: pool, totalBottles: rows.reduce((s, r) => s + Math.max(0, r.bottles), 0), shares };
-}
-
-/** Save (or refresh) the quarter's preview snapshot. Approved snapshots are frozen. */
-export async function saveQuarterSnapshot(q: Quarter) {
-  const p = await armyQuarterPreview(q);
-  await db
-    .insert(keyPoolSnapshots)
-    .values({ kind: "army_quarter", period: q.label, armyNetCents: p.armyNetCents, poolCents: p.poolCents, totalBottles: p.totalBottles, tierPct: KEY_CONFIG.armyPool.rate, shares: p.shares })
-    .onConflictDoUpdate({
-      target: [keyPoolSnapshots.kind, keyPoolSnapshots.period],
-      set: { armyNetCents: p.armyNetCents, poolCents: p.poolCents, totalBottles: p.totalBottles, shares: p.shares, createdAt: new Date() },
-      setWhere: eq(keyPoolSnapshots.status, "preview"),
-    });
-  return p;
-}
-
-/** Approve a quarter: freezes the snapshot and queues one pending army_pool payout per member. */
-export async function approveQuarterSnapshot(period: string, approvedBy: string): Promise<{ ok: boolean; message: string }> {
-  const [snap] = await db
-    .update(keyPoolSnapshots)
-    .set({ status: "approved", approvedBy, approvedAt: new Date() })
-    .where(and(eq(keyPoolSnapshots.kind, "army_quarter"), eq(keyPoolSnapshots.period, period), eq(keyPoolSnapshots.status, "preview")))
-    .returning();
-  if (!snap) return { ok: false, message: "No preview snapshot to approve (already approved?)." };
-  const shares = (snap.shares as Array<{ memberId: string; cents: number }>).filter((s) => s.cents > 0);
-  if (shares.length) {
-    const members = await db.select().from(keyMembers).where(inArray(keyMembers.id, shares.map((s) => s.memberId)));
-    const byId = new Map(members.map((m) => [m.id, m]));
-    await db
-      .insert(keyPayouts)
-      .values(
-        shares.map((s) => {
-          const m = byId.get(s.memberId);
-          const method = (m?.payoutMethod ?? "store_credit") as PayoutMethod;
-          return {
-            memberId: s.memberId,
-            kind: "army_pool",
-            period,
-            method,
-            handle: m?.payoutHandle ?? null,
-            cashCents: s.cents,
-            creditCents: method === "store_credit" ? storeCreditValue(s.cents) : 0,
-          };
-        }),
-      )
-      .onConflictDoNothing();
-  }
-  return { ok: true, message: `Approved ${period}: ${shares.length} pool payouts queued for the next batch.` };
-}
-
-export async function listPoolSnapshots() {
-  return db.select().from(keyPoolSnapshots).orderBy(desc(keyPoolSnapshots.createdAt)).limit(20);
-}
-
-/* ================================================================ payouts */
-
-export interface PayoutPreviewRow {
-  memberId: string;
-  handle: string;
-  method: PayoutMethod;
-  payoutHandle: string | null;
-  commissionCents: number;
-  kickerCents: number;
-  poolCents: number;
-  cashCents: number;
-  creditCents: number;
-  orderIds: string[];
-  kickerOrderIds: string[];
-  poolItems: Array<{ id: string; cents: number }>;
-}
-
-/** Everything payable now: unpaid, out of the hold window, plus approved pool shares. */
-export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[]> {
-  const cutoff = new Date(now.getTime() - KEY_CONFIG.pendingHoldDays * 86_400_000);
-  const comm = await db
-    .select({ id: keyAttributedOrders.id, memberId: keyAttributedOrders.memberId, cents: keyAttributedOrders.commissionCents })
-    .from(keyAttributedOrders)
-    .where(and(isNull(keyAttributedOrders.payoutId), lt(keyAttributedOrders.orderedAt, cutoff)));
-  const kick = await db
-    .select({ id: keyAttributedOrders.id, memberId: keyAttributedOrders.kickerMemberId, cents: keyAttributedOrders.kickerCents })
-    .from(keyAttributedOrders)
-    .where(and(isNull(keyAttributedOrders.kickerPayoutId), lt(keyAttributedOrders.orderedAt, cutoff), sql`${keyAttributedOrders.kickerMemberId} is not null`, sql`${keyAttributedOrders.kickerCents} <> 0`));
-  const pool = await db.select().from(keyPayouts).where(and(eq(keyPayouts.kind, "army_pool"), eq(keyPayouts.status, "pending"), isNull(keyPayouts.batchId)));
-
-  const acc = new Map<string, PayoutPreviewRow>();
-  const get = (id: string) => {
-    let r = acc.get(id);
-    if (!r) {
-      r = { memberId: id, handle: "", method: "store_credit", payoutHandle: null, commissionCents: 0, kickerCents: 0, poolCents: 0, cashCents: 0, creditCents: 0, orderIds: [], kickerOrderIds: [], poolItems: [] };
-      acc.set(id, r);
-    }
-    return r;
-  };
-  for (const c of comm) { const r = get(c.memberId); r.commissionCents += c.cents; r.orderIds.push(c.id); }
-  for (const k of kick) { if (!k.memberId) continue; const r = get(k.memberId); r.kickerCents += k.cents; r.kickerOrderIds.push(k.id); }
-  for (const p of pool) { const r = get(p.memberId); r.poolCents += p.cashCents; r.poolItems.push({ id: p.id, cents: p.cashCents }); }
-  if (!acc.size) return [];
-  const members = await db.select().from(keyMembers).where(inArray(keyMembers.id, [...acc.keys()]));
-  for (const m of members) {
-    const r = acc.get(m.id)!;
-    r.handle = `@${m.tiktokHandle ?? m.igHandle ?? m.vanity ?? m.memberNo}`;
-    r.method = m.payoutMethod as PayoutMethod;
-    r.payoutHandle = m.payoutHandle;
-  }
-  return [...acc.values()]
-    .map((r) => {
-      const cash = r.commissionCents + r.kickerCents + r.poolCents;
-      return { ...r, cashCents: cash, creditCents: r.method === "store_credit" ? storeCreditValue(cash) : 0 };
-    })
-    .filter((r) => r.cashCents >= KEY_CONFIG.payouts.minPayoutCents)
-    .sort((a, b) => b.cashCents - a.cashCents);
-}
-
-/** "Approve & pay all": creates the batch + payout rows, marks ledger rows paid, calls the (stub) adapter. */
-export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolean; message: string; batchId?: string }> {
-  const rows = await payoutPreview();
-  if (!rows.length) return { ok: false, message: "Nothing payable right now." };
-  const [batch] = await db
-    .insert(keyPayoutBatches)
-    .values({
-      approvedBy,
-      itemCount: rows.length,
-      totalCashCents: rows.reduce((s, r) => s + r.cashCents, 0),
-      totalCreditCents: rows.reduce((s, r) => s + r.creditCents, 0),
-    })
-    .returning();
-  const instructions = [];
-  for (const r of rows) {
-    const earningsCash = r.commissionCents + r.kickerCents;
-    if (earningsCash !== 0) {
-      const [p] = await db
-        .insert(keyPayouts)
-        .values({ batchId: batch.id, memberId: r.memberId, kind: "earnings", period: batch.id, method: r.method, handle: r.payoutHandle, cashCents: earningsCash, creditCents: r.method === "store_credit" ? storeCreditValue(earningsCash) : 0, status: "approved" })
-        .returning({ id: keyPayouts.id });
-      if (r.orderIds.length) await db.update(keyAttributedOrders).set({ payoutId: p.id }).where(and(inArray(keyAttributedOrders.id, r.orderIds), isNull(keyAttributedOrders.payoutId)));
-      if (r.kickerOrderIds.length) await db.update(keyAttributedOrders).set({ kickerPayoutId: p.id }).where(and(inArray(keyAttributedOrders.id, r.kickerOrderIds), isNull(keyAttributedOrders.kickerPayoutId)));
-      instructions.push({ payoutId: p.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, cents: earningsCash });
-    }
-    if (r.poolItems.length) {
-      await db.update(keyPayouts).set({ batchId: batch.id, status: "approved" }).where(inArray(keyPayouts.id, r.poolItems.map((i) => i.id)));
-      for (const i of r.poolItems) instructions.push({ payoutId: i.id, memberId: r.memberId, method: r.method, handle: r.payoutHandle, cents: i.cents });
-    }
-  }
-  const results = await payoutAdapter().send(batch.id, instructions);
-  for (const res of results) {
-    await db.update(keyPayouts).set({ status: res.status, providerRef: res.providerRef, message: res.message }).where(eq(keyPayouts.id, res.payoutId));
-  }
-  const allSent = results.every((r) => r.status === "sent");
-  await db.update(keyPayoutBatches).set({ status: allSent ? "sent" : "approved", providerResult: results }).where(eq(keyPayoutBatches.id, batch.id));
-  return { ok: true, batchId: batch.id, message: `Batch created: ${rows.length} members. Sending is stubbed — pay manually from the batch list.` };
-}
-
-export async function listBatches() {
-  return db.select().from(keyPayoutBatches).orderBy(desc(keyPayoutBatches.approvedAt)).limit(20);
-}
-
-/* ================================================================== admin stats */
-
-export async function adminStats() {
-  const now = new Date();
-  const q = quarterOf(now);
-  const [all, month, quarter] = await Promise.all([armyTotals(), armyTotals({ from: monthStart(now) }), armyTotals({ from: q.start, to: q.end })]);
-  const [pendingReceipts] = await db.select({ c: sql<number>`count(*)` }).from(keyReceipts).where(eq(keyReceipts.status, "pending"));
-  const [pendingPosts] = await db.select({ c: sql<number>`count(*)` }).from(keyPosts).where(eq(keyPosts.status, "submitted"));
-  const [waitlist] = await db.select({ c: sql<number>`count(*)` }).from(keyWaitlist).where(eq(keyWaitlist.status, "new"));
-  return { all, month, quarter, q, pendingReceipts: n(pendingReceipts?.c), pendingPosts: n(pendingPosts?.c), waitlist: n(waitlist?.c) };
-}
-
-export async function bigWinLedger() {
-  const rows = await bottlesByMember();
-  const ids = rows.map((r) => r.memberId);
-  const members = ids.length ? await db.select({ id: keyMembers.id, tt: keyMembers.tiktokHandle, vanity: keyMembers.vanity, no: keyMembers.memberNo }).from(keyMembers).where(inArray(keyMembers.id, ids)) : [];
-  const byId = new Map(members.map((m) => [m.id, m]));
-  const total = rows.reduce((s, r) => s + Math.max(0, r.bottles), 0);
-  return {
-    totalBottles: total,
-    rows: rows
-      .filter((r) => r.bottles > 0)
-      .sort((a, b) => b.bottles - a.bottles)
-      .map((r) => ({ ...r, handle: `@${byId.get(r.memberId)?.tt ?? byId.get(r.memberId)?.vanity ?? "member"}`, memberNo: byId.get(r.memberId)?.no ?? 0, share: total ? r.bottles / total : 0 })),
-  };
+export async function markGiftBoxSent(id: string, by: string): Promise<void> {
+  await db.update(keyGiftBoxRequests).set({ status: "sent", sentBy: by, sentAt: new Date() }).where(and(eq(keyGiftBoxRequests.id, id), eq(keyGiftBoxRequests.status, "requested")));
 }

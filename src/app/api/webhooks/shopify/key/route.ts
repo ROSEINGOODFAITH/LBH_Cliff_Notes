@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { inngest } from "@/lib/inngest";
 import { verifyShopifyHmac, type ShopifyOrderPayload, type ShopifyRefundPayload } from "@/lib/key/shopify-order";
-import { attributeShopifyOrder, reverseShopifyRefund } from "@/lib/key/service";
+import { attributeShopifyOrder, reverseShopifyRefund } from "@/lib/key/sales-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

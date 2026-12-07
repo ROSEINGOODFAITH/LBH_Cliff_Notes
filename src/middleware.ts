@@ -22,6 +22,7 @@ const isPublicRoute = createRouteMatcher([
   "/key/sign-in(.*)",
   "/key/sign-up(.*)",
   "/r/(.*)",
+  "/api/key/resolve(.*)",
 ]);
 
 /**

@@ -1,4 +1,5 @@
 import { currentUser } from "@clerk/nextjs/server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMemberByClerkId, type KeyMember } from "./service";
 
@@ -27,4 +28,21 @@ export async function requireKeyMember(): Promise<{ user: KeyUser; member: KeyMe
   if (!member || member.status === "onboarding") redirect("/key/onboarding");
   if (member.status === "removed") redirect("/key/apply");
   return { user, member };
+}
+
+/** Public origin of this app (for invite links): KEY_APP_URL, else the request host. */
+export async function appOrigin(): Promise<string> {
+  const fixed = process.env.KEY_APP_URL?.trim().replace(/\/+$/, "");
+  if (fixed) return fixed;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export function firstName(member: KeyMember): string {
+  const n = (member.name ?? "").trim().split(/\s+/)[0];
+  if (n) return n;
+  const h = (member.tiktokHandle ?? member.igHandle ?? member.vanity ?? "").split(/[^a-zA-Z]+/).filter(Boolean)[0] ?? "";
+  return h ? h[0].toUpperCase() + h.slice(1) : "Hey";
 }
