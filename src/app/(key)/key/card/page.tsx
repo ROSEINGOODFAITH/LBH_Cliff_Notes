@@ -1,6 +1,7 @@
 import "../home.css";
 import "./card.css";
 import Image from "next/image";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
 import { IconAt, IconBag, IconBanknote, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, KeyIconDefs } from "@/components/key/key-icons";
@@ -10,6 +11,7 @@ import { formatMoney, storeCreditValue } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { getGiftBox, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
 import { CopyButton } from "@/components/key/key-client";
+import { GuideIcon } from "@/components/key/guide-icons";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { requestGiftBoxAction, saveCardAction } from "../actions";
@@ -301,7 +303,19 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             {rest.map((r) => r.node)}
           </section>
         )}
-        {/* MERGE SLOT 2 — link row to the "What not to do" guide (/key/guide) goes here, under the rows. */}
+        {/* The "What not to do" guide: a link row in the same style as the rows above. */}
+        <section aria-label="The guide" className="c-group">
+          <Link href="/key/guide?from=card" className="k-plain flex items-center" style={{ gap: 12, minHeight: 66, padding: "4px 0" }}>
+            <span className="h-orb c-orb">
+              <GuideIcon name="book" size={20} />
+            </span>
+            <span className="c-text">
+              <span className="c-label">What not to do</span>
+              <span className="c-val">The guide. Hooks and angles.</span>
+            </span>
+            <IconChevron label="Open the guide" quiet size={18} tone="current" style={{ color: "#8a6420", transform: "rotate(-90deg)" }} />
+          </Link>
+        </section>
       </main>
     </KeyShell>
   );

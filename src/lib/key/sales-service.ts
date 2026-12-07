@@ -7,11 +7,12 @@ import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { affiliates, keyAttributedOrders, keyLinks, keyMembers, keyPosts, keyReceipts } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { adjustmentStatus, bottlesSold, commissionCents, refundReversal } from "./money";
+import { adjustmentStatus, bottlesSold, commissionCents, receiptCommissionCents, refundReversal } from "./money";
 import { codeEarnsCredit, codeStateAt, judgeAttribution, spikeTimeline, type DayCount, type HoldReason } from "./leak";
 import { addressKey, judgeReceipt, miniBudget, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
 import { slugFor } from "./vanity";
-import { bottlesInOrder, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { buyerFlags, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
 
@@ -119,11 +120,15 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
     const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, match.postNumber))).limit(1);
     postId = p?.id ?? null;
   }
+  // Did the buyer look like this creator, or like the creator who invited them? Flags only; the shopper's details are not kept.
+  const [inviter] = member.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
+  const flags = buyerFlags(buyerOf(order), member as Person, (inviter ?? null) as Person | null);
   const inserted = await db
     .insert(keyAttributedOrders)
     .values({
       source: "shopify",
       externalId: String(order.id),
+      buyerFlags: flags,
       shopifyOrderId: String(order.id),
       memberId: member.id,
       postId,
@@ -403,7 +408,11 @@ export async function submitReceipt(args: {
   return { status: isDupe ? "duplicate" : "pending", sendMini: verdict.sendMini };
 }
 
-/** Approve → credit the creator through one ledger row. One receipt bottle = one Bottle Sold. Idempotent. */
+/**
+ * Approve → credit the creator through one ledger row. One receipt bottle =
+ * one Bottle Sold. The creator earns the Ulta receipt rate on the receipt
+ * amount (the link rate applies only to link and code sales). Idempotent.
+ */
 export async function approveReceipt(id: string, reviewer: string, auto = false): Promise<boolean> {
   const [r] = await db
     .update(keyReceipts)
@@ -413,6 +422,11 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
   if (!r) return false;
   const net = r.totalCents ?? r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
   const bottles = bottlesSold(r.bottles);
+  // Did the shopper who sent the receipt look like this creator, or like the creator who invited them?
+  const [creator] = await db.select().from(keyMembers).where(eq(keyMembers.id, r.memberId)).limit(1);
+  const [inviter] = creator?.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, creator.invitedById)).limit(1) : [];
+  const ship = (r.shipTo ?? null) as { name?: string | null; address1?: string | null; address2?: string | null; zip?: string | null } | null;
+  const flags = creator ? buyerFlags({ email: r.shopperEmail, name: ship?.name ?? null, address: ship }, creator as Person, (inviter ?? null) as Person | null) : null;
   const when = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00Z`) : r.createdAt;
   const inserted = await db
     .insert(keyAttributedOrders)
@@ -424,9 +438,10 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
       postId: r.postId,
       matchedBy: "receipt",
       status: "credited",
+      buyerFlags: flags,
       netCents: net,
       bottles,
-      commissionCents: commissionCents(net),
+      commissionCents: receiptCommissionCents(net),
       // The 3-day hold runs from approval, not from the purchase date on the receipt.
       orderedAt: Number.isNaN(when.getTime()) || when.getTime() < r.createdAt.getTime() - 60 * DAY ? r.createdAt : new Date(Math.max(when.getTime(), r.createdAt.getTime())),
     })
@@ -449,13 +464,26 @@ export async function setMiniStatus(id: string, status: "to_ship" | "shipped" | 
 
 export async function listReceipts(status: "pending" | "approved" | "rejected" | "duplicate") {
   const rows = await db
-    .select({ r: keyReceipts, vanity: keyMembers.vanity, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle })
+    .select({ r: keyReceipts, vanity: keyMembers.vanity, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, earnedCents: keyAttributedOrders.commissionCents, earnedOnCents: keyAttributedOrders.netCents })
     .from(keyReceipts)
     .innerJoin(keyMembers, eq(keyReceipts.memberId, keyMembers.id))
+    .leftJoin(keyAttributedOrders, and(eq(keyAttributedOrders.source, "ulta_receipt"), eq(keyAttributedOrders.externalId, sql`${keyReceipts.id}::text`)))
     .where(eq(keyReceipts.status, status))
     .orderBy(desc(keyReceipts.createdAt))
     .limit(100);
-  return rows.map((x) => ({ r: x.r, handle: handleOf(x), reasons: (x.r.reviewReasons ?? []) as ReviewReason[] }));
+  return rows.map((x) => {
+    const net = x.r.totalCents ?? x.r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
+    return {
+      r: x.r,
+      handle: handleOf(x),
+      reasons: (x.r.reviewReasons ?? []) as ReviewReason[],
+      /** What the creator earned when this receipt was approved (null until it is). Older receipts keep the rate they were approved at. */
+      earnedCents: x.earnedCents ?? null,
+      earnedOnCents: x.earnedOnCents ?? null,
+      /** What the creator would earn if it were approved now, at today's Ulta receipt rate. */
+      wouldEarnCents: receiptCommissionCents(net),
+    };
+  });
 }
 
 export async function minisToShip() {

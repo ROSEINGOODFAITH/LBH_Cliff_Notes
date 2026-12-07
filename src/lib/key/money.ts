@@ -4,17 +4,30 @@
  */
 import { KEY_CONFIG } from "./config";
 
-export type SaleSource = "shopify" | "ulta_receipt" | "adjustment";
+export type SaleSource = "shopify" | "ulta_receipt" | "adjustment" | "instore_video";
 
 /** Round half away from zero to whole cents. */
 export function roundCents(n: number): number {
   return n < 0 ? -Math.round(-n) : Math.round(n);
 }
 
-/** Commission on a sale's net value (same rate for every source). */
+/** Commission on a sale's net value. The default rate is the link/code rate; pass commissionRateFor(source) for anything else. */
 export function commissionCents(netCents: number, rate: number = KEY_CONFIG.commissionRate): number {
   if (!Number.isFinite(netCents) || netCents <= 0) return 0;
   return roundCents(netCents * rate);
+}
+
+/**
+ * The creator's rate by where the sale came from: an approved Ulta receipt
+ * pays the Ulta receipt rate (David's decision), everything else the link rate.
+ */
+export function commissionRateFor(source: SaleSource | string): number {
+  return source === "ulta_receipt" ? KEY_CONFIG.ultaReceiptCommissionRate : KEY_CONFIG.commissionRate;
+}
+
+/** What an approved Ulta receipt earns the creator, on the receipt amount. */
+export function receiptCommissionCents(receiptNetCents: number): number {
+  return commissionCents(receiptNetCents, commissionRateFor("ulta_receipt"));
 }
 
 /**

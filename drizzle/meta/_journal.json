@@ -85,6 +85,20 @@
       "when": 1796618774114,
       "tag": "0011_key_approval_email",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796620400000,
+      "tag": "0013_key_instore_videos",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796624000000,
+      "tag": "0014_key_invite_bonuses",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,206 @@
+/**
+ * The Key — limited-time invite bonus (server only). Rules live in invite-bonus.ts.
+ *
+ * There is no timer in this app, so bonuses are found when someone looks:
+ * `syncInviteBonuses` runs when David opens the queue and when an inviter
+ * opens Share Key. It is safe to run any number of times.
+ *
+ * Race safety (Neon HTTP has no interactive transactions, so each step is one
+ * guarded statement):
+ *  - finding a bonus is INSERT … ON CONFLICT DO NOTHING against the partial
+ *    unique index (one pending / approved / declined row per invited creator);
+ *  - a decision is UPDATE … WHERE status = 'pending' RETURNING;
+ *  - the payout row is INSERT … ON CONFLICT DO NOTHING on the payouts table's
+ *    unique (member, kind, period = invited creator): one per pair, so
+ *    approving twice cannot pay twice.
+ * Nothing here pays. The store credit goes out with the payout batch David signs off.
+ */
+import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { keyAttributedOrders, keyInviteBonuses, keyMembers, keyPayouts, keyReceipts } from "@/db/schema";
+import { KEY_CONFIG } from "./config";
+import { INVITE_BONUS_KIND, bottlesStillCounting, firstQualifyingSale, inviteBonusLabel, inviteBonusPayout, saleStillCounts, selfDealingSignals, type InviteSaleRow, type Person } from "./invite-bonus";
+import { handleOf, n } from "./service";
+
+export type KeyInviteBonus = typeof keyInviteBonuses.$inferSelect;
+
+const SALE_COLS = { id: keyAttributedOrders.id, memberId: keyAttributedOrders.memberId, source: keyAttributedOrders.source, status: keyAttributedOrders.status, bottles: keyAttributedOrders.bottles, orderedAt: keyAttributedOrders.orderedAt, shopifyOrderId: keyAttributedOrders.shopifyOrderId };
+
+async function ledgerFor(memberIds: string[]): Promise<Map<string, InviteSaleRow[]>> {
+  const out = new Map<string, InviteSaleRow[]>();
+  if (!memberIds.length) return out;
+  const rows = await db.select(SALE_COLS).from(keyAttributedOrders).where(inArray(keyAttributedOrders.memberId, memberIds));
+  for (const r of rows) {
+    const list = out.get(r.memberId) ?? [];
+    list.push(r);
+    out.set(r.memberId, list);
+  }
+  return out;
+}
+
+/**
+ * Find invite bonuses that are due, and drop pending ones whose sale stopped
+ * counting. Pass `inviterId` to look at one creator's invites only.
+ *  1. A pending bonus whose sale was refunded (or un-credited) is voided.
+ *  2. An invited creator with no bonus row yet, whose first Bottle Sold
+ *     qualifies (see firstQualifyingSale), gets one pending row for their
+ *     inviter. House invites have no inviter and get nothing.
+ * With the offer switched off no new rows are created; after the end date
+ * only sales that happened inside the window can still qualify.
+ */
+export async function syncInviteBonuses(now = new Date(), inviterId?: string): Promise<{ created: number; voided: number }> {
+  const invited = await db
+    .select({ id: keyMembers.id, invitedById: keyMembers.invitedById, status: keyMembers.status })
+    .from(keyMembers)
+    .where(inviterId ? eq(keyMembers.invitedById, inviterId) : isNotNull(keyMembers.invitedById));
+  const live = invited.filter((m) => m.invitedById && m.status !== "removed");
+  if (!live.length) return { created: 0, voided: 0 };
+  const ids = live.map((m) => m.id);
+  const [existing, ledger] = await Promise.all([db.select().from(keyInviteBonuses).where(and(inArray(keyInviteBonuses.invitedId, ids), ne(keyInviteBonuses.status, "void"))), ledgerFor(ids)]);
+  const byInvited = new Map(existing.map((b) => [b.invitedId, b]));
+  let created = 0;
+  let voided = 0;
+  for (const m of live) {
+    const rows = ledger.get(m.id) ?? [];
+    let row = byInvited.get(m.id) ?? null;
+    if (row?.status === "pending" && !saleStillCounts(row.saleId, rows)) {
+      const gone = await db
+        .update(keyInviteBonuses)
+        .set({ status: "void", note: "The sale was refunded before the bonus was approved.", reviewedAt: now })
+        .where(and(eq(keyInviteBonuses.id, row.id), eq(keyInviteBonuses.status, "pending")))
+        .returning({ id: keyInviteBonuses.id });
+      voided += gone.length;
+      row = null;
+    }
+    if (row || !KEY_CONFIG.inviteBonus.enabled) continue;
+    const sale = firstQualifyingSale(rows, now);
+    if (!sale) continue;
+    const made = await db
+      .insert(keyInviteBonuses)
+      .values({ inviterId: m.invitedById!, invitedId: m.id, saleId: sale.id, bonusCents: KEY_CONFIG.inviteBonus.bonusCents })
+      .onConflictDoNothing()
+      .returning({ id: keyInviteBonuses.id });
+    created += made.length;
+  }
+  return { created, voided };
+}
+
+/**
+ * Admin decision on a pending invite bonus.
+ *  - Approve → the sale is checked once more (a sale refunded in the meantime
+ *    earns nothing: the row is voided instead). Then the row is marked
+ *    approved and ONE store-credit payout row is queued for the inviter, flat
+ *    amount, no "+25%". It goes out with the payout batch David signs off.
+ *  - Decline → the reason is recorded and nothing is added. A reason is required.
+ * Pressing twice decides once; approving an already-approved row only makes
+ * sure its payout row exists.
+ */
+export async function reviewInviteBonus(id: string, approve: boolean, by: string, reason: string | null, now = new Date()): Promise<{ ok: boolean; message: string }> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, message: "Missing bonus." };
+  if (!approve) {
+    const why = (reason ?? "").replace(/\s+/g, " ").trim().slice(0, KEY_CONFIG.inviteBonus.maxDeclineReasonChars);
+    if (!why) return { ok: false, message: "Say why in a few words, for your own records." };
+    const [declined] = await db
+      .update(keyInviteBonuses)
+      .set({ status: "declined", note: why, reviewedBy: by, reviewedAt: now })
+      .where(and(eq(keyInviteBonuses.id, id), eq(keyInviteBonuses.status, "pending")))
+      .returning({ id: keyInviteBonuses.id });
+    return declined ? { ok: true, message: "Declined. No bonus was added." } : { ok: false, message: "That bonus was already decided." };
+  }
+  const [current] = await db.select().from(keyInviteBonuses).where(eq(keyInviteBonuses.id, id)).limit(1);
+  if (!current || (current.status !== "pending" && current.status !== "approved")) return { ok: false, message: "That bonus was already decided." };
+  if (current.status === "pending") {
+    const rows = (await ledgerFor([current.invitedId])).get(current.invitedId) ?? [];
+    if (!saleStillCounts(current.saleId, rows)) {
+      await db
+        .update(keyInviteBonuses)
+        .set({ status: "void", note: "The sale was refunded before the bonus was approved.", reviewedAt: now })
+        .where(and(eq(keyInviteBonuses.id, id), eq(keyInviteBonuses.status, "pending")));
+      return { ok: false, message: "That sale was refunded, so there is no bonus. If they sell again, it will come back here." };
+    }
+    const flipped = await db
+      .update(keyInviteBonuses)
+      .set({ status: "approved", note: null, reviewedBy: by, reviewedAt: now })
+      .where(and(eq(keyInviteBonuses.id, id), eq(keyInviteBonuses.status, "pending")))
+      .returning({ id: keyInviteBonuses.id });
+    if (!flipped.length) {
+      // Someone else decided it in the same moment: only carry on if that decision was "approve".
+      const [again] = await db.select({ status: keyInviteBonuses.status }).from(keyInviteBonuses).where(eq(keyInviteBonuses.id, id)).limit(1);
+      if (again?.status !== "approved") return { ok: false, message: "That bonus was already decided." };
+    }
+  }
+  const label = inviteBonusLabel(current.bonusCents);
+  const made = await db
+    .insert(keyPayouts)
+    .values(inviteBonusPayout({ inviterId: current.inviterId, invitedId: current.invitedId, bonusCents: current.bonusCents, now }))
+    .onConflictDoNothing()
+    .returning({ id: keyPayouts.id });
+  const [payout] = made.length
+    ? made
+    : await db.select({ id: keyPayouts.id }).from(keyPayouts).where(and(eq(keyPayouts.memberId, current.inviterId), eq(keyPayouts.kind, INVITE_BONUS_KIND), eq(keyPayouts.period, current.invitedId))).limit(1);
+  if (payout) await db.update(keyInviteBonuses).set({ payoutId: payout.id }).where(eq(keyInviteBonuses.id, id));
+  return made.length ? { ok: true, message: `Approved. ${label} store credit is queued for the inviter. It is issued with the next payout batch you sign off.` } : { ok: true, message: `Already approved. The ${label} store credit is queued or paid.` };
+}
+
+const person = (m: { email: string | null; name: string | null; shipTo: unknown; payoutHandle: string | null }): Person => ({ email: m.email, name: m.name, shipTo: (m.shipTo ?? null) as Person["shipTo"], payoutHandle: m.payoutHandle });
+
+/** Back Room queue: invite bonuses, waiting first, with the qualifying sale and the signs to look at. */
+export async function listInviteBonuses() {
+  const rows = await db
+    .select()
+    .from(keyInviteBonuses)
+    .where(ne(keyInviteBonuses.status, "void"))
+    .orderBy(sql`case when ${keyInviteBonuses.status} = 'pending' then 0 else 1 end`, desc(keyInviteBonuses.createdAt))
+    .limit(100);
+  if (!rows.length) return [];
+  const memberIds = [...new Set(rows.flatMap((r) => [r.inviterId, r.invitedId]))];
+  const saleIds = rows.map((r) => r.saleId).filter((v): v is string => Boolean(v));
+  const invitedIds = [...new Set(rows.map((r) => r.invitedId))];
+  const payoutIds = rows.map((r) => r.payoutId).filter((v): v is string => Boolean(v));
+  const [members, sales, ledger, payouts] = await Promise.all([
+    db.select().from(keyMembers).where(inArray(keyMembers.id, memberIds)),
+    saleIds.length
+      ? db
+          .select({ s: keyAttributedOrders, receiptNumber: keyReceipts.receiptNumber, storeNumber: keyReceipts.storeNumber })
+          .from(keyAttributedOrders)
+          .leftJoin(keyReceipts, eq(keyAttributedOrders.receiptId, keyReceipts.id))
+          .where(inArray(keyAttributedOrders.id, saleIds))
+      : Promise.resolve([]),
+    ledgerFor(invitedIds),
+    payoutIds.length ? db.select({ id: keyPayouts.id, status: keyPayouts.status, batchId: keyPayouts.batchId, message: keyPayouts.message }).from(keyPayouts).where(inArray(keyPayouts.id, payoutIds)) : Promise.resolve([]),
+  ]);
+  const byMember = new Map(members.map((m) => [m.id, m]));
+  const bySale = new Map(sales.map((x) => [x.s.id, x]));
+  const byPayout = new Map(payouts.map((p) => [p.id, p]));
+  return rows.map((b) => {
+    const inviter = byMember.get(b.inviterId);
+    const invited = byMember.get(b.invitedId);
+    const sale = b.saleId ? bySale.get(b.saleId) : undefined;
+    const all = ledger.get(b.invitedId) ?? [];
+    const saleCount = all.filter((r) => bottlesStillCounting(r, all) > 0).length;
+    const payout = b.payoutId ? byPayout.get(b.payoutId) : undefined;
+    return {
+      b,
+      inviter: inviter ? { handle: handleOf(inviter), memberNo: inviter.memberNo, email: inviter.email } : null,
+      invited: invited ? { handle: handleOf(invited), memberNo: invited.memberNo, joinedAt: invited.joinedAt } : null,
+      sale: sale ? { source: sale.s.source, orderName: sale.s.orderName, receiptNumber: sale.receiptNumber, storeNumber: sale.storeNumber, orderedAt: sale.s.orderedAt, bottles: sale.s.bottles, netCents: sale.s.netCents, matchedBy: sale.s.matchedBy } : null,
+      signals: inviter && invited ? selfDealingSignals({ flags: sale ? ((sale.s.buyerFlags as string[] | null) ?? null) : null, invitedSaleCount: saleCount, inviter: person(inviter), invited: person(invited) }) : [],
+      /** Where the store credit stands once approved. */
+      credit: (b.status !== "approved" ? null : !payout ? "missing" : payout.batchId ? (payout.status === "sent" ? "issued" : "in_batch") : "queued") as "missing" | "queued" | "in_batch" | "issued" | null,
+    };
+  });
+}
+
+export async function inviteBonusWaitingCount(): Promise<number> {
+  const [row] = await db.select({ c: sql<number>`count(*)` }).from(keyInviteBonuses).where(eq(keyInviteBonuses.status, "pending"));
+  return n(row?.c);
+}
+
+/** Share Key: for each creator this member invited, where their invite bonus stands. Declined and voided ones read as plain "Joined". */
+export async function inviteBonusStates(inviterId: string): Promise<Map<string, { state: "pending" | "added"; cents: number }>> {
+  const rows = await db
+    .select({ invitedId: keyInviteBonuses.invitedId, status: keyInviteBonuses.status, cents: keyInviteBonuses.bonusCents })
+    .from(keyInviteBonuses)
+    .where(and(eq(keyInviteBonuses.inviterId, inviterId), inArray(keyInviteBonuses.status, ["pending", "approved"])));
+  return new Map(rows.map((r) => [r.invitedId, { state: r.status === "approved" ? ("added" as const) : ("pending" as const), cents: r.cents }]));
+}

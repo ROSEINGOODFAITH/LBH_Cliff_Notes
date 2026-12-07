@@ -46,6 +46,20 @@ export interface ShopifyOrderPayload {
   name?: string;
   test?: boolean;
   cancelled_at?: string | null;
+  /** Read only to compare the buyer with the credited creator and their inviter (see buyerOf). Never stored. */
+  customer?: { email?: string | null; first_name?: string | null; last_name?: string | null } | null;
+  shipping_address?: { name?: string | null; first_name?: string | null; last_name?: string | null; address1?: string | null; address2?: string | null; zip?: string | null } | null;
+}
+
+/** The buyer of an order, as far as the payload says: email, name and shipping address. */
+export function buyerOf(order: ShopifyOrderPayload): { email: string | null; name: string | null; address: { address1?: string | null; address2?: string | null; zip?: string | null } | null } {
+  const ship = order.shipping_address ?? null;
+  const join = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join(" ") || null;
+  return {
+    email: order.email ?? order.customer?.email ?? null,
+    name: ship?.name ?? join(ship?.first_name, ship?.last_name) ?? join(order.customer?.first_name, order.customer?.last_name),
+    address: ship ? { address1: ship.address1, address2: ship.address2, zip: ship.zip } : null,
+  };
 }
 export interface ShopifyRefundPayload {
   id: number | string;

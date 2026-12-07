@@ -3,6 +3,9 @@ import type { AdCheck } from "@/lib/key/adapters";
 import { listPostQueue } from "@/lib/key/service";
 import { reviewPostAction } from "../actions";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
+import { inStorePostMarks } from "@/lib/key/instore-service";
+import { InStoreChip, InStoreQueue } from "./instore-queue";
+import { InviteBonusQueue } from "./invite-bonus-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +14,14 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const rows = await listPostQueue();
+  const inStore = await inStorePostMarks(rows.map((r) => r.p.id));
   return (
     <KeyAdminShell active="/key-admin/posts" eyebrow="Posts" msg={sp.msg} title={<>The <span className="k-it">Ledger.</span></>}>
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
         TikTok captions are read automatically and checked for #ad, #sponsored or #LBHpartner. Instagram is checked by hand unless a Meta token is set. Sales are credited either way — this is your disclosure check.
       </p>
+      <InStoreQueue />
+      <InviteBonusQueue />
       {!rows.length ? (
         <Empty>No posts submitted yet.</Empty>
       ) : (
@@ -41,7 +47,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                       <span className={p.adFlag === true ? "a-gold" : p.adFlag === false ? "a-warn" : "a-mute"}>{p.adFlag === true ? "Found" : p.adFlag === false ? "Missing" : "Check by hand"}</span>
                       {caption && <div className="a-dim" style={{ fontSize: 12, overflowWrap: "anywhere" }}>“{caption.slice(0, 120)}”</div>}
                     </td>
-                    <td className={p.status === "approved" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{p.status}</td>
+                    <td className={p.status === "approved" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>
+                      {p.status}
+                      {inStore.has(p.id) && <div style={{ marginTop: 6 }}><InStoreChip /></div>}
+                    </td>
                     <td className="a-num">
                       <form action={reviewPostAction} className="flex flex-wrap justify-end" style={{ gap: 8 }}>
                         <input type="hidden" name="rowId" value={p.id} />

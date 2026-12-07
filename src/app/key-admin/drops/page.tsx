@@ -53,7 +53,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
           <fieldset style={fs()}>
             <Legend n={2}>The money</Legend>
             <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
-              <label className="a-label">Commission %<input className="a-input" value={pctLabel(c.commissionRate)} readOnly aria-describedby="rules" /></label>
+              <label className="a-label">Commission %<input className="a-input" value={`${pctLabel(c.commissionRate)} link · ${pctLabel(c.ultaReceiptCommissionRate)} Ulta receipt`} readOnly aria-describedby="rules" /></label>
               <label className="a-label">Budget cap<input className="a-input" name="budgetCap" placeholder="$6,000" inputMode="decimal" /></label>
               <label className="a-label">Store credit bonus<input className="a-input" value={`+${pctLabel(c.payouts.storeCreditBonus)}`} readOnly aria-describedby="rules" /></label>
             </div>
@@ -101,7 +101,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
           </div>
           <div className="flex flex-col a-line" style={{ paddingTop: 14, gap: 6, fontSize: 14, lineHeight: "20px" }}>
             <span className="a-mute" style={{ fontSize: 13 }}>The math</span>
-            <span>At {pctLabel(c.commissionRate)}, a {formatMoney(6_100)} order pays {formatMoney(Math.round(6_100 * c.commissionRate))}. A $6,000 budget covers about <b>{Math.floor(600_000 / Math.round(6_100 * c.commissionRate)).toLocaleString("en-US")} sales</b>, receipts or link orders alike.</span>
+            <span>At {pctLabel(c.commissionRate)}, a {formatMoney(6_100)} link order pays {formatMoney(Math.round(6_100 * c.commissionRate))}. At {pctLabel(c.ultaReceiptCommissionRate)}, a {formatMoney(6_100)} Ulta receipt pays {formatMoney(Math.round(6_100 * c.ultaReceiptCommissionRate))}. A $6,000 budget covers about <b>{Math.floor(600_000 / Math.round(6_100 * c.commissionRate)).toLocaleString("en-US")} link orders</b> or <b>{Math.floor(600_000 / Math.round(6_100 * c.ultaReceiptCommissionRate)).toLocaleString("en-US")} Ulta receipts</b>.</span>
             <span className="a-mute">Payouts still wait for your sign-off.</span>
           </div>
         </aside>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps, heroGradient } from "@/components/key/key-ui";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
+import { GiftKeyPoints } from "@/components/key/gift-key-points";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { isWellFormedToken } from "@/lib/key/invites";
@@ -201,6 +202,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <div style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{KEY_CONFIG.giftBox.contents}. Try the whole lineup, find the one you&apos;d wear on camera.</div>
             </div>
           </div>
+          <GiftKeyPoints />
           {err && <Notice tone="warn">{err}</Notice>}
           <form action={onboardGiftBoxAction} className="k-box-form flex flex-1 flex-col" style={{ gap: 20 }}>
             <div role="radiogroup" aria-label="Gift box choice" className="grid grid-cols-2" style={{ gap: 10 }}>
