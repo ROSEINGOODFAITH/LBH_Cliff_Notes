@@ -41,7 +41,7 @@ Creators never see percentages or formulas, except on "The details" (`/key/detai
 4. **The approval email is the one thing `KEY_MOCK=1` does not hold back.** If the Gmail
    values CLIFF NOTES already uses are set, tapping **Approve** on the Waitlist sends a real
    email to that person. To stop it, set **`KEY_EMAIL=off`**. See "Approving the waitlist".
-5. Pushing also applies `drizzle/0011_key_approval_email.sql`: four new columns and one index
+5. Pushing also applies `drizzle/0011_key_approval_email.sql`: eight new columns and one index
    on `key_invites`, nothing removed. Safe on a database that already has rows.
 
 ## 1. What is live vs mock
@@ -63,8 +63,10 @@ default, and always in tests). The Command Center shows which is which at the bo
 | Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
 | Approval email (Waitlist → Approve) | `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (already set for CLIFF NOTES), and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. The Waitlist says "Couldn't email — copy the link and send it yourself" and shows the link |
 
-`KEY_MOCK=1` forces every row above to mock **except the approval email**, which has its own
-off switch (`KEY_EMAIL=off`).
+| No-code sign-up link (rides on the approval email) | `CLERK_SECRET_KEY` (already set), and not `KEY_CLERK_INVITE=off`, and not `MOCK=1` | The emailed link uses the normal sign-up, so Clerk asks them for an emailed code |
+
+`KEY_MOCK=1` forces every row above to mock **except the approval email and its no-code
+sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_INVITE=off`).
 
 ## 2. Env vars (Vercel → Settings → Environment Variables)
 
@@ -75,6 +77,7 @@ off switch (`KEY_EMAIL=off`).
 | `KEY_EMAIL` | `off` = never send the approval email. Anything else (or unset) = send it when Gmail is connected |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Already set for CLIFF NOTES. The approval email goes out through the same Gmail connection |
 | `GMAIL_SENDER` | Optional. The From address. Unset = the connected Gmail mailbox |
+| `KEY_CLERK_INVITE` | `off` = approval links use the normal sign-up (Clerk asks for a code). Anything else (or unset) = the emailed link carries a Clerk invitation, so no code is asked |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
 | `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
@@ -95,8 +98,10 @@ off switch (`KEY_EMAIL=off`).
   quarterly bonus pools with your amount and the top-10 split. Drops the 2× and kicker
   columns and `key_pool_snapshots`.
 - `drizzle/0011_key_approval_email.sql` — `key_invites` learns which waitlist application it
-  came from (`waitlist_id`) and how its approval email went (`email_status`, `email_error`,
-  `emailed_at`). Adds only; existing waitlist invites are linked to their application.
+  came from (`waitlist_id`), how its approval email went (`email_status`, `email_error`,
+  `emailed_at`) and what its link does at sign-up (`link_kind`, `link_note`,
+  `clerk_invitation_id`, `clerk_invitation_url`). Adds only; existing waitlist invites are
+  linked to their application.
 - Apply with `npm run db:migrate`, or let the Vercel build do it.
 - `drizzle/meta` still has no snapshot for 0007. The 0009 and 0010 snapshots are correct, so
   future `npm run db:generate` runs come out clean.
@@ -127,37 +132,64 @@ it comes out of the creator's next earnings. If the sale was held, the refund is
 ## 5. Clerk
 
 Creators sign up at `/key/sign-up`. Turn sign-ups on in Clerk, and remove the Clerk-level
-allowlist if one is set. The CRM is still team-only: middleware checks
+allowlist if one is set. Waitlist approvals arrive there through a Clerk invitation (made by
+the app with the Backend API; no setting to change, but `https://<your-domain>/key/sign-up`
+must be a URL Clerk is willing to redirect to). The CRM is still team-only: middleware checks
 `brand.config.ts → teamEmails` on every non-`/key` page and every API route. A creator login
 that hits the CRM is sent to `/key`, or gets a 403 on API calls.
 
 ### Approving the waitlist
 
-**Back Room → Waitlist → Approve** does three things, in this order:
+**Back Room → Waitlist → Approve** does this, in this order:
 
 1. Makes that person's one-time Key link (works once, expires after 7 days) and marks them
    invited. This is saved first, so nothing below can lose it.
-2. Emails them: "You're approved. Your Key is inside." with one button, **Open your Key**.
-   HTML and plain text, sent from the Gmail mailbox CLIFF NOTES already uses.
-3. Tells you what happened at the top of the page: **"Emailed to name@example.com"**, or
+2. Asks Clerk for an invitation for the same email (Clerk's own email is turned off). This is
+   what lets the emailed link count as proof of their address, so they are not sent a second
+   "verification code" email. If Clerk says no, the link simply uses the normal sign-up.
+3. Emails them: "You're approved. Here's what your Key opens." — the five things the Key opens,
+   then one button, **Open your Key**. HTML and plain text, from the Gmail mailbox CLIFF NOTES
+   already uses. The only figures in it are the link rate, the Ulta receipt rate and the
+   in-store video bonus; "Terms apply." is always there.
+4. Tells you what happened at the top of the page: **"Emailed to name@example.com"**, or
    **"Couldn't email — copy the link and send it yourself"** with the reason. The link and
-   the copy button are always there as a fallback.
+   the copy button are always there. One more line appears only when it matters, for example
+   "They'll be asked for a code when they make their login."
 
-- **Resend** (someone already approved) makes a fresh link and emails that one. The older
-  link keeps working until it is used or expires.
+What the approved person does: taps **Open your Key** → makes a password (email already
+filled in and already proven) → gift box → "Here's your Code" → Home. No pitch screen, no
+code email, and no "Create Your Profile" step: the handle from their application is saved
+for them (they can fix it or add the other one on My Card). A member's own "Share Key" link
+keeps the old path: pitch screen, sign-up with a code, and all three onboarding steps.
+
+- **Resend** makes a fresh link and emails that one. The earlier link stops working (and its
+  Clerk invitation is cancelled), so there is always exactly one working link. Someone who
+  opens the old email is told to open the latest one.
 - A double tap makes one link and sends one email. Each link is emailed at most once.
 - The email goes out when the three `GMAIL_*` values are set, `KEY_EMAIL` is not `off` and
   `MOCK` is not `1`. **`KEY_MOCK=1` does not stop it.** The Command Center shows
-  "Approval email: live" or "mock" with the other adapters, and the Waitlist page says so at
-  the top when it is off.
+  "Approval email" and "No-code sign-up link" as live or mock with the other adapters, and
+  the Waitlist page says so at the top when the email is off.
+- The no-code link is only used on a link that was actually emailed. If the email fails and
+  you send the link by hand, it goes back to the normal sign-up (with a code), because
+  nothing proved the address.
+- If the email already has a login, no invitation is made; they sign in instead.
+- It never signs anyone in. Clerk still makes the login, and the one-time Key is still needed.
 - The link in the email uses `KEY_APP_URL` if set, otherwise the address you are on when you
   tap Approve. On the live Vercel deployment, a one-off `…-xxxx.vercel.app` deployment address
   is swapped for the project's production address. Approve from the live site, not from a
   preview link.
-- What they typed when applying carries over: the email is filled in on the sign-up screen,
-  and their handle is already in the right box on "Create Your Profile", marked "From your
-  application". Member-to-member "Share Key" links are unchanged and carry nothing.
-- The app never logs the link or the email.
+- The app never logs the link, the Clerk invitation or the email.
+- **Not yet proven against the real Clerk:** that `<SignUp />` takes the invitation and skips
+  the code, and that this works on your Clerk plan and settings. Approve one address of your
+  own and walk through it once. If it misbehaves, set `KEY_CLERK_INVITE=off`: everything else
+  keeps working, with the code step back.
+
+The waitlist form itself: pasting a TikTok or Instagram profile link into the handle box is
+understood (the platform is picked from the link and it is cut down to the handle). Applying
+again with the same email updates the handle and says so; if that email was already approved
+it says to look for the Key email. A person you passed over ("Not now") who applies again
+goes back to "new".
 
 ## 6. Storefront (Hydrogen) — NOT in this repo, still to do
 

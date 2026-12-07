@@ -1,7 +1,7 @@
 import { requireTeamMember } from "@/lib/auth";
 import { CopyButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { emailOutcome } from "@/lib/key/approval";
+import { emailOutcome, linkOutcome } from "@/lib/key/approval";
 import { keyEmailLive, keyEmailOffReason } from "@/lib/key/adapters";
 import { appOrigin } from "@/lib/key/session";
 import { getWaitlistInvite, listWaitlist } from "@/lib/key/service";
@@ -17,6 +17,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   const [rows, origin, shown] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null]);
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
   const mail = shown ? emailOutcome(shown.invite, shown.email) : null;
+  const code = shown ? linkOutcome(shown.invite) : null; // only set when they will be asked for a code (or to sign in)
   const used = shown ? shown.invite.status === "used" || Boolean(shown.invite.usedAt) : false;
   const emailOff = keyEmailLive() ? null : keyEmailOffReason();
   return (
@@ -34,6 +35,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
               {mail.headline}
             </span>
             {mail.detail && <span className="a-mute" style={{ fontSize: 13 }}>{mail.detail}</span>}
+            {code && <span className="a-mute" style={{ fontSize: 13 }}>{code}</span>}
           </div>
           <div className="k-mono" style={{ fontSize: 14, overflowWrap: "anywhere" }}>{link}</div>
           <CopyButton text={link} label="Copy the link" className={mail.tone === "ok" ? "a-btn a-btn-lg" : "a-btn a-btn-gold a-btn-lg"} style={{ alignSelf: "flex-start" }} />

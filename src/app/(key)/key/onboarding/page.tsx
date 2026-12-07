@@ -8,9 +8,9 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
-import { onboardingHandleFields } from "@/lib/key/approval";
+import { memberSeedFromApplication, onboardingHandleFields, onboardingSteps } from "@/lib/key/approval";
 import { getKeyUser, INVITE_COOKIE } from "@/lib/key/session";
-import { activeMemberCount, applicationForInvite, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel } from "@/lib/key/service";
+import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { changeWordAction, finishOnboardingAction, onboardGiftBoxAction, onboardHandlesAction } from "../actions";
 
@@ -26,7 +26,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
-  const member = await getMemberByClerkId(user.userId);
+  let member = await getMemberByClerkId(user.userId);
   if (member && member.status !== "onboarding") redirect("/key");
   let inviteToken: string | null = null;
   if (!member) {
@@ -34,8 +34,22 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");
     inviteToken = token;
   }
+  // Approved from the waitlist? The application already gave us their handle, so "Create Your
+  // Profile" is skipped: the handle is saved for them and they start on the gift box (two steps).
+  // A member's Share Key invite carries nothing and keeps all three steps.
+  const applied = await (member ? applicationForInvite({ inviteId: member.inviteId }) : inviteToken ? applicationForInvite({ token: inviteToken, mustBeOpen: true }) : null);
+  const seed = memberSeedFromApplication(applied);
+  if (seed && !member && inviteToken) {
+    const res = await claimInviteAndCreateMember({ token: inviteToken, clerkUserId: user.userId, email: user.email, name: user.name });
+    member = res.ok ? res.member : await getMemberByClerkId(user.userId);
+    if (!member) redirect(`/key/apply?err=${res.ok ? "invite" : res.reason}`);
+  } else if (seed && member && member.onboardingStep < 2 && !member.tiktokHandle && !member.igHandle) {
+    await updateMember(member.id, seed);
+    member = { ...member, ...seed };
+  }
   const maxStep = Math.min(member?.onboardingStep ?? 1, 3);
-  const step = Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep);
+  const nav = onboardingSteps(Boolean(seed), Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep));
+  const step = nav.step;
   const err = sp.err ? ERR[sp.err] ?? decodeURIComponent(sp.err) : null;
   const ship = (member?.shipTo ?? {}) as Record<string, string | null>;
 
@@ -50,7 +64,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
           <div className="flex items-center justify-between">
             <BackLink href="/key/onboarding?step=2" light />
-            <Cap style={{ color: "#b3a998" }}>Step 3 of 3</Cap>
+            <Cap style={{ color: "#b3a998" }}>Step {nav.shown} of {nav.of}</Cap>
           </div>
           <div className="flex flex-col text-center" style={{ gap: 6 }}>
             <Cap gold style={{ fontSize: 11 }}>
@@ -168,10 +182,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <KeyShell nav={false}>
         <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 20 }}>
           <div className="flex items-center justify-between">
-            <BackLink href="/key/onboarding?step=1" />
-            <Cap className="k-mute">Step 2 of 3</Cap>
+            {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
+            <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
           </div>
-          <Steps step={2} />
+          <Steps step={nav.shown} of={nav.of} />
           <div className="flex flex-col" style={{ gap: 8 }}>
             <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
               Your <span className="k-it">gift box.</span>
@@ -265,8 +279,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
 
   /* ------------------------------------------- step 1 · Create Your Profile */
   const display = member?.name ?? user.name;
-  // Came in through a waitlist approval? What they typed when they applied is already here.
-  const applied = await (member ? applicationForInvite({ inviteId: member.inviteId }) : inviteToken ? applicationForInvite({ token: inviteToken, mustBeOpen: true }) : null);
+  // An application with an email but no handle still lands here; anything it did give is filled in.
   const boxes = onboardingHandleFields(member, applied);
   const recognised = boxes.tiktok.fromApplication || boxes.instagram.fromApplication;
   return (

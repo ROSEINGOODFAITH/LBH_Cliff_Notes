@@ -14,6 +14,7 @@
  *   - nothing here logs the token or the message.
  */
 import { buildApprovalEmail, type KeyEmailAdapter } from "./adapters/email";
+import type { ClerkInviteAdapter } from "./adapters/clerk-invite";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | null | undefined): v is string => typeof v === "string" && UUID_RE.test(v);
@@ -42,7 +43,13 @@ export interface ApprovalInvite {
   emailStatus: string | null;
   emailError: string | null;
   emailedAt: Date | null;
+  /** ticket = Clerk invitation behind the link (no code at sign-up) | plain = normal sign-up | null = older link. */
+  linkKind?: string | null;
+  linkNote?: string | null;
+  clerkInvitationId?: string | null;
 }
+
+export type InviteLinkKind = "ticket" | "plain";
 
 /** Every method is ONE guarded statement in the real store (Neon HTTP has no transactions). */
 export interface ApprovalStore {
@@ -54,6 +61,10 @@ export interface ApprovalStore {
   swapInvite(waitlistId: string, expected: string | null, next: string): Promise<boolean>;
   /** Retire a link that lost the swap. It was never shown and never emailed. */
   retireInvite(inviteId: string): Promise<void>;
+  /** Resend: retire every other still-open link for this application, so one link works. Returns what was retired. */
+  retireOlderInvites(waitlistId: string, keepInviteId: string): Promise<Array<{ id: string; clerkInvitationId: string | null }>>;
+  /** Write down what the link does at sign-up (and the Clerk invitation behind it, if any). */
+  setLink(inviteId: string, link: { kind: InviteLinkKind; note: string | null; clerkInvitationId: string | null; clerkInvitationUrl: string | null }): Promise<void>;
   /** Claim the one email this link may ever get. True only for the first caller. */
   claimEmail(inviteId: string): Promise<boolean>;
   recordEmail(inviteId: string, result: { status: "sent" | "failed"; error: string | null; at: Date }): Promise<void>;
@@ -73,6 +84,8 @@ export type ApprovalResult =
 export interface ApprovalDeps {
   store: ApprovalStore;
   mailer: KeyEmailAdapter;
+  /** Makes the emailed link count as proof of the email (no code at sign-up). Optional: without it the link is a normal sign-up link. */
+  clerk?: ClerkInviteAdapter;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -107,17 +120,44 @@ export async function approveWaitlistEntry(args: { waitlistId: string; expectedI
     return fresh?.inviteId ? unchanged(fresh.inviteId, deps) : { ok: false, reason: "not_found" };
   }
 
-  // From here the approval and the link are saved. Whatever the email does, they stay.
+  // From here the approval and the link are saved. Whatever Clerk or the email does, they stay.
   let email: "sent" | "failed" = "failed";
   let emailError: string | null = null;
+  const clerk = deps.clerk;
+  let link: { kind: InviteLinkKind; note: string | null; clerkInvitationId: string | null; clerkInvitationUrl: string | null } = { kind: "plain", note: null, clerkInvitationId: null, clerkInvitationUrl: null };
   try {
     if (!(await store.claimEmail(invite.id))) return unchanged(invite.id, deps);
+
+    // Resend: one working link. Older links for this person stop working, and so do their Clerk invitations.
+    try {
+      for (const old of await store.retireOlderInvites(entry.id, invite.id)) if (old.clerkInvitationId && clerk?.live) await clerk.revoke(old.clerkInvitationId);
+    } catch {
+      /* best effort: the new link below still works */
+    }
+
+    // The no-code link only rides on a link we are about to EMAIL: clicking it is what proves the address.
+    if (clerk?.live && mailer.live) {
+      const made = await clerk.create({ email: entry.email, origin: args.origin });
+      link = made.ok ? { kind: "ticket", note: null, clerkInvitationId: made.id, clerkInvitationUrl: made.url } : { kind: "plain", note: plainLinkNote(made.reason, made.message), clerkInvitationId: null, clerkInvitationUrl: null };
+    }
+    await store.setLink(invite.id, link);
+
     const msg = buildApprovalEmail({ link: `${args.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, expiresAt: invite.expiresAt, handle: entry.tiktokHandle ?? entry.igHandle });
     const res = await mailer.send({ to: entry.email, ...msg });
     if (res.sent) email = "sent";
     else emailError = res.reason;
   } catch {
     emailError = "The email step hit an unexpected error.";
+  }
+  // The email never went out, so nobody proved the address: the link (now sent by hand) goes back to the normal sign-up.
+  if (email !== "sent" && link.kind === "ticket") {
+    try {
+      if (link.clerkInvitationId && clerk) await clerk.revoke(link.clerkInvitationId);
+      link = { kind: "plain", note: "The email didn't go out, so this link uses the normal sign-up.", clerkInvitationId: null, clerkInvitationUrl: null };
+      await store.setLink(invite.id, link);
+    } catch {
+      /* the page still shows the link; a stale ticket is harmless without the Key */
+    }
   }
   try {
     await store.recordEmail(invite.id, { status: email, error: emailError, at: now() });
@@ -136,6 +176,20 @@ async function unchanged(inviteId: string, deps: ApprovalDeps): Promise<Approval
     invite = await deps.store.getInvite(inviteId);
   }
   return { ok: true, inviteId, created: false, email: "unchanged", emailError: invite?.emailError ?? null };
+}
+
+/** Why a link is a normal sign-up link, for the admin (null = nothing worth saying). */
+export function plainLinkNote(reason: "off" | "has_login" | "error", message: string): string | null {
+  if (reason === "off") return null; // switched off on purpose: every link is plain, no need to repeat it
+  if (reason === "has_login") return "This email already has a login, so they'll sign in instead of making a new one.";
+  return `Couldn't set up the no-code link (${message.replace(/\.$/, "")}).`;
+}
+
+/** One extra line for the Waitlist card, only when it matters: will this person be asked for a code? */
+export function linkOutcome(invite: Pick<ApprovalInvite, "linkKind" | "linkNote" | "emailStatus">): string | null {
+  if (invite.linkKind !== "plain" || !invite.linkNote) return null;
+  if (/already has a login/.test(invite.linkNote)) return invite.linkNote;
+  return `${invite.linkNote} They'll be asked for a code when they make their login.`;
 }
 
 /** What the Waitlist page says about the email for a link. */
@@ -171,6 +225,26 @@ export function applicationPrefill(
   return tiktok || instagram || email ? { tiktok, instagram, email } : null;
 }
 
+/**
+ * A waitlist approval already told us the handle, so onboarding does not ask
+ * again: the handle is saved to the profile and they start on the gift box.
+ * Null = ask as usual (member invite, or an application with no handle).
+ */
+export function memberSeedFromApplication(prefill: ApplicationPrefill | null | undefined): { tiktokHandle: string | null; igHandle: string | null; onboardingStep: number } | null {
+  if (!prefill || (!prefill.tiktok && !prefill.instagram)) return null;
+  return { tiktokHandle: prefill.tiktok, igHandle: prefill.instagram, onboardingStep: 2 };
+}
+
+/**
+ * Onboarding step numbers. Waitlist approvals skip "Create Your Profile", so
+ * they see two steps (gift box, code); everyone else sees three.
+ * `step` is the real step (1 profile, 2 gift box, 3 code).
+ */
+export function onboardingSteps(skipsProfile: boolean, step: number): { step: number; shown: number; of: number; first: boolean } {
+  const real = skipsProfile ? Math.max(step, 2) : step;
+  return skipsProfile ? { step: real, shown: real - 1, of: 2, first: real === 2 } : { step: real, shown: real, of: 3, first: real === 1 };
+}
+
 export interface HandleField {
   /** Value for the box, with the "@" (empty string = empty box). */
   value: string;
@@ -194,6 +268,24 @@ export function onboardingHandleFields(member: { tiktokHandle?: string | null; i
     tiktok: { value: at(prefill.tiktok), fromApplication: Boolean(prefill.tiktok), optional: !prefill.tiktok },
     instagram: { value: at(prefill.instagram), fromApplication: Boolean(prefill.instagram), optional: !prefill.instagram },
   };
+}
+
+/* ------------------------------------------- where an opened Key link goes */
+
+export type InviteDestination = { to: "invite_page" } | { to: "onboarding" } | { to: "sign_up" } | { to: "clerk"; url: string };
+
+/**
+ * Where a Key link takes someone once it is opened.
+ *  - Not usable (used, expired, revoked, unknown) → the invite page, which says why.
+ *  - A member's "Share Key" link → the invite page (the pitch screen stays for them).
+ *  - A waitlist approval → straight on: onboarding if already signed in, Clerk's
+ *    invitation link if the Key has one (no code at sign-up), else the normal sign-up.
+ */
+export function inviteDestination(v: { validity: string; waitlistApproval: boolean; signedIn: boolean; linkKind: string | null; clerkUrl: string | null }): InviteDestination {
+  if (v.validity !== "ok" || !v.waitlistApproval) return { to: "invite_page" };
+  if (v.signedIn) return { to: "onboarding" };
+  if (v.linkKind === "ticket" && v.clerkUrl) return { to: "clerk", url: v.clerkUrl };
+  return { to: "sign_up" };
 }
 
 /* ------------------------------------------------------ the public address */

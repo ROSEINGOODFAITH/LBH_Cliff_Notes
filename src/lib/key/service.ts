@@ -17,10 +17,10 @@ import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
 import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
-import { applicationPrefill, approveWaitlistEntry, isUuid, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
+import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplication, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
-import { adChecker, adFlagFrom, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -104,6 +104,8 @@ export async function claimInviteAndCreateMember(args: {
     .returning();
   if (!claimed) return { ok: false, reason: "used" };
 
+  // A waitlist approval already gave us the handle: save it and start them on the gift box.
+  const seed = memberSeedFromApplication(await applicationForInvite({ inviteId: invite.id }).catch(() => null));
   const [member] = await db
     .insert(keyMembers)
     .values({
@@ -115,6 +117,7 @@ export async function claimInviteAndCreateMember(args: {
       inviteId: invite.id,
       keysAvailable: KEY_CONFIG.invites.keysPerMember,
       verified: { email: Boolean(args.email) },
+      ...(seed ?? {}),
     })
     .returning();
   await db.update(keyInvites).set({ usedById: member.id }).where(eq(keyInvites.id, invite.id));
@@ -601,8 +604,23 @@ export async function setMemberStatus(memberId: string, status: "active" | "paus
 
 /* ================================================================ waitlist */
 
-export async function addToWaitlist(v: { name: string | null; email: string; tiktokHandle: string | null; igHandle: string | null; why: string | null }) {
-  await db.insert(keyWaitlist).values(v).onConflictDoNothing();
+/**
+ * Add an application. Applying again with the same email is not ignored:
+ *  - still waiting (or passed over before) → the handle is updated and they are back in line;
+ *  - already approved → nothing changes; they are told to look for their Key.
+ */
+export async function addToWaitlist(v: { name: string | null; email: string; tiktokHandle: string | null; igHandle: string | null; why: string | null }): Promise<"added" | "updated" | "approved"> {
+  const inserted = await db.insert(keyWaitlist).values(v).onConflictDoNothing().returning({ id: keyWaitlist.id });
+  if (inserted.length) return "added";
+  const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.email, v.email)).limit(1);
+  if (!row) return "added";
+  if (row.status === "invited") return "approved";
+  // Keep the handle they gave before for the other platform; replace the one they just gave.
+  await db
+    .update(keyWaitlist)
+    .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, why: v.why ?? row.why, status: "new" })
+    .where(and(eq(keyWaitlist.id, row.id), ne(keyWaitlist.status, "invited")));
+  return "updated";
 }
 
 export async function waitlistCount(): Promise<number> {
@@ -649,6 +667,16 @@ export const approvalStore: ApprovalStore = {
   async retireInvite(inviteId) {
     await db.update(keyInvites).set({ status: "revoked" }).where(and(eq(keyInvites.id, inviteId), eq(keyInvites.status, "open"), isNull(keyInvites.emailStatus)));
   },
+  async retireOlderInvites(waitlistId, keepInviteId) {
+    return db
+      .update(keyInvites)
+      .set({ status: "revoked" })
+      .where(and(eq(keyInvites.waitlistId, waitlistId), ne(keyInvites.id, keepInviteId), eq(keyInvites.status, "open"), isNull(keyInvites.inviterId)))
+      .returning({ id: keyInvites.id, clerkInvitationId: keyInvites.clerkInvitationId });
+  },
+  async setLink(inviteId, link) {
+    await db.update(keyInvites).set({ linkKind: link.kind, linkNote: link.note ? link.note.slice(0, 300) : null, clerkInvitationId: link.clerkInvitationId, clerkInvitationUrl: link.clerkInvitationUrl }).where(eq(keyInvites.id, inviteId));
+  },
   async claimEmail(inviteId) {
     const rows = await db.update(keyInvites).set({ emailStatus: "sending" }).where(and(eq(keyInvites.id, inviteId), isNull(keyInvites.emailStatus))).returning({ id: keyInvites.id });
     return rows.length > 0;
@@ -667,7 +695,7 @@ export const approvalStore: ApprovalStore = {
  * link are saved before the email is tried, so a failed email loses nothing.
  */
 export async function inviteFromWaitlist(waitlistId: string, expectedInviteId: string | null | undefined, origin: string): Promise<ApprovalResult> {
-  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: keyEmail() });
+  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: keyEmail(), clerk: clerkInvite() });
 }
 
 /** A waitlist Key for the admin page: the link, the person it is for, and how the email went. Member invites are never returned. */
