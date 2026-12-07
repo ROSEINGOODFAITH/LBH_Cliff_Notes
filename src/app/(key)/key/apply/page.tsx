@@ -1,39 +1,102 @@
-import { GoldKey, KeyShell, Notice } from "@/components/key/key-ui";
+import Link from "next/link";
+import { Cap, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
+import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 const ERR: Record<string, string> = {
-  email: "Add a real email so we can send your Key.",
-  invite: "You need a Key to get in. Join the waitlist and we'll send one.",
-  used: "That Key was already used. Join the waitlist for a new one.",
-  expired: "That Key expired. Join the waitlist for a new one.",
-  revoked: "That Key was taken back. Join the waitlist for a new one.",
-  not_found: "That Key doesn't open anything. Join the waitlist.",
+  handle: "Add your TikTok or Instagram handle.",
+  email: "Add an email so we can send your Key.",
+  invite: "You need a Key to get in. Leave your handle and we'll take a look.",
+  used: "That Key has already been used.",
+  expired: "That Key expired. Leave your handle and we'll take a look.",
+  not_found: "We couldn't find that Key.",
+  revoked: "That Key was taken back.",
 };
 
+/** The waitlist: "No Key?" */
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string }> }) {
   const sp = await searchParams;
+  const inLine = (await waitlistCount().catch(() => 0)) + 1;
   return (
-    <KeyShell nav={false}>
-      <main className="flex min-h-screen flex-col gap-6 px-6 pb-10 pt-8">
-        <span className="k-cap k-mute">Laurel Bath House · The Key</span>
-        <GoldKey width={160} id="ap" />
-        <h1 className="k-ser text-[44px] leading-[46px] italic">The army is invite-only.</h1>
-        <p className="text-[15px] leading-6">No Key yet? Get on the list. We open spots every week, and members can pass you one.</p>
-        {sp.err && <Notice>{ERR[sp.err] ?? "Something went wrong — try again."}</Notice>}
+    <KeyShell nav={false} background={heroGradient(168)}>
+      <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
+        <div className="flex items-center justify-between">
+          <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
+          <Cap style={{ color: "#b3a998" }}>The door</Cap>
+        </div>
+        <h1 className="k-ser text-center" style={{ fontSize: 48, lineHeight: "48px" }}>
+          {sp.done ? (
+            <>
+              You&apos;re <span className="k-it">in line.</span>
+            </>
+          ) : (
+            "No Key?"
+          )}
+        </h1>
+        <div aria-hidden="true" className="flex justify-center" style={{ padding: "6px 0 10px" }}>
+          <div className="k-gold" style={{ position: "relative", width: 108, height: 150, borderRadius: "54px 54px 14px 14px", boxShadow: "0 0 30px rgba(255,212,130,.55), 0 12px 18px rgba(0,0,0,.3)" }}>
+            <div style={{ position: "absolute", left: 38, top: 40, width: 32, height: 32, borderRadius: 9999, background: "#0b0a09" }} />
+            <div style={{ position: "absolute", left: 44, top: 62, width: 20, height: 48, background: "#0b0a09", clipPath: "polygon(25% 0, 75% 0, 100% 100%, 0 100%)" }} />
+          </div>
+        </div>
         {sp.done ? (
-          <Notice>You&apos;re on the list. Watch your inbox for a Key.</Notice>
+          <div className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
+            <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
+              We&apos;ve got your handle. We look at every audience by hand. If it&apos;s a fit, a Key lands in your inbox.
+            </p>
+            <Link href="/key/details" className="flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
+              See the details
+            </Link>
+          </div>
         ) : (
-          <form action={applyAction} className="flex flex-col gap-3">
-            <input className="k-input" name="name" placeholder="Your name" autoComplete="name" />
-            <input className="k-input" name="email" type="email" required placeholder="Email" autoComplete="email" />
-            <input className="k-input" name="tiktok" placeholder="TikTok @handle" />
-            <input className="k-input" name="instagram" placeholder="Instagram @handle" />
-            <textarea className="k-input" style={{ height: 96, paddingTop: 12 }} name="why" placeholder="Why LBH? (optional)" />
-            <button className="k-pill mt-2" type="submit">
-              Join the waitlist
-            </button>
+          <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
+            <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
+              We are currently invite-only. Please leave your handle and we&apos;ll look at your audience.
+            </p>
+            {sp.err && <Notice tone="warn">{ERR[sp.err] ?? "Something went wrong. Try again."}</Notice>}
+            <label className="k-cap k-label">
+              TikTok or IG handle
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 15 }} type="text" name="handle" placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" required />
+            </label>
+            <div className="grid grid-cols-2" role="radiogroup" aria-label="Where is that handle" style={{ gap: 8 }}>
+              {[
+                ["tiktok", "TikTok"],
+                ["instagram", "Instagram"],
+              ].map(([v, l], i) => (
+                <label key={v} style={{ display: "block" }}>
+                  <input className="k-sr" type="radio" name="platform" value={v} defaultChecked={i === 0} />
+                  <span className="k-choice" style={{ height: 44, fontSize: 14 }}>
+                    {l}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="k-cap k-label">
+              Email
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 15 }} type="email" name="email" placeholder="you@email.com" autoComplete="email" required />
+            </label>
+            <div className="grid grid-cols-3" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>
+              {[
+                ["In line", `No. ${inLine.toLocaleString("en-US")}`],
+                ["Review", "By hand"],
+                ["The test", "Real buyers"],
+              ].map(([k, v]) => (
+                <div key={k} className="flex flex-col" style={{ gap: 3 }}>
+                  <span className="k-cap k-cap-b">{k}</span>
+                  <span style={{ fontSize: 13 }}>{v}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col" style={{ marginTop: "auto", gap: 8 }}>
+              <button type="submit" className="k-pill">
+                Submit for approval
+              </button>
+              <Link href="/key/sign-in" className="k-plain flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
+                I have a Key
+              </Link>
+            </div>
           </form>
         )}
       </main>

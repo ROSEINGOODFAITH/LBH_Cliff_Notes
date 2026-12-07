@@ -5,25 +5,52 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { isWellFormedToken } from "@/lib/key/invites";
-import { normalizePostUrl, validatePostUrl, validateVanity } from "@/lib/key/vanity";
+import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
+import { loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import {
   addToWaitlist,
+  assignVanity,
   claimInviteAndCreateMember,
   claimVanity,
   createMemberInvite,
+  getDrop,
   getMemberByClerkId,
   getOrCreateDraftPost,
+  requestGiftBox,
   savePostUrl,
+  shipToComplete,
   updateMember,
 } from "@/lib/key/service";
+import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
 
 const s = (fd: FormData, k: string) => {
   const v = fd.get(k);
   const t = typeof v === "string" ? v.trim() : "";
-  return t.length ? t : null;
+  return t.length ? t.slice(0, 2_000) : null;
 };
-const handle = (v: string | null) => (v ? v.replace(/^@/, "").replace(/^https?:\/\/[^/]+\//, "").replace(/\/.*$/, "").toLowerCase() : null);
+const handle = (v: string | null) =>
+  v
+    ? v
+        .replace(/^https?:\/\/[^/]+\//, "")
+        .replace(/^@/, "")
+        .replace(/[/?#].*$/, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9._]/g, "")
+        .slice(0, 40) || null
+    : null;
+
+function shipToFrom(fd: FormData): ShipTo {
+  return {
+    name: s(fd, "shipName"),
+    address1: s(fd, "address1"),
+    address2: s(fd, "address2"),
+    city: s(fd, "city"),
+    province: s(fd, "province"),
+    zip: s(fd, "zip"),
+    country: s(fd, "country") ?? "US",
+  };
+}
 
 /* ---------------------------------------------------------------- invite */
 
@@ -35,10 +62,14 @@ export async function acceptInviteAction(fd: FormData) {
   redirect(user ? "/key/onboarding" : "/key/sign-up?redirect_url=/key/onboarding");
 }
 
+/** Waitlist: "Submit for approval". */
 export async function applyAction(fd: FormData) {
   const email = s(fd, "email")?.toLowerCase() ?? null;
+  const h = handle(s(fd, "handle"));
+  if (!h) redirect("/key/apply?err=handle");
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
-  await addToWaitlist({ name: s(fd, "name"), email, tiktokHandle: handle(s(fd, "tiktok")), igHandle: handle(s(fd, "instagram")), why: s(fd, "why") });
+  const platform = s(fd, "platform") === "instagram" ? "instagram" : "tiktok";
+  await addToWaitlist({ name: s(fd, "name"), email, tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, why: s(fd, "why") });
   redirect("/key/apply?done=1");
 }
 
@@ -55,48 +86,47 @@ async function onboardingMember() {
     if (!res.ok) redirect(`/key/apply?err=${res.reason}`);
     member = res.member;
   }
+  if (member.status !== "onboarding") redirect("/key");
   return member;
 }
 
+/** Step 1 · Create Your Profile (TikTok + Instagram handles). */
 export async function onboardHandlesAction(fd: FormData) {
   const member = await onboardingMember();
   const tiktok = handle(s(fd, "tiktok"));
   const ig = handle(s(fd, "instagram"));
   if (!tiktok && !ig) redirect("/key/onboarding?step=1&err=handle");
-  await updateMember(member.id, { tiktokHandle: tiktok, igHandle: ig, onboardingStep: 2 });
+  await updateMember(member.id, { tiktokHandle: tiktok, igHandle: ig, name: s(fd, "name") ?? member.name, onboardingStep: Math.max(member.onboardingStep, 2) });
   redirect("/key/onboarding?step=2");
 }
 
-export async function onboardScentAction(fd: FormData) {
+/** Step 2 · Your gift box ("Send me the box" / "Skip for now"). */
+export async function onboardGiftBoxAction(fd: FormData) {
   const member = await onboardingMember();
-  const scent = s(fd, "scent");
-  if (!scent || !(KEY_CONFIG.scents as readonly string[]).includes(scent)) redirect("/key/onboarding?step=2&err=scent");
-  const shipTo = {
-    name: s(fd, "shipName"),
-    address1: s(fd, "address1"),
-    address2: s(fd, "address2"),
-    city: s(fd, "city"),
-    province: s(fd, "province"),
-    zip: s(fd, "zip"),
-    country: s(fd, "country") ?? "US",
-  };
-  if (!shipTo.address1 || !shipTo.city || !shipTo.zip) redirect("/key/onboarding?step=2&err=address");
-  await updateMember(member.id, { scentPick: scent, shipTo, onboardingStep: 3 });
-  redirect("/key/onboarding?step=3");
+  const wantsBox = s(fd, "box") === "yes";
+  if (wantsBox) {
+    const shipTo = shipToFrom(fd);
+    if (!shipToComplete(shipTo)) redirect("/key/onboarding?step=2&err=address");
+    await updateMember(member.id, { shipTo });
+    const res = await requestGiftBox(member, shipTo, "onboarding");
+    if (!res.ok) redirect("/key/onboarding?step=2&err=address");
+  }
+  const fresh = (await getMemberByClerkId(member.clerkUserId!)) ?? member;
+  const word = await assignVanity(fresh);
+  await updateMember(member.id, { onboardingStep: 3 });
+  redirect(word ? "/key/onboarding?step=3" : "/key/onboarding?step=3&err=word");
 }
 
-export async function onboardVanityAction(fd: FormData) {
+/** Step 3 (optional): swap the auto-picked word before entering. */
+export async function changeWordAction(fd: FormData) {
   const member = await onboardingMember();
-  const check = validateVanity(s(fd, "word") ?? "");
-  if (!check.ok) redirect(`/key/onboarding?step=3&err=${encodeURIComponent(check.reason)}`);
-  const res = await claimVanity(member, check.word);
-  if (!res.ok) redirect(`/key/onboarding?step=3&err=${encodeURIComponent(res.reason ?? "Try another word.")}`);
-  redirect("/key/onboarding?step=3");
+  const res = await claimVanity(member, s(fd, "word") ?? "");
+  redirect(res.ok ? "/key/onboarding?step=3" : `/key/onboarding?step=3&change=1&err=${encodeURIComponent(res.reason ?? "Try another word.")}`);
 }
 
 export async function finishOnboardingAction() {
   const member = await onboardingMember();
-  if (!member.vanity) redirect("/key/onboarding?step=3");
+  if (!member.vanity) redirect("/key/onboarding?step=3&err=word");
   await updateMember(member.id, { status: "active", onboardingStep: 4 });
   (await cookies()).delete(INVITE_COOKIE);
   redirect("/key");
@@ -108,43 +138,65 @@ export async function newPostLinkAction() {
   const { member } = await requireKeyMember();
   await getOrCreateDraftPost(member);
   revalidatePath("/key/submit");
+  redirect("/key/submit");
 }
 
-export type PostFieldState = { ok: boolean; message: string; url: string | null; locked: boolean };
+export type PostFieldState = { ok: boolean; message: string; url: string | null; locked: boolean; ad: "found" | "missing" | "manual" | null };
 
 export async function savePostUrlAction(_prev: PostFieldState | null, fd: FormData): Promise<PostFieldState> {
   const { member } = await requireKeyMember();
   const postId = s(fd, "postId");
   const platform = s(fd, "platform") === "instagram" ? "instagram" : "tiktok";
   const intent = s(fd, "intent");
-  if (!postId) return { ok: false, message: "Missing post.", url: null, locked: false };
+  if (!postId) return { ok: false, message: "Missing post.", url: null, locked: false, ad: null };
   if (intent === "unlock") {
     const p = await savePostUrl(member.id, postId, platform, s(fd, "url"), false);
-    return { ok: true, message: "Unlocked — edit and submit again.", url: (platform === "tiktok" ? p?.tiktokUrl : p?.igUrl) ?? null, locked: false };
+    revalidatePath("/key/submit");
+    return { ok: true, message: "", url: (platform === "tiktok" ? p?.tiktokUrl : p?.igUrl) ?? null, locked: false, ad: null };
   }
   const raw = s(fd, "url");
-  if (!raw || !validatePostUrl(platform, raw)) return { ok: false, message: "That doesn't look like a post link.", url: raw, locked: false };
+  if (!raw || !validatePostUrl(platform, raw)) return { ok: false, message: "That doesn't look like a post link.", url: raw, locked: false, ad: null };
   const url = normalizePostUrl(raw);
-  await savePostUrl(member.id, postId, platform, url, true);
+  const post = await savePostUrl(member.id, postId, platform, url, true);
   revalidatePath("/key/submit");
-  return { ok: true, message: "Submitted.", url, locked: true };
+  const check = ((post?.adCheck ?? {}) as Record<string, AdCheck>)[platform];
+  return { ok: true, message: "Submitted.", url, locked: true, ad: check?.status ?? null };
 }
 
 /* ---------------------------------------------------------------- card */
 
 export async function saveCardAction(fd: FormData) {
   const { member } = await requireKeyMember();
-  const method = s(fd, "payoutMethod") as PayoutMethod | null;
-  const okMethod = method && (KEY_CONFIG.payouts.methods as readonly string[]).includes(method) ? method : member.payoutMethod;
-  await updateMember(member.id, {
-    name: s(fd, "name") ?? member.name,
-    tiktokHandle: handle(s(fd, "tiktok")) ?? member.tiktokHandle,
-    igHandle: handle(s(fd, "instagram")) ?? member.igHandle,
-    payoutMethod: okMethod,
-    payoutHandle: okMethod === "store_credit" ? null : s(fd, "payoutHandle"),
-  });
+  const section = s(fd, "section");
+  if (section === "pay") {
+    const method = s(fd, "payoutMethod") as PayoutMethod | null;
+    const okMethod = method && (KEY_CONFIG.payouts.methods as readonly string[]).includes(method) ? method : (member.payoutMethod as PayoutMethod);
+    const dest = s(fd, "payoutHandle");
+    if (okMethod === "paypal" && dest && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dest)) redirect("/key/card?err=paypal");
+    await updateMember(member.id, { payoutMethod: okMethod, payoutHandle: okMethod === "store_credit" ? member.payoutHandle : dest ?? member.payoutHandle });
+  } else if (section === "handles") {
+    const tiktok = handle(s(fd, "tiktok"));
+    const ig = handle(s(fd, "instagram"));
+    if (!tiktok && !ig) redirect("/key/card?err=handle");
+    await updateMember(member.id, { tiktokHandle: tiktok, igHandle: ig });
+  } else if (section === "ship") {
+    const shipTo = shipToFrom(fd);
+    if (!shipToComplete(shipTo)) redirect("/key/card?err=address");
+    const scent = s(fd, "scent");
+    await updateMember(member.id, { shipTo, scentPick: scent && KEY_CONFIG.scents.some((x) => x.name === scent) ? scent : member.scentPick });
+  }
   revalidatePath("/key/card");
   redirect("/key/card?saved=1");
+}
+
+/** Skipped the gift box at onboarding? Ask for it later from My Card. */
+export async function requestGiftBoxAction() {
+  const { member } = await requireKeyMember();
+  const shipTo = (member.shipTo ?? null) as ShipTo | null;
+  if (!shipToComplete(shipTo)) redirect("/key/card?err=boxaddress#ship");
+  await requestGiftBox(member, shipTo, "card");
+  revalidatePath("/key/card");
+  redirect("/key/card?saved=box");
 }
 
 /* ---------------------------------------------------------------- share */
@@ -154,4 +206,45 @@ export async function createInviteAction() {
   const res = await createMemberInvite(member.id);
   revalidatePath("/key/share");
   redirect(res.ok ? "/key/share?new=1" : "/key/share?err=nokeys");
+}
+
+/* --------------------------------------------------------------- lounge */
+
+export async function postLoungeAction(fd: FormData) {
+  const { member } = await requireKeyMember();
+  let imageUrl: string | null = null;
+  const file = fd.get("photo");
+  if (file instanceof File && file.size > 0) {
+    if (file.size > KEY_CONFIG.receipts.maxUploadBytes || !file.type.startsWith("image/")) redirect("/key/lounge?err=photo");
+    const stored = await storage().put(loungeStorageKey(member.vanity ?? "member", file.name.split(".").pop() ?? "jpg"), file, file.type);
+    imageUrl = stored.url;
+  }
+  const dropId = s(fd, "dropId");
+  const drop = dropId ? await getDrop(dropId) : null;
+  const res = await createMemberPost({ member, body: s(fd, "body"), topic: s(fd, "topic"), imageUrl, dropId: drop?.id ?? null });
+  revalidatePath("/key/lounge");
+  redirect(res.ok ? (res.held ? "/key/lounge?held=1#end" : "/key/lounge#end") : `/key/lounge?err=${encodeURIComponent(res.reason ?? "post")}`);
+}
+
+export async function replyLoungeAction(fd: FormData) {
+  const { member } = await requireKeyMember();
+  const postId = s(fd, "postId") ?? "";
+  const res = await createReply({ postId, member, body: s(fd, "body") });
+  revalidatePath("/key/lounge");
+  redirect(res.ok ? `/key/lounge#p-${postId}` : `/key/lounge?err=${encodeURIComponent(res.reason ?? "reply")}`);
+}
+
+export async function reactLoungeAction(fd: FormData) {
+  const { member } = await requireKeyMember();
+  const postId = s(fd, "postId");
+  if (postId) await toggleReaction(postId, member.id);
+  revalidatePath("/key/lounge");
+}
+
+export async function reportLoungeAction(fd: FormData) {
+  const { member } = await requireKeyMember();
+  const postId = s(fd, "postId");
+  if (postId) await reportPost(postId, member, s(fd, "reason"));
+  revalidatePath("/key/lounge");
+  redirect("/key/lounge?reported=1");
 }

@@ -1,69 +1,122 @@
 import Link from "next/link";
-import { GoldKey, KeyShell } from "@/components/key/key-ui";
-import { KEY_CONFIG } from "@/lib/key/config";
-import { inviteValidity, isWellFormedToken } from "@/lib/key/invites";
-import { getInviteByToken } from "@/lib/key/service";
+import { Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { expiresInLabel, isWellFormedToken, inviteValidity } from "@/lib/key/invites";
+import { getInviteByToken, memberNoLabel, nextMemberNo } from "@/lib/key/service";
 import { acceptInviteAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
-const DEAD: Record<string, string> = {
-  not_found: "This Key doesn't open anything.",
-  used: "Someone already used this Key.",
-  revoked: "This Key was taken back.",
-  expired: "This Key expired.",
-  malformed: "This Key doesn't open anything.",
+const WHY: Record<string, string> = {
+  malformed: "That link doesn't look right.",
+  not_found: "We couldn't find that Key.",
+  used: "That Key has already been used. Each one works once.",
+  revoked: "That Key was taken back.",
+  expired: "That Key expired. Keys last 7 days.",
 };
 
-export default async function InviteLanding({ params }: { params: Promise<{ token: string }> }) {
+/** Invite landing: "You've been sent a Key." */
+export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = isWellFormedToken(token) ? await getInviteByToken(token) : null;
   const validity = isWellFormedToken(token) ? inviteValidity(invite) : "malformed";
-  const from = invite?.inviterHandle ? `@${invite.inviterHandle}` : invite?.inviterName ?? "Laurel Bath House";
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-  return (
-    <KeyShell nav={false}>
-      <main className="k-hero flex min-h-screen flex-col gap-6 px-6 pb-10 pt-8">
-        <span className="k-cap" style={{ color: "#b3a998" }}>
-          Laurel Bath House · The Key
-        </span>
-        <div className="mt-6 flex justify-center">
-          <GoldKey width={280} id="inv" label="INVITE" />
-        </div>
-        {validity === "ok" ? (
-          <>
-            <div className="flex flex-col gap-2" style={{ color: "#f2e8d5" }}>
-              <span className="k-cap k-goldt">{from} sent you a Key</span>
-              <h1 className="k-ser text-[44px] leading-[46px] italic">You&apos;re invited to the army.</h1>
-            </div>
-            <div className="mt-auto flex flex-col gap-4">
-              <ul className="flex flex-col gap-2 text-[14px]" style={{ color: "#1a1714" }}>
-                <li>· {pct(KEY_CONFIG.commissionRate)} of every sale you drive. Ulta receipts count 2× {KEY_CONFIG.terms.metric}.</li>
-                <li>· Your shoppers get {pct(KEY_CONFIG.shopperDiscountRate)} off with your code.</li>
-                <li>· A quarterly {KEY_CONFIG.terms.armyPool} and {KEY_CONFIG.terms.bigWinPool}.</li>
-                <li>· A free bottle of your scent to start.</li>
-              </ul>
-              <form action={acceptInviteAction}>
-                <input type="hidden" name="token" value={token} />
-                <button className="k-pill" type="submit">
-                  Accept my Key
-                </button>
-              </form>
-              <p className="k-cap text-center" style={{ color: "#4f4840" }}>
-                One-time link · expires {invite!.expiresAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-              </p>
-            </div>
-          </>
-        ) : (
-          <div className="mt-auto flex flex-col gap-4">
-            <h1 className="k-ser text-[40px] leading-[42px] italic">{DEAD[validity]}</h1>
-            <p className="text-[14px]">Ask the person who sent it for a fresh one, or join the waitlist.</p>
-            <Link href="/key/apply" className="k-pill">
-              Join the waitlist
-            </Link>
+  if (validity !== "ok" || !invite) {
+    return (
+      <KeyShell nav={false} background={heroGradient(150)}>
+        <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
+          <div className="flex items-center justify-between">
+            <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
+            <Cap style={{ color: "#b3a998" }}>By invitation</Cap>
           </div>
-        )}
+          <h1 className="k-ser text-center" style={{ fontSize: 46, lineHeight: "46px" }}>
+            This Key <span className="k-it">won&apos;t turn.</span>
+          </h1>
+          <div style={{ opacity: 0.35 }}>
+            <KeyHero width={260} id="ik" />
+          </div>
+          <p className="text-center" style={{ color: "#1a1714", fontSize: 15, lineHeight: "22px" }}>
+            {WHY[validity] ?? WHY.not_found} Ask whoever sent it for a fresh one, or join the waitlist.
+          </p>
+          <Link href="/key/apply" className="k-pill" style={{ marginTop: "auto" }}>
+            Join the waitlist
+          </Link>
+        </main>
+      </KeyShell>
+    );
+  }
+
+  const keyNo = memberNoLabel(await nextMemberNo());
+  const sender = invite.inviterHandle ?? "Laurel Bath House";
+  return (
+    <KeyShell nav={false} background={heroGradient(182)}>
+      <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
+        <div className="flex items-center justify-between">
+          <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
+          <Cap style={{ color: "#b3a998" }}>By invitation</Cap>
+        </div>
+        <div className="flex flex-col text-center" style={{ gap: 8 }}>
+          <h1 className="k-ser" style={{ fontSize: 50, lineHeight: "50px" }}>
+            You&apos;ve been <span className="k-it">sent a Key.</span>
+          </h1>
+          <p style={{ fontSize: 15, color: "#cfc5b4" }}>Here&apos;s what it opens.</p>
+        </div>
+        <KeyHero width={260} no={keyNo} engraved={invite.inviterHandle ? invite.inviterHandle.replace(/^@/, "").split(/[^a-z0-9]/i)[0] : "LBH"} id="ik" />
+
+        <div className="flex flex-col" style={{ color: "#1a1714", gap: 16 }}>
+          <p className="k-ser k-it text-center" style={{ fontSize: 25, lineHeight: "29px" }}>
+            Grow it together.
+            <br />
+            Split it together.
+          </p>
+          <ol className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 12 }}>
+            <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#ece6dc" }}>
+              <span className="k-ser k-it" style={{ fontSize: 30, lineHeight: "26px", color: "#8a6420", width: 18, flexShrink: 0 }}>
+                1
+              </span>
+              <span className="flex flex-col" style={{ gap: 4 }}>
+                <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
+                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. Top sellers each quarter split a bonus pool.</span>
+              </span>
+            </li>
+            <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #c39a4c", boxShadow: "0 0 28px rgba(255,212,130,.45)" }}>
+              <span className="k-ser k-it k-goldt" style={{ fontSize: 30, lineHeight: "26px", width: 18, flexShrink: 0 }}>
+                2
+              </span>
+              <span className="flex flex-col" style={{ gap: 4 }}>
+                <b className="k-goldt" style={{ fontSize: 17, lineHeight: "22px" }}>
+                  The Big Win
+                </b>
+                <span style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>If Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.</span>
+              </span>
+            </li>
+          </ol>
+          <div className="grid grid-cols-3" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>
+            {[
+              ["Sent by", sender],
+              ["Key", `No. ${keyNo}`],
+              ["Expires", expiresInLabel(invite.expiresAt)],
+            ].map(([k, v]) => (
+              <div key={k} className="flex flex-col" style={{ gap: 3, minWidth: 0 }}>
+                <span className="k-cap k-cap-b">{k}</span>
+                <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <form action={acceptInviteAction} style={{ marginTop: "auto" }}>
+          <input type="hidden" name="token" value={token} />
+          <button type="submit" className="k-pill">
+            Present your Key
+          </button>
+        </form>
+        <div className="flex items-center justify-between" style={{ marginTop: -8 }}>
+          <Link href="/key/apply" className="k-plain flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
+            No Key? Join the waitlist
+          </Link>
+          <Link href="/key/details" className="flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
+            See the details
+          </Link>
+        </div>
       </main>
     </KeyShell>
   );

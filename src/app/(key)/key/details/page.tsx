@@ -1,0 +1,105 @@
+import type { ReactNode } from "react";
+import { BackLink, Cap, InfoDot, KeyShell } from "@/components/key/key-ui";
+import { KEY_CONFIG } from "@/lib/key/config";
+import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
+import { getKeyUser } from "@/lib/key/session";
+import { getMemberByClerkId } from "@/lib/key/service";
+import { loungeUnread } from "@/lib/key/lounge-service";
+
+export const dynamic = "force-dynamic";
+
+function Row({ title, children, first }: { title: string; children: ReactNode; first?: boolean }) {
+  return (
+    <div className="flex flex-col" style={{ gap: 4, padding: "14px 0", borderTop: first ? undefined : "1px solid #cfc6b8" }}>
+      <dt className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
+        {title}
+      </dt>
+      <dd className="flex flex-col" style={{ margin: 0, gap: 6, fontSize: 14, lineHeight: "20px" }}>
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * "The details" — the ONE creator screen that shows percentages and the
+ * formula, all read from src/lib/key/config.ts (placeholders).
+ */
+export default async function DetailsPage() {
+  const user = await getKeyUser();
+  const member = user ? await getMemberByClerkId(user.userId) : null;
+  const isMember = Boolean(member && member.status === "active");
+  const lounge = isMember ? await loungeUnread(member!) : { count: 0 };
+  const c = KEY_CONFIG;
+  const ex = c.bigWin.example;
+  const w = bigWinWhatIf(ex.saleCents, ex.armyPct, ex.memberShare);
+  return (
+    <KeyShell nav={isMember} loungeNew={lounge.count}>
+      <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 14 }}>
+        <div className="flex items-center justify-between">
+          <BackLink href={isMember ? "/key" : "/key/apply"} label="Back" />
+          <Cap className="k-mute">The fine print, in plain words</Cap>
+        </div>
+        <h1 className="k-ser" style={{ fontSize: 42, lineHeight: "44px" }}>
+          The <span className="k-it">details.</span>
+        </h1>
+        <h2 className="k-ser k-it" style={{ fontSize: 22, lineHeight: "26px", marginBottom: -4 }}>
+          1 · The Creator Army
+        </h2>
+        <dl style={{ margin: 0, background: "#ece6dc", borderRadius: 20, padding: "4px 16px" }}>
+          <Row title="Your affiliate link" first>
+            <span>
+              You earn <b>{pctLabel(c.commissionRate)}</b> of every sale.
+            </span>
+            <span>
+              Your audience gets <b>{pctLabel(c.shopperDiscountRate)} off</b> with your link.
+            </span>
+          </Row>
+          <Row title="Quarterly bonus pool">
+            <span>
+              <b>Company funded.</b> Split among the <b>top {c.quarterlyBonus.topN}</b> sellers by {c.terms.metric}.
+            </span>
+            <span>Paid {c.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends.</span>
+          </Row>
+          <Row title="Payout">
+            <span>PayPal, Venmo, or store credit (+{pctLabel(c.payouts.storeCreditBonus)}).</span>
+          </Row>
+          <Row title="Ulta">
+            <span>Fans upload their receipt. It counts as a bottle for you.</span>
+          </Row>
+          <Row title="Your code">
+            <span>The code gives the discount. The link gives the credit. Share your link, not just the code.</span>
+            <span>Each post gets its own code. It works for {c.codes.perPostExpiryDays} days.</span>
+          </Row>
+        </dl>
+        <h2 className="k-ser k-it" style={{ fontSize: 22, lineHeight: "26px", margin: "8px 0 -4px" }}>
+          2 · The Big Win
+        </h2>
+        <section aria-label="The Big Win" className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 20, padding: "16px 18px", gap: 12, border: "1.5px solid #c39a4c", boxShadow: "0 0 22px rgba(255,212,130,.3)" }}>
+          <div className="flex flex-col" style={{ gap: 6, fontSize: 14, lineHeight: "20px" }}>
+            <span>Paid in cash only if Laurel Bath House is sold, in whole or in part.</span>
+            <span>
+              Unlocks once the army has sold <b style={{ color: "#e6c780" }}>{c.bigWin.unlockBottles.toLocaleString("en-US")}</b> bottles.
+            </span>
+            <span>The army&apos;s share grows as the army sells.</span>
+            <span>Split by each member&apos;s share of army {c.terms.metric}.</span>
+          </div>
+          <div className="flex flex-col" style={{ borderTop: "1px solid #2e2924", paddingTop: 12, gap: 4 }}>
+            <Cap gold className="k-cap-b">
+              Example
+            </Cap>
+            <div style={{ fontSize: 14, lineHeight: "20px" }}>
+              {compactDollars(ex.saleCents)} sale with the army&apos;s share at {pctLabel(ex.armyPct)} = {compactDollars(w.armyCents)}; a creator who sold {pctLabel(ex.memberShare)} of the army&apos;s bottles gets <b style={{ color: "#e6c780" }}>{compactDollars(w.memberCents)}</b>.
+            </div>
+          </div>
+        </section>
+        <p className="flex" style={{ gap: 6, fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>
+          <span style={{ flexShrink: 0, paddingTop: 2, lineHeight: 0 }}>
+            <InfoDot />
+          </span>
+          <span>All figures are placeholders. Examples only. Not a promise. Not stock. Terms in the member agreement.</span>
+        </p>
+      </main>
+    </KeyShell>
+  );
+}

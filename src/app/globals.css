@@ -138,14 +138,16 @@
 /* ===========================================================================
  * THE KEY — creator army look (black → gold glow → greige, brushed gold).
  * Scoped under .key-app so the CRM is untouched. Fonts are loaded by the
- * (key) route-group layout: Instrument Serif / Geist / Geist Mono.
+ * (key) and key-admin layouts: Instrument Serif / Geist / Geist Mono.
  * ========================================================================= */
 .key-app {
   --k-greige: #d9d2c7;
   --k-greige-2: #ece6dc;
   --k-ink: #1a1714;
   --k-ink-2: #3a342d;
+  --k-mute: #4f4840;
   --k-line: #b9ae9e;
+  --k-line-2: #cfc6b8;
   --k-gold: #e6c780;
   --k-gold-deep: #8a6420;
   --k-cream: #f2e8d5;
@@ -156,9 +158,10 @@
 }
 .key-app a { color: var(--k-gold-deep); }
 .key-app a:hover { color: var(--k-ink); }
-.key-app .k-hero {
-  background: linear-gradient(180deg, #000 0%, #060504 36%, #2e200c 47%, #9a7234 55%, #cdb185 61%, #d3c8b8 69%, #d9d2c7 78%, #d9d2c7 100%);
-}
+.key-app a.k-plain, .key-app a.k-plain:hover { color: inherit; text-decoration: none; }
+.key-app h1, .key-app h2, .key-app p { margin: 0; }
+.key-app button { font-family: inherit; }
+.key-app .k-hero { background: linear-gradient(180deg, #000 0%, #060504 36%, #2e200c 47%, #9a7234 55%, #cdb185 61%, #d3c8b8 69%, #d9d2c7 78%, #d9d2c7 100%); }
 .key-app .k-top { background: linear-gradient(180deg, #000 0%, #0b0a09 70%, #2a1f10 100%); color: var(--k-cream); }
 .key-app .k-gold {
   background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px),
@@ -169,35 +172,109 @@
   background: linear-gradient(100deg, #b48a3e, #f3dc9c 45%, #c39a4c 70%, #e9cd86);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
+.key-app .k-glow { filter: drop-shadow(0 0 26px rgba(255,212,130,.6)) drop-shadow(0 12px 16px rgba(0,0,0,.35)); }
 .key-app .k-cap { font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; }
+.key-app .k-cap-b { font-weight: 600; letter-spacing: .12em; }
 .key-app .k-ser { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; }
+.key-app .k-it { font-style: italic; }
+.key-app .k-mono { font-family: "Geist Mono", ui-monospace, monospace; }
 .key-app .k-pill {
-  display: flex; align-items: center; justify-content: center; gap: 8px; height: 56px; width: 100%;
+  display: flex; align-items: center; justify-content: center; gap: 8px; height: 56px; width: 100%; box-sizing: border-box;
   border: 0; border-radius: 9999px; background: #141210; color: var(--k-gold);
   font-family: "Geist", sans-serif; font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer;
 }
+.key-app a.k-pill, .key-app a.k-pill:hover { color: var(--k-gold); }
 .key-app .k-pill:hover { color: #f3dc9c; }
 .key-app .k-pill:disabled { opacity: .5; cursor: not-allowed; }
-.key-app .k-pill-sm { height: 40px; font-size: 13px; width: auto; padding: 0 16px; }
+.key-app .k-pill-sm { height: 44px; font-size: 14px; width: auto; padding: 0 22px; }
+.key-app .k-pill-gold, .key-app a.k-pill-gold, .key-app .k-pill-gold:hover, .key-app a.k-pill-gold:hover { color: #2a1e08; }
 .key-app .k-ghost { background: transparent; color: var(--k-ink); border: 1.5px solid var(--k-ink); }
-.key-app .k-card { background: var(--k-greige-2); border-radius: 18px; padding: 16px; }
+.key-app a.k-ghost, .key-app a.k-ghost:hover, .key-app .k-ghost:hover { color: var(--k-ink); }
+.key-app .k-link { display: inline-flex; align-items: center; height: 44px; padding: 0 2px; border: 0; background: none; color: var(--k-gold-deep); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.key-app .k-card { background: var(--k-greige-2); border-radius: 20px; padding: 16px; }
 .key-app .k-dark { background: #0b0a09; color: var(--k-cream); border-radius: 22px; border: 1.5px solid #c39a4c; box-shadow: 0 0 26px rgba(255,212,130,.35); padding: 18px; }
+.key-app .k-label { display: flex; flex-direction: column; gap: 6px; color: var(--k-mute); }
 .key-app .k-input {
-  width: 100%; height: 52px; box-sizing: border-box; padding: 0 14px; border-radius: 14px;
-  border: 1.5px solid var(--k-line); background: #f4efe8; color: var(--k-ink); font-size: 15px; outline: none;
+  width: 100%; height: 48px; box-sizing: border-box; padding: 0 16px; border-radius: 14px;
+  border: 1.5px solid var(--k-ink); background: var(--k-greige-2); color: var(--k-ink);
+  font-family: "Geist", sans-serif; font-size: 16px; letter-spacing: 0; text-transform: none; outline: none;
 }
-.key-app .k-input:focus { border-color: var(--k-gold-deep); }
-.key-app .k-input-ok { border-color: #3f8f4f; background: #eef6ee; }
-.key-app .k-input-locked { border-color: var(--k-ink); background: #e4ddd2; color: var(--k-ink-2); }
+.key-app textarea.k-input { height: auto; padding: 12px 16px; line-height: 22px; }
+.key-app .k-input:focus-visible { box-shadow: 0 0 0 3px rgba(212,170,90,.45); }
+.key-app :focus-visible { outline: 2px solid #c39a4c; outline-offset: 2px; }
 .key-app .k-bar { height: 8px; border-radius: 9999px; background: #c4b9a8; overflow: hidden; }
 .key-app .k-bar-dark { background: rgba(255,255,255,.14); }
 .key-app .k-live { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 9999px; background: rgba(230,199,128,.12); color: var(--k-gold); font-family: "Geist Mono", monospace; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; }
-.key-app .k-dot { width: 6px; height: 6px; border-radius: 9999px; background: #f3dc9c; box-shadow: 0 0 8px #f3dc9c; animation: kpulse 1.6s ease-in-out infinite; }
+.key-app .k-dot { display: inline-block; width: 6px; height: 6px; border-radius: 9999px; background: #f3dc9c; box-shadow: 0 0 8px #f3dc9c; animation: kpulse 1.6s ease-in-out infinite; }
 .key-app .k-fill { position: relative; overflow: hidden; }
 .key-app .k-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,250,230,.75), transparent); transform: translateX(-100%); animation: kshine 2.4s ease-in-out infinite; }
-.key-app .k-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 9999px; background: #1a1714; color: var(--k-gold); font-size: 12px; font-weight: 500; }
-.key-app .k-chip-off { background: transparent; color: var(--k-ink-2); border: 1px solid var(--k-line); }
-.key-app .k-row { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--k-line); }
-.key-app .k-mute { color: #4f4840; }
+.key-app .k-av { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 9999px; background: #2a2622; color: #e6c780; font-size: 12px; font-weight: 600; }
+.key-app .k-chk { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 9999px; background: linear-gradient(135deg, #9c7633, #f3dc9c 50%, #b48a3e); color: #2a1e08; }
+.key-app .k-rise { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 8px; border-radius: 9999px; background: #1a1714; color: #e6c780; font-family: "Geist Mono", monospace; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+.key-app .k-fix { flex-shrink: 0; padding: 4px 10px; border-radius: 9999px; border: 1px solid #8a6420; color: #8a6420; font-size: 12px; font-weight: 600; }
+.key-app .k-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 54px; padding: 6px 0; border-top: 1px solid var(--k-line-2); }
+.key-app .k-mute { color: var(--k-mute); }
+.key-app .k-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.key-app .k-choice { height: 56px; border-radius: 9999px; font-size: 15px; font-weight: 600; cursor: pointer; border: 1.5px solid #1a1714; background: none; color: #1a1714; display: flex; align-items: center; justify-content: center; }
+.key-app input:checked + .k-choice { border-color: #141210; background: #141210; color: #e6c780; box-shadow: 0 0 0 3px rgba(212,170,90,.3); }
+.key-app input:focus-visible + .k-choice, .key-app input:focus-visible + .k-pay, .key-app input:focus-visible + .k-mini { outline: 2px solid #c39a4c; outline-offset: 2px; }
+.key-app .k-pay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 58px; border-radius: 14px; cursor: pointer; background: transparent; color: #1a1714; border: 1px solid #a89e8f; text-align: center; }
+.key-app input:checked + .k-pay { background: #141210; color: #e6c780; border-color: #141210; }
+.key-app .k-mini { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 14px; border: 2px solid transparent; background: #ece6dc; font-family: "Instrument Serif", serif; font-style: italic; font-size: 16px; color: #1a1714; cursor: pointer; text-align: center; padding: 0 4px; }
+.key-app input:checked + .k-mini { border-color: #b48a3e; }
+/* Gift box step: the ship-to card shows only while "Send me the box" is picked. */
+.key-app .k-box-form:has(#box-no:checked) .k-ship { display: none; }
+.key-app .k-box-form:has(#box-yes:checked) .k-skip-note { display: none; }
+.key-app .k-topic { height: 32px; padding: 0 12px; border: 1px solid #3a342d; border-radius: 9999px; background: none; color: #cfc5b4; font-size: 12px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.key-app a.k-topic, .key-app a.k-topic:hover { color: #cfc5b4; }
+.key-app a.k-topic[aria-current="true"], .key-app a.k-topic[aria-current="true"]:hover { border: 0; background: #e6c780; color: #1a1206; font-weight: 600; }
+.key-app .k-react { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid #b9ae9e; border-radius: 9999px; background: none; color: #3a342d; font-size: 12px; cursor: pointer; }
+.key-app .k-react[aria-pressed="true"] { background: #141210; color: #e6c780; border-color: #141210; }
+.key-app details > summary { cursor: pointer; list-style: none; }
+.key-app details > summary::-webkit-details-marker { display: none; }
+
+/* ---- Back Room (admin): dark Command Center look ---- */
+.key-app.key-admin { background: #0b0a09; color: #f2e8d5; min-height: 100vh; }
+.key-admin a { color: #e6c780; }
+.key-admin a:hover { color: #f3dc9c; }
+.key-admin .a-mute { color: #a69c8c; }
+.key-admin .a-dim { color: #8f8576; }
+.key-admin .a-card { background: #141210; border-radius: 22px; padding: 22px; box-shadow: inset 0 0 0 1px #3a2f1c; }
+.key-admin .a-line { border-top: 1px solid #2a2622; }
+.key-admin .a-btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 14px; border: 1px solid #3a342d; border-radius: 9999px; background: none; color: #cfc5b4; font-size: 12px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.key-admin a.a-btn, .key-admin a.a-btn:hover { color: #cfc5b4; }
+.key-admin .a-btn-gold, .key-admin a.a-btn-gold, .key-admin a.a-btn-gold:hover { border-color: #e6c780; color: #e6c780; font-weight: 600; }
+.key-admin .a-btn-warn { border-color: #f0a58f; color: #f0a58f; font-weight: 600; }
+.key-admin .a-btn-lg, .key-admin a.a-btn-lg { height: 44px; padding: 0 18px; font-size: 13px; }
+.key-admin .a-btn:disabled { opacity: .45; cursor: not-allowed; }
+.key-admin .a-chip { height: 36px; padding: 0 14px; border: 1px solid #3a342d; border-radius: 9999px; color: #cfc5b4; font-size: 12px; display: inline-flex; align-items: center; text-decoration: none; }
+.key-admin a.a-chip, .key-admin a.a-chip:hover { color: #cfc5b4; }
+.key-admin a.a-chip[aria-current="true"], .key-admin a.a-chip[aria-current="true"]:hover { border: 0; background: #e6c780; color: #1a1206; font-weight: 600; }
+.key-admin a.a-chip-warn, .key-admin a.a-chip-warn:hover { border-color: #6b3a2e; color: #f0a58f; }
+.key-admin .a-input { height: 52px; width: 100%; box-sizing: border-box; padding: 0 16px; border: 1px solid #3a342d; border-radius: 14px; background: #141210; color: #f2e8d5; font-family: "Geist", sans-serif; font-size: 15px; outline: none; }
+.key-admin .a-input-sm { height: 40px; font-size: 13px; border-radius: 12px; padding: 0 12px; }
+.key-admin textarea.a-input { height: auto; padding: 14px 16px; line-height: 21px; font-size: 14px; resize: vertical; }
+.key-admin .a-card .a-input { background: #0b0a09; }
+.key-admin .a-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #a69c8c; }
+.key-admin table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.key-admin th { padding: 8px 10px; text-align: left; font-weight: 500; font-size: 12px; color: #a69c8c; }
+.key-admin td { padding: 12px 10px; border-top: 1px solid #2a2622; vertical-align: top; }
+.key-admin .a-num { text-align: right; font-variant-numeric: tabular-nums; }
+.key-admin .a-warn { color: #f0a58f; }
+.key-admin .a-gold { color: #e6c780; }
+.key-admin .a-switch { position: relative; flex-shrink: 0; width: 56px; height: 32px; display: inline-block; }
+.key-admin .a-switch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.key-admin .a-switch span { position: absolute; inset: 0; border-radius: 9999px; background: #2a2622; }
+.key-admin .a-switch span::after { content: ""; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 9999px; background: #a69c8c; transition: left .15s ease; }
+.key-admin .a-switch input:checked + span { background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px 3px), linear-gradient(100deg, #7d5e26, #e8cd8a 22%, #a9823a 40%, #f7e6b3 55%, #9c7633 75%, #d9b96f); }
+.key-admin .a-switch input:checked + span::after { left: 28px; background: #0b0a09; }
+.key-admin .a-switch input:focus-visible + span { outline: 2px solid #e6c780; outline-offset: 2px; }
+.key-admin .a-pick { min-height: 80px; padding: 14px; border-radius: 18px; border: 1.5px solid #2a2622; background: #141210; color: #f2e8d5; text-align: left; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.key-admin input:checked + .a-pick { border-color: #e6c780; background: #1a1714; }
+.key-admin input:focus-visible + .a-pick { outline: 2px solid #e6c780; outline-offset: 2px; }
+
 @keyframes kpulse { 50% { opacity: .35; } }
 @keyframes kshine { 60%, 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .key-app .k-dot, .key-app .k-fill::after { animation: none; }
+}
