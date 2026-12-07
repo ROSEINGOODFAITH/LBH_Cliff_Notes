@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, Notice, Steps, heroGradient } from "@/components/key/key-ui";
+import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps, heroGradient } from "@/components/key/key-ui";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
@@ -43,7 +43,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     const [qr, army] = await Promise.all([word ? qrSvg(fullLink(word), { dark: "#1a1714" }) : Promise.resolve(""), activeMemberCount()]);
     const no = memberNoLabel(member.memberNo);
     return (
-      <KeyShell nav={false} background={heroGradient(133)}>
+      <KeyShell nav={false} background={heroGradient(133, [219, 328, 414, 489, 554])}>
         <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
           <div className="flex items-center justify-between">
             <BackLink href="/key/onboarding?step=2" light />
@@ -59,10 +59,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           </div>
           {err && <Notice tone="warn">{err}</Notice>}
           {word && link ? (
-            <div className="flex flex-col" style={{ gap: 10, padding: 14, border: "1px solid rgba(230,199,128,.35)", borderRadius: 18, background: "rgba(255,255,255,.04)" }}>
-              <div className="flex items-baseline justify-between" style={{ gap: 8 }}>
-                <span className="k-mono" style={{ fontSize: 15, letterSpacing: ".1em", color: "#f2e8d5", overflowWrap: "anywhere" }}>{displayLink(word)}</span>
-                <Cap gold className="k-cap-b" style={{ flexShrink: 0 }}>
+            <div className="flex flex-col" style={{ gap: 10, padding: 14, border: "1px solid rgba(230,199,128,.35)", borderRadius: 18, background: "rgba(11,10,9,.32)" }}>
+              <div className="flex flex-wrap items-baseline justify-between" style={{ gap: "4px 10px" }}>
+                <span className="k-mono" style={{ fontSize: 14, letterSpacing: ".04em", color: "#f2e8d5", overflowWrap: "anywhere" }}>
+                  <LinkText link={displayLink(word)} />
+                </span>
+                <Cap gold className="k-cap-b" style={{ overflowWrap: "anywhere" }}>
                   Code {link.code}
                 </Cap>
               </div>
@@ -78,7 +80,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           ) : null}
 
           {word && (
-            <div style={{ position: "relative", height: 410 }}>
+            <div style={{ position: "relative", height: 410, width: 342, alignSelf: "center" }}>
               <div style={{ position: "absolute", left: 60, top: 0 }}>
                 <div className="flex flex-col items-center">
                   <div className="k-glow" style={{ lineHeight: 0 }}>
@@ -115,7 +117,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               </div>
               <div className="flex flex-col" style={{ gap: 3 }}>
                 <span className="k-cap k-cap-b">Army</span>
-                <span style={{ fontSize: 13 }}>{(army + 1).toLocaleString("en-US")} members</span>
+                <span style={{ fontSize: 13 }}>{(army + 1).toLocaleString("en-US")} {army + 1 === 1 ? "member" : "members"}</span>
               </div>
             </div>
             {word && (
@@ -139,7 +141,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <p style={{ fontSize: 12, color: "#4f4840", paddingTop: 6 }}>Letters only. It becomes your link and your code. You can&apos;t change it after you enter.</p>
             </details>
             <div className="flex items-center justify-center" style={{ gap: 6, fontSize: 12, color: "#4f4840" }}>
-              <InfoDot /> <Link href="/key/details">Terms apply</Link>
+              <InfoDot />{" "}
+              <Link href="/key/details" className="k-u flex items-center" style={{ minHeight: 32 }}>
+                Terms apply
+              </Link>
             </div>
           </div>
           <form action={finishOnboardingAction} style={{ marginTop: "auto" }}>

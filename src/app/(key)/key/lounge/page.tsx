@@ -65,7 +65,7 @@ function Replies({ p, canReply }: { p: FeedPost; canReply: boolean }) {
         <ul className="flex flex-col" style={{ margin: 0, padding: "2px 0 0 12px", listStyle: "none", gap: 6, borderLeft: "2px solid #cfc6b8" }}>
           {p.replies.map((r) => (
             <li key={r.id} style={{ fontSize: 13, lineHeight: "18px" }}>
-              <b className={r.isLbh ? "k-goldt" : undefined} style={r.isLbh ? { fontWeight: 600 } : undefined}>
+              <b style={r.isLbh ? { fontWeight: 600, color: "#8a6420" } : undefined}>
                 {r.mine ? "You" : r.author}
               </b>{" "}
               <span style={{ whiteSpace: "pre-line" }}>{r.body}</span>

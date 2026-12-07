@@ -53,7 +53,7 @@ export default async function BigWinPage() {
           <p className="k-cap text-center" style={{ color: "#4f4840", letterSpacing: ".1em", lineHeight: "16px" }}>
             Not stock. Pays in cash only if Laurel Bath House is sold. Terms apply.
           </p>
-          <Link href="/key/details" className="flex items-center justify-center" style={{ height: 44, marginTop: -8, fontSize: 14, fontWeight: 600 }}>
+          <Link href="/key/details" className="k-u flex items-center justify-center" style={{ height: 44, marginTop: -8, fontSize: 14, fontWeight: 600 }}>
             See the details
           </Link>
         </div>

@@ -21,7 +21,7 @@ export default async function DropPage({ params }: { params: Promise<{ id: strin
   const hooks = ((drop.hooks ?? []) as string[]).filter(Boolean);
   const open = drop.status === "open" && (!drop.closesAt || drop.closesAt.getTime() > Date.now());
   return (
-    <KeyShell loungeNew={lounge.count} background={heroGradient(159)}>
+    <KeyShell loungeNew={lounge.count} background={heroGradient(159, [232, 305, 366, 415, 451])}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key/lounge" label="Back to The Lounge" light />

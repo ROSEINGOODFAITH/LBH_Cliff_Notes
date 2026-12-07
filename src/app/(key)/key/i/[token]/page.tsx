@@ -110,10 +110,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           </button>
         </form>
         <div className="flex items-center justify-between" style={{ marginTop: -8 }}>
-          <Link href="/key/apply" className="k-plain flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
+          <Link href="/key/apply" className="k-plain k-u flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
             No Key? Join the waitlist
           </Link>
-          <Link href="/key/details" className="flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
+          <Link href="/key/details" className="k-u flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
             See the details
           </Link>
         </div>

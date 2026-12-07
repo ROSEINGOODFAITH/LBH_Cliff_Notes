@@ -43,7 +43,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const days = KEY_CONFIG.invites.expiryDays;
 
   return (
-    <KeyShell loungeNew={lounge.count} background={heroGradient(187)}>
+    <KeyShell loungeNew={lounge.count} background={heroGradient(187, [296, 421, 515, 577, 624])}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key" label="Back to Home" light />

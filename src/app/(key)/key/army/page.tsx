@@ -25,7 +25,7 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
       href={p === "quarter" ? "/key/army" : "/key/army?period=all"}
       aria-current={period === p ? "true" : undefined}
       className="k-plain flex items-center"
-      style={{ height: 36, padding: "0 14px", borderRadius: 9999, fontSize: 13, ...(period === p ? { background: "#141210", color: "#e6c780", fontWeight: 600 } : { color: "#3a342d", fontWeight: 500 }) }}
+      style={{ height: 36, padding: "0 12px", borderRadius: 9999, fontSize: 13, whiteSpace: "nowrap", ...(period === p ? { background: "#141210", color: "#e6c780", fontWeight: 600 } : { color: "#3a342d", fontWeight: 500 }) }}
     >
       {label}
     </Link>
@@ -35,7 +35,9 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
     <KeyShell active="/key/army" loungeNew={lounge.count}>
       <section className="flex flex-col" style={{ background: "linear-gradient(180deg,#000 0%,#0b0a09 62%,#3a2810 100%)", color: "#f2e8d5", padding: "20px 24px 24px", gap: 14 }}>
         <div className="flex items-center justify-between">
-          <Cap style={{ color: "#b3a998" }}>The Army · {members.toLocaleString("en-US")} members</Cap>
+          <Cap style={{ color: "#b3a998" }}>
+            The Army · {members.toLocaleString("en-US")} {members === 1 ? "member" : "members"}
+          </Cap>
           <Link href="/key/details" className="k-cap k-goldt k-plain flex items-center" style={{ height: 44, color: "transparent" }}>
             See the details
           </Link>
@@ -69,11 +71,11 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
       </section>
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 14px", gap: 12 }}>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between" style={{ gap: "8px 10px" }}>
           <h2 className="k-ser" style={{ fontSize: 30, lineHeight: "32px" }}>
             Leaderboard
           </h2>
-          <div role="group" aria-label="Leaderboard period" className="flex" style={{ padding: 3, borderRadius: 9999, background: "#ece6dc" }}>
+          <div role="group" aria-label="Leaderboard period" className="flex" style={{ flexShrink: 0, padding: 3, borderRadius: 9999, background: "#ece6dc" }}>
             {tab("quarter", "This quarter")}
             {tab("all", "All time")}
           </div>
@@ -133,7 +135,7 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
           </span>
           <span style={{ fontSize: 14, fontWeight: 600, color: "#e6c780" }}>{me.bottles.toLocaleString("en-US")}</span>
         </div>
-        <Link href="/key/lounge" className="flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
+        <Link href="/key/lounge" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
           Cheer them on in The Lounge →
         </Link>
       </main>

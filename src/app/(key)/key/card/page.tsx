@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BackLink, Cap, Chk, KeyShell, Notice } from "@/components/key/key-ui";
+import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney, storeCreditValue } from "@/lib/key/money";
@@ -73,7 +73,9 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
           <Section title="Your link and code">
             <div className="k-row" style={{ borderTop: 0 }}>
               <span className="flex flex-col" style={{ gap: 2, minWidth: 0 }}>
-                <span className="k-mono" style={{ fontSize: 14, overflowWrap: "anywhere" }}>{displayLink(member.vanity)}</span>
+                <span className="k-mono" style={{ fontSize: 14, overflowWrap: "anywhere" }}>
+                  <LinkText link={displayLink(member.vanity)} />
+                </span>
                 <span style={{ fontSize: 12, color: "#4f4840" }}>{link ? `Code ${link.code} · the link gives you the credit` : "Your code is being replaced. Your link still works."}</span>
               </span>
               <CopyButton text={fullLink(member.vanity)} label="Copy" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px", flexShrink: 0 }} />
@@ -194,7 +196,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
               <Chk label={box.status === "sent" ? "Sent" : "Requested"} />
             ) : (
               <form action={requestGiftBoxAction}>
-                <button type="submit" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px" }}>
+                <button type="submit" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px", whiteSpace: "nowrap", flexShrink: 0 }}>
                   Send me the box
                 </button>
               </form>

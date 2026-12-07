@@ -20,7 +20,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const inLine = (await waitlistCount().catch(() => 0)) + 1;
   return (
-    <KeyShell nav={false} background={heroGradient(168)}>
+    <KeyShell nav={false} background={heroGradient(169, [228, 279, 321, 363, 405])}>
       <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <div className="flex items-center justify-between">
           <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
@@ -46,7 +46,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
               We&apos;ve got your handle. We look at every audience by hand. If it&apos;s a fit, a Key lands in your inbox.
             </p>
-            <Link href="/key/details" className="flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
+            <Link href="/key/details" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
               See the details
             </Link>
           </div>
@@ -93,7 +93,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               <button type="submit" className="k-pill">
                 Submit for approval
               </button>
-              <Link href="/key/sign-in" className="k-plain flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
+              <Link href="/key/sign-in" className="k-plain k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
                 I have a Key
               </Link>
             </div>

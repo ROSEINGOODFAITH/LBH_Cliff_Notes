@@ -127,7 +127,7 @@ export default async function ReceiptDropPage({ params, searchParams }: { params
             ))}
             <label className="flex flex-col" style={{ gap: 4, fontSize: 13, fontWeight: 600, color: "#8a6420" }}>
               Receipt photo
-              <input type="file" name="photo" accept="image/*" required style={{ fontSize: 13, color: "#1a1714", maxWidth: "100%" }} />
+              <input className="k-file" type="file" name="photo" accept="image/*" required />
             </label>
           </div>
         </div>

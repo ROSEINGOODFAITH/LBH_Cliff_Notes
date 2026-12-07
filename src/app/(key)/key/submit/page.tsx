@@ -1,4 +1,4 @@
-import { BackLink, Cap, Chk, KeyShell } from "@/components/key/key-ui";
+import { BackLink, Cap, Chk, KeyShell, LinkText } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { shortDate } from "@/lib/key/bonus";
@@ -51,8 +51,8 @@ export default async function SubmitPage() {
             <span style={{ fontSize: 11, color: "#b3a998" }}>Made in 1 tap</span>
           </div>
           <div className="flex items-center justify-between" style={{ gap: 10 }}>
-            <span className="k-mono" style={{ fontSize: 14, letterSpacing: ".04em", overflowWrap: "anywhere" }}>
-              {displayLink(word, post.postNumber)}
+            <span className="k-mono" style={{ fontSize: 13, letterSpacing: ".02em", overflowWrap: "anywhere" }}>
+              <LinkText link={displayLink(word, post.postNumber)} />
             </span>
             <CopyButton text={fullLink(word, post.postNumber)} label="Copy" className="k-gold" style={{ height: 36, padding: "0 14px", border: 0, borderRadius: 9999, fontSize: 13, fontWeight: 600, cursor: "pointer", flexShrink: 0 }} />
           </div>

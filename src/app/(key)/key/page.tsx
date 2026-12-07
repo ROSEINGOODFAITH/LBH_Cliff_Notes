@@ -84,7 +84,7 @@ export default async function KeyHome() {
               <span className="k-cap" style={{ color: "#b3a998", letterSpacing: ".12em" }}>
                 Top 3 right now
               </span>
-              <Link href="/key/army" className="k-plain flex items-center" style={{ height: 32, fontSize: 13, fontWeight: 600, color: "#e6c780" }}>
+              <Link href="/key/army" className="k-plain k-u flex items-center" style={{ height: 32, fontSize: 13, fontWeight: 600, color: "#e6c780" }}>
                 Leaderboard →
               </Link>
             </div>
