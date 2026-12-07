@@ -13,7 +13,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 /* ===========================================================================
  * Enums
@@ -864,8 +864,8 @@ export const keyAttributedOrders = pgTable(
   "key_attributed_orders",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    source: text("source").notNull(), // shopify | ulta_receipt | adjustment
-    externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id>
+    source: text("source").notNull(), // shopify | ulta_receipt | adjustment | instore_video (the $200 bonus: no net, no bottles)
+    externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id> | member id (in-store bonus: one per creator)
     shopifyOrderId: text("shopify_order_id"),
     memberId: uuid("member_id")
       .notNull()
@@ -941,6 +941,38 @@ export const keyGiftBoxRequests = pgTable(
   (t) => ({
     memberUnique: uniqueIndex("key_gift_box_requests_member_unique").on(t.memberId),
     statusIdx: index("key_gift_box_requests_status_idx").on(t.status),
+  }),
+);
+
+/**
+ * In-store video bonus: a creator marks a post "Filmed inside Ulta" and picks
+ * the store from the door list; David approves or declines it by hand. Approving writes ONE
+ * bonus row to key_attributed_orders (source instore_video). The partial
+ * unique index allows one waiting-or-approved request per creator, so a
+ * double tap cannot create two; declined requests stay as history.
+ */
+export const keyInstoreVideos = pgTable(
+  "key_instore_videos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    postId: uuid("post_id").references(() => keyPosts.id, { onDelete: "set null" }),
+    storeNum: text("store_num").notNull(), // Ulta store number, from the door list in src/lib/key/ulta-doors.ts
+    store: text("store").notNull(), // "Ulta #33 · Scottsdale, AZ" as it read when the request was sent
+    status: text("status").notNull().default("requested"), // requested | approved | declined
+    bonusCents: integer("bonus_cents").notNull(), // the amount on offer when it was sent in
+    declineReason: text("decline_reason"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    oneLivePerMember: uniqueIndex("key_instore_videos_one_live_per_member")
+      .on(t.memberId)
+      .where(sql`${t.status} in ('requested', 'approved')`),
+    statusIdx: index("key_instore_videos_status_idx").on(t.status),
   }),
 );
 

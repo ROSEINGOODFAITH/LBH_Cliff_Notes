@@ -7,7 +7,7 @@ import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { affiliates, keyAttributedOrders, keyLinks, keyMembers, keyPosts, keyReceipts } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { adjustmentStatus, bottlesSold, commissionCents, refundReversal } from "./money";
+import { adjustmentStatus, bottlesSold, commissionCents, receiptCommissionCents, refundReversal } from "./money";
 import { codeEarnsCredit, codeStateAt, judgeAttribution, spikeTimeline, type DayCount, type HoldReason } from "./leak";
 import { addressKey, judgeReceipt, miniBudget, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
 import { slugFor } from "./vanity";
@@ -403,7 +403,11 @@ export async function submitReceipt(args: {
   return { status: isDupe ? "duplicate" : "pending", sendMini: verdict.sendMini };
 }
 
-/** Approve → credit the creator through one ledger row. One receipt bottle = one Bottle Sold. Idempotent. */
+/**
+ * Approve → credit the creator through one ledger row. One receipt bottle =
+ * one Bottle Sold. The creator earns the Ulta receipt rate on the receipt
+ * amount (the link rate applies only to link and code sales). Idempotent.
+ */
 export async function approveReceipt(id: string, reviewer: string, auto = false): Promise<boolean> {
   const [r] = await db
     .update(keyReceipts)
@@ -426,7 +430,7 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
       status: "credited",
       netCents: net,
       bottles,
-      commissionCents: commissionCents(net),
+      commissionCents: receiptCommissionCents(net),
       // The 3-day hold runs from approval, not from the purchase date on the receipt.
       orderedAt: Number.isNaN(when.getTime()) || when.getTime() < r.createdAt.getTime() - 60 * DAY ? r.createdAt : new Date(Math.max(when.getTime(), r.createdAt.getTime())),
     })
@@ -449,13 +453,26 @@ export async function setMiniStatus(id: string, status: "to_ship" | "shipped" | 
 
 export async function listReceipts(status: "pending" | "approved" | "rejected" | "duplicate") {
   const rows = await db
-    .select({ r: keyReceipts, vanity: keyMembers.vanity, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle })
+    .select({ r: keyReceipts, vanity: keyMembers.vanity, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, earnedCents: keyAttributedOrders.commissionCents, earnedOnCents: keyAttributedOrders.netCents })
     .from(keyReceipts)
     .innerJoin(keyMembers, eq(keyReceipts.memberId, keyMembers.id))
+    .leftJoin(keyAttributedOrders, and(eq(keyAttributedOrders.source, "ulta_receipt"), eq(keyAttributedOrders.externalId, sql`${keyReceipts.id}::text`)))
     .where(eq(keyReceipts.status, status))
     .orderBy(desc(keyReceipts.createdAt))
     .limit(100);
-  return rows.map((x) => ({ r: x.r, handle: handleOf(x), reasons: (x.r.reviewReasons ?? []) as ReviewReason[] }));
+  return rows.map((x) => {
+    const net = x.r.totalCents ?? x.r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents;
+    return {
+      r: x.r,
+      handle: handleOf(x),
+      reasons: (x.r.reviewReasons ?? []) as ReviewReason[],
+      /** What the creator earned when this receipt was approved (null until it is). Older receipts keep the rate they were approved at. */
+      earnedCents: x.earnedCents ?? null,
+      earnedOnCents: x.earnedOnCents ?? null,
+      /** What the creator would earn if it were approved now, at today's Ulta receipt rate. */
+      wouldEarnCents: receiptCommissionCents(net),
+    };
+  });
 }
 
 export async function minisToShip() {

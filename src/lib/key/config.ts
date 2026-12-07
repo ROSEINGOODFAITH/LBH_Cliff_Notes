@@ -13,6 +13,8 @@
  *
  * CREATOR-FACING RULE: percentages/formulas appear only on /key/details, the
  * "10% off" line on the code screen, and store credit "+25%" on My Card.
+ * One more place, by David's request: the gift box step of onboarding shows
+ * the two ways to earn (link vs Ulta receipt) and the in-store video bonus.
  */
 export const KEY_CONFIG = {
   /** Display names (terminology is fixed by the design). */
@@ -26,6 +28,14 @@ export const KEY_CONFIG = {
 
   /** Creator earns this share of every attributed sale's net value (subtotal after discounts, before tax + shipping). */
   commissionRate: 0.15, // PLACEHOLDER
+
+  /**
+   * DAVID'S DECISION (Dec 2026): an approved Ulta receipt pays the creator this
+   * share of the receipt amount. Link and code sales stay at commissionRate.
+   * Applied at the moment a receipt is approved; receipts approved before the
+   * change keep what they earned. A receipt bottle is still one Bottle Sold.
+   */
+  ultaReceiptCommissionRate: 0.25,
 
   /** The creator's audience gets this much off with their link/code. */
   shopperDiscountRate: 0.1, // PLACEHOLDER
@@ -161,6 +171,41 @@ export const KEY_CONFIG = {
     monthlyMiniBudgetCents: 150_000, // PLACEHOLDER
     /** OCR must be at least this sure before its fields override what the shopper typed. */
     ocrMinConfidence: 0.8, // PLACEHOLDER
+  },
+
+  /* ------------------------------------------------ in-store video bonus */
+
+  /**
+   * DAVID'S DECISION (terms he set in Nov 2026): a flat bonus for ONE video per
+   * creator, filmed inside an Ulta store that carries Laurel Bath House. David
+   * approves each one by hand in the Back Room (Posts). It is a bonus, not a
+   * sale: no Bottle Sold, no rank, nothing into the quarterly pot. Nothing
+   * pays automatically; it goes out with the normal payout batch.
+   */
+  inStoreVideo: {
+    /** The bonus for the one paid video. */
+    bonusCents: 20_000,
+    /** Paid videos per creator, ever. Enforced on the server and in the database. */
+    maxPerCreator: 1,
+    /** Stated rule: the video is at least this long. Checked by eye when approving. */
+    minSeconds: 8,
+    /** Laurel Bath House approves (or declines) within this many days. */
+    approveWithinDays: 3,
+    /** Paid within this many days of the creator sending it in, once approved: the bonus clears for the next payout batch on this day. */
+    payDaysAfterRequest: 3,
+    /** Where LBH may use the video. */
+    usage: "social only",
+    /**
+     * Which stores count: the Ulta stores that carry Laurel Bath House, i.e. the
+     * door list in src/lib/key/ulta-doors.ts (the same list as the website's
+     * store locator). The creator picks from that list and the server refuses
+     * any other store number. The app cannot see where a video was filmed, so
+     * David's approval is still the check.
+     */
+    selectStores: "a Laurel Bath House Ulta store",
+    /** Public store locator on the website ("Find your store"). */
+    storeLocatorUrl: "https://www.laurelbathhouse.com/pages/ulta-locator",
+    maxDeclineReasonChars: 300,
   },
 
   /* ------------------------------------------------------------ gift box */
