@@ -679,11 +679,16 @@ export const keyInvites = pgTable(
     usedById: uuid("used_by_id").references(() => keyMembers.id, { onDelete: "set null" }),
     usedAt: timestamp("used_at", { withTimezone: true }),
     note: text("note"),
+    waitlistId: uuid("waitlist_id"), // the key_waitlist entry this house invite was approved from (null = member invite)
+    emailStatus: text("email_status"), // approval email: null = never tried | sending | sent | failed
+    emailError: text("email_error"), // why the approval email did not go, in plain words
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     tokenUnique: uniqueIndex("key_invites_token_unique").on(t.token),
     inviterIdx: index("key_invites_inviter_idx").on(t.inviterId),
+    waitlistIdx: index("key_invites_waitlist_idx").on(t.waitlistId),
   }),
 );
 

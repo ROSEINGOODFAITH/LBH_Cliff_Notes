@@ -17,9 +17,10 @@ import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
 import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
+import { applicationPrefill, approveWaitlistEntry, isUuid, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
-import { adChecker, adFlagFrom, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -609,16 +610,94 @@ export async function waitlistCount(): Promise<number> {
   return n(row?.c);
 }
 
+/** The waitlist, newest first, with where each person's current Key stands (emailed? used?). */
 export async function listWaitlist() {
-  return db.select().from(keyWaitlist).orderBy(desc(keyWaitlist.createdAt)).limit(200);
+  const rows = await db
+    .select({ w: keyWaitlist, inviteStatus: keyInvites.status, inviteUsedAt: keyInvites.usedAt, inviteExpiresAt: keyInvites.expiresAt, emailStatus: keyInvites.emailStatus })
+    .from(keyWaitlist)
+    .leftJoin(keyInvites, eq(keyWaitlist.inviteId, keyInvites.id))
+    .orderBy(desc(keyWaitlist.createdAt))
+    .limit(200);
+  return rows.map((r) => ({ ...r.w, joined: r.inviteStatus === "used" || Boolean(r.inviteUsedAt), emailStatus: r.emailStatus ?? null, inviteExpiresAt: r.inviteExpiresAt ?? null }));
 }
 
-export async function inviteFromWaitlist(id: string): Promise<KeyInvite | null> {
-  const [w] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, id)).limit(1);
-  if (!w) return null;
-  const invite = await createHouseInvite(`waitlist:${w.email}`);
-  await db.update(keyWaitlist).set({ status: "invited", inviteId: invite.id }).where(eq(keyWaitlist.id, id));
-  return invite;
+/** The database side of approving. Each step is one guarded statement — see ApprovalStore. */
+export const approvalStore: ApprovalStore = {
+  async getWaitlist(id) {
+    const [w] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, id)).limit(1);
+    return w ?? null;
+  },
+  async getInvite(id) {
+    const [i] = await db.select().from(keyInvites).where(eq(keyInvites.id, id)).limit(1);
+    return i ?? null;
+  },
+  async createInvite(entry) {
+    const [invite] = await db
+      .insert(keyInvites)
+      .values({ inviterId: null, token: generateInviteToken(), expiresAt: inviteExpiry(new Date()), note: `waitlist:${entry.email}`, waitlistId: entry.id })
+      .returning();
+    return invite;
+  },
+  async swapInvite(waitlistId, expected, next) {
+    const rows = await db
+      .update(keyWaitlist)
+      .set({ status: "invited", inviteId: next })
+      .where(and(eq(keyWaitlist.id, waitlistId), expected ? eq(keyWaitlist.inviteId, expected) : isNull(keyWaitlist.inviteId)))
+      .returning({ id: keyWaitlist.id });
+    return rows.length > 0;
+  },
+  async retireInvite(inviteId) {
+    await db.update(keyInvites).set({ status: "revoked" }).where(and(eq(keyInvites.id, inviteId), eq(keyInvites.status, "open"), isNull(keyInvites.emailStatus)));
+  },
+  async claimEmail(inviteId) {
+    const rows = await db.update(keyInvites).set({ emailStatus: "sending" }).where(and(eq(keyInvites.id, inviteId), isNull(keyInvites.emailStatus))).returning({ id: keyInvites.id });
+    return rows.length > 0;
+  },
+  async recordEmail(inviteId, r) {
+    await db
+      .update(keyInvites)
+      .set({ emailStatus: r.status, emailError: r.error ? r.error.slice(0, 300) : null, emailedAt: r.status === "sent" ? r.at : null })
+      .where(eq(keyInvites.id, inviteId));
+  },
+};
+
+/**
+ * "Approve" / "Resend" on the Waitlist: make the one-time house link (spends no
+ * member Key), tie it to the application, and email it. The approval and the
+ * link are saved before the email is tried, so a failed email loses nothing.
+ */
+export async function inviteFromWaitlist(waitlistId: string, expectedInviteId: string | null | undefined, origin: string): Promise<ApprovalResult> {
+  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: keyEmail() });
+}
+
+/** A waitlist Key for the admin page: the link, the person it is for, and how the email went. Member invites are never returned. */
+export async function getWaitlistInvite(inviteId: string): Promise<{ invite: KeyInvite; email: string } | null> {
+  if (!isUuid(inviteId)) return null;
+  const [row] = await db
+    .select({ invite: keyInvites, email: keyWaitlist.email })
+    .from(keyInvites)
+    .innerJoin(keyWaitlist, eq(keyInvites.waitlistId, keyWaitlist.id))
+    .where(and(eq(keyInvites.id, inviteId), isNull(keyInvites.inviterId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * What the person typed when they applied, for the invite they came in on.
+ * Looked up on the server from the invite (by its one-time token while the
+ * Key is still unclaimed, or by id once they are a member) — never from a URL.
+ */
+export async function applicationForInvite(by: { token: string; mustBeOpen: true } | { inviteId: string | null | undefined }): Promise<ApplicationPrefill | null> {
+  if ("inviteId" in by && !isUuid(by.inviteId)) return null;
+  const [row] = await db
+    .select({ invite: keyInvites, entry: keyWaitlist })
+    .from(keyInvites)
+    .innerJoin(keyWaitlist, eq(keyInvites.waitlistId, keyWaitlist.id))
+    .where("token" in by ? eq(keyInvites.token, by.token) : eq(keyInvites.id, by.inviteId as string))
+    .limit(1);
+  if (!row) return null;
+  if ("token" in by && inviteValidity(row.invite) !== "ok") return null;
+  return applicationPrefill(row.invite, row.entry);
 }
 
 export async function declineWaitlist(id: string) {

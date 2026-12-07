@@ -60,6 +60,7 @@ const envSchema = z.object({
   KEY_AD_CHECK: z.string().optional(), // "off" disables the TikTok oEmbed #ad check
   KEY_OCR_MODEL: z.string().optional(), // Claude model for receipt reading
   KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links)
+  KEY_EMAIL: z.string().optional(), // "off" = never send the approval email (KEY_MOCK alone does not turn it off)
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -330,6 +330,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
           <Live on={live.tiktokAdCheck} label="TikTok #ad check" />
           <Live on={live.instagramAdCheck} label="Instagram #ad check" />
           <Live on={live.storage} label="Photo storage" />
+          <Live on={live.email} label="Approval email" />
         </div>
         <span className="a-dim" style={{ fontSize: 12 }}>Every number on creator screens comes from src/lib/key/config.ts and is a placeholder until you sign off.</span>
       </section>

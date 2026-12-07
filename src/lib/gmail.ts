@@ -94,25 +94,61 @@ export interface SendResult {
   threadId: string;
 }
 
-export async function sendEmail(opts: {
+export interface OutgoingEmail {
   to: string;
   subject: string;
   body: string;
+  /** Optional HTML version. When set, the message goes out as multipart/alternative (plain text + HTML). */
+  html?: string;
+  /** Optional display name for the From line (only used when GMAIL_SENDER is set). */
+  fromName?: string;
   threadId?: string;
   inReplyTo?: string; // RFC822 Message-ID of the message being replied to
-}): Promise<SendResult> {
+}
+
+const b64lines = (input: string) => (Buffer.from(input, "utf8").toString("base64").match(/.{1,76}/g) ?? []).join("\r\n");
+/** RFC 2047: header text outside plain ASCII must be encoded. */
+const headerText = (v: string) => (/^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${Buffer.from(v, "utf8").toString("base64")}?=`);
+const oneLine = (v: string) => v.replace(/[\r\n]+/g, " ").trim();
+
+/**
+ * Pure: the RFC822 message Gmail sends. Without `html` this is the same
+ * text/plain message as before. With `html` it is multipart/alternative, both
+ * parts base64 so long HTML lines and non-ASCII text survive every mail server.
+ */
+export function buildMime(opts: OutgoingEmail, from: string, boundary = `lbh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`): string {
+  if (!opts.html) {
+    const headers = [
+      `From: ${from}`,
+      `To: ${opts.to}`,
+      `Subject: ${opts.subject}`,
+      opts.inReplyTo ? `In-Reply-To: ${opts.inReplyTo}` : null,
+      opts.inReplyTo ? `References: ${opts.inReplyTo}` : null,
+      "MIME-Version: 1.0",
+      'Content-Type: text/plain; charset="UTF-8"',
+    ].filter(Boolean) as string[];
+    return `${headers.join("\r\n")}\r\n\r\n${opts.body}`;
+  }
+  const name = opts.fromName ? oneLine(opts.fromName).replace(/["\\<>]/g, "") : "";
+  // No sender configured → leave From out and Gmail fills in the connected mailbox.
+  const fromLine = !from.includes("@") ? null : name ? `"${headerText(name)}" <${from}>` : from;
+  const headers = [
+    fromLine ? `From: ${fromLine}` : null,
+    `To: ${oneLine(opts.to)}`,
+    `Subject: ${headerText(oneLine(opts.subject))}`,
+    opts.inReplyTo ? `In-Reply-To: ${oneLine(opts.inReplyTo)}` : null,
+    opts.inReplyTo ? `References: ${oneLine(opts.inReplyTo)}` : null,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+  ].filter(Boolean) as string[];
+  const part = (type: string, content: string) => `--${boundary}\r\nContent-Type: ${type}; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64lines(content)}\r\n`;
+  return `${headers.join("\r\n")}\r\n\r\n${part("text/plain", opts.body)}${part("text/html", opts.html)}--${boundary}--\r\n`;
+}
+
+export async function sendEmail(opts: OutgoingEmail): Promise<SendResult> {
   const env = getEnv();
   const from = env.GMAIL_SENDER ?? "me";
-  const headers = [
-    `From: ${from}`,
-    `To: ${opts.to}`,
-    `Subject: ${opts.subject}`,
-    opts.inReplyTo ? `In-Reply-To: ${opts.inReplyTo}` : null,
-    opts.inReplyTo ? `References: ${opts.inReplyTo}` : null,
-    "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-  ].filter(Boolean) as string[];
-  const mime = `${headers.join("\r\n")}\r\n\r\n${opts.body}`;
+  const mime = buildMime(opts, from);
   const payload: Record<string, string> = { raw: base64url(mime) };
   if (opts.threadId) payload.threadId = opts.threadId;
   return gmailFetch<SendResult>(`/messages/send`, { method: "POST", body: JSON.stringify(payload) });

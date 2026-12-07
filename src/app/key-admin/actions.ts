@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeamMember } from "@/lib/auth";
+import { appOrigin } from "@/lib/key/session";
 import { parseQuarter } from "@/lib/key/bonus";
 import { pacificTime } from "@/lib/key/lounge";
 import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, setMemberStatus } from "@/lib/key/service";
@@ -237,7 +238,11 @@ export async function waitlistAction(fd: FormData) {
     revalidatePath("/key-admin/waitlist");
     go("/key-admin/waitlist");
   }
-  const inv = id ? await inviteFromWaitlist(id) : null;
+  // Approve / Resend: make the one-time link, email it, then show how it went.
+  // `current` is the link this row was showing, so a double tap can't make (or email) two.
+  const current = fd.get("current");
+  const res = id ? await inviteFromWaitlist(id, typeof current === "string" ? current.trim() || null : undefined, await appOrigin()) : null;
   revalidatePath("/key-admin/waitlist");
-  go(inv ? `/key-admin/waitlist?token=${inv.token}` : "/key-admin/waitlist");
+  if (!res?.ok) go("/key-admin/waitlist", "Couldn't find that person on the waitlist.");
+  else go(`/key-admin/waitlist?invite=${res.inviteId}`);
 }

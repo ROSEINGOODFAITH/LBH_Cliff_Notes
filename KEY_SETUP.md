@@ -38,6 +38,11 @@ Creators never see percentages or formulas, except on "The details" (`/key/detai
    member gets their code or a post link, and will read receipt photos with Claude.
    To keep everything on mocks until you're ready, set **`KEY_MOCK=1`**.
 3. Payouts never send on their own. See "Payouts" below.
+4. **The approval email is the one thing `KEY_MOCK=1` does not hold back.** If the Gmail
+   values CLIFF NOTES already uses are set, tapping **Approve** on the Waitlist sends a real
+   email to that person. To stop it, set **`KEY_EMAIL=off`**. See "Approving the waitlist".
+5. Pushing also applies `drizzle/0011_key_approval_email.sql`: four new columns and one index
+   on `key_invites`, nothing removed. Safe on a database that already has rows.
 
 ## 1. What is live vs mock
 
@@ -56,15 +61,20 @@ default, and always in tests). The Command Center shows which is which at the bo
 | #ad check, Instagram | `KEY_INSTAGRAM_OEMBED_TOKEN` | You mark #ad by hand in Posts |
 | Photo storage (receipts, Lounge) | `BLOB_READ_WRITE_TOKEN` | Photo isn't kept. The row still saves |
 | Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
+| Approval email (Waitlist → Approve) | `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (already set for CLIFF NOTES), and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. The Waitlist says "Couldn't email — copy the link and send it yourself" and shows the link |
 
-`KEY_MOCK=1` forces every row above to mock.
+`KEY_MOCK=1` forces every row above to mock **except the approval email**, which has its own
+off switch (`KEY_EMAIL=off`).
 
 ## 2. Env vars (Vercel → Settings → Environment Variables)
 
 | Var | For |
 |---|---|
 | `KEY_MOCK` | `1` = everything stays a mock |
-| `KEY_APP_URL` | Public URL of this app, used in invite links. Optional (falls back to the request host) |
+| `KEY_APP_URL` | Public URL of this app, used in invite links (including the emailed one). Optional: without it the link uses the address you are on when you tap Approve, which is right on the live site |
+| `KEY_EMAIL` | `off` = never send the approval email. Anything else (or unset) = send it when Gmail is connected |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Already set for CLIFF NOTES. The approval email goes out through the same Gmail connection |
+| `GMAIL_SENDER` | Optional. The From address. Unset = the connected Gmail mailbox |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
 | `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX. Optional |
@@ -84,6 +94,9 @@ default, and always in tests). The Command Center shows which is which at the bo
   rotate, gift box requests, The Lounge (posts, replies, reactions, flags, scheduled),
   quarterly bonus pools with your amount and the top-10 split. Drops the 2× and kicker
   columns and `key_pool_snapshots`.
+- `drizzle/0011_key_approval_email.sql` — `key_invites` learns which waitlist application it
+  came from (`waitlist_id`) and how its approval email went (`email_status`, `email_error`,
+  `emailed_at`). Adds only; existing waitlist invites are linked to their application.
 - Apply with `npm run db:migrate`, or let the Vercel build do it.
 - `drizzle/meta` still has no snapshot for 0007. The 0009 and 0010 snapshots are correct, so
   future `npm run db:generate` runs come out clean.
@@ -117,6 +130,34 @@ Creators sign up at `/key/sign-up`. Turn sign-ups on in Clerk, and remove the Cl
 allowlist if one is set. The CRM is still team-only: middleware checks
 `brand.config.ts → teamEmails` on every non-`/key` page and every API route. A creator login
 that hits the CRM is sent to `/key`, or gets a 403 on API calls.
+
+### Approving the waitlist
+
+**Back Room → Waitlist → Approve** does three things, in this order:
+
+1. Makes that person's one-time Key link (works once, expires after 7 days) and marks them
+   invited. This is saved first, so nothing below can lose it.
+2. Emails them: "You're approved. Your Key is inside." with one button, **Open your Key**.
+   HTML and plain text, sent from the Gmail mailbox CLIFF NOTES already uses.
+3. Tells you what happened at the top of the page: **"Emailed to name@example.com"**, or
+   **"Couldn't email — copy the link and send it yourself"** with the reason. The link and
+   the copy button are always there as a fallback.
+
+- **Resend** (someone already approved) makes a fresh link and emails that one. The older
+  link keeps working until it is used or expires.
+- A double tap makes one link and sends one email. Each link is emailed at most once.
+- The email goes out when the three `GMAIL_*` values are set, `KEY_EMAIL` is not `off` and
+  `MOCK` is not `1`. **`KEY_MOCK=1` does not stop it.** The Command Center shows
+  "Approval email: live" or "mock" with the other adapters, and the Waitlist page says so at
+  the top when it is off.
+- The link in the email uses `KEY_APP_URL` if set, otherwise the address you are on when you
+  tap Approve. On the live Vercel deployment, a one-off `…-xxxx.vercel.app` deployment address
+  is swapped for the project's production address. Approve from the live site, not from a
+  preview link.
+- What they typed when applying carries over: the email is filled in on the sign-up screen,
+  and their handle is already in the right box on "Create Your Profile", marked "From your
+  application". Member-to-member "Share Key" links are unchanged and carry nothing.
+- The app never logs the link or the email.
 
 ## 6. Storefront (Hydrogen) — NOT in this repo, still to do
 
@@ -164,7 +205,10 @@ card — it does not send a push, text or email. Run it from **Back Room → The
   don't cap payouts or send Keys. Commission and the store-credit bonus are program-wide.
 - Onboarding: the "audience read" score and follower counts in the design are not built
   (no data source). The W-9 row on My Card is a reminder only.
-- Waitlist invites: the app makes the link; you send it.
+- Waitlist approvals are emailed for you (see "Approving the waitlist"). Members still share
+  their own Keys by hand from Share Key; the app does not email those.
+- The approval email is covered by tests on what we build and how a failure is handled,
+  never against Gmail itself. Approve one test address of your own first.
 - The Shopify and PayPal calls are covered by tests on what we send and how we read the
   reply, never against the real services. Do one small real run of each before relying on
   it (PayPal has a sandbox: `PAYPAL_ENV=sandbox`).
