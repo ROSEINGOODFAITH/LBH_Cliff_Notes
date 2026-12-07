@@ -1,0 +1,279 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, type IconProps } from "./key-icons";
+
+/** Home dashboard pieces that need a tap handler: the two big tiles, the quick actions and the Start here strip. */
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    window.prompt("Copy this:", text);
+    return false;
+  }
+}
+
+const ROW_ICONS = { link: IconLink, receipt: IconReceipt, bottle: IconBottle, hourglass: IconHourglass, clock: IconClock, banknote: IconBanknote, pot: IconPot } satisfies Record<string, (p: IconProps) => React.ReactNode>;
+
+export interface HomeRow {
+  icon: keyof typeof ROW_ICONS;
+  label: string;
+  value: string;
+}
+
+function Rows({ rows }: { rows: HomeRow[] }) {
+  return (
+    <>
+      {rows.map((r) => {
+        const Icon = ROW_ICONS[r.icon];
+        return (
+          <div key={r.label} className="h-row">
+            <Icon label={r.label} quiet size={20} />
+            <span>{r.label}</span>
+            <span className="h-val">{r.value}</span>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** Big serif number that steps down in size so long amounts still fit a half-width tile. */
+function numSize(text: string): { fontSize: number; lineHeight: string } {
+  const len = text.length;
+  if (len <= 4) return { fontSize: 54, lineHeight: "54px" };
+  if (len <= 6) return { fontSize: 42, lineHeight: "54px" };
+  return { fontSize: 32, lineHeight: "54px" };
+}
+
+/**
+ * Two tiles side by side: Bottles Sold this quarter, and money earned.
+ * Tapping a tile opens its breakdown underneath, full width; tapping again closes it.
+ */
+export function HomeTiles({
+  metric,
+  periods = true,
+  bottles,
+  earned,
+  onTheWay,
+  bottleRows,
+  earnedRows,
+}: {
+  metric: string;
+  /** Show "this quarter" / "all time" under the labels. Off while everything is still zero. */
+  periods?: boolean;
+  bottles: string;
+  earned: string;
+  onTheWay: string | null;
+  bottleRows: HomeRow[];
+  earnedRows: HomeRow[];
+}) {
+  const [open, setOpen] = useState<"bottles" | "earned" | null>(null);
+  const toggle = (which: "bottles" | "earned") => setOpen((cur) => (cur === which ? null : which));
+  return (
+    <div className="grid grid-cols-2" style={{ gap: 10 }}>
+      <button type="button" id="h-bottles" className={`h-tile ${periods ? "" : "h-tile-sm"}`} aria-expanded={open === "bottles"} aria-controls="h-panel-bottles" onClick={() => toggle("bottles")}>
+        <IconBottle label={metric} size={28} />
+        <IconChevron label="More" quiet size={16} tone="current" className="h-chev" style={{ color: "#8f8576" }} />
+        <span className="h-num" style={numSize(bottles)}>
+          {bottles}
+        </span>
+        <span className="h-what" aria-hidden="true">
+          Bottles
+        </span>
+        {periods && <span className="k-cap h-when">this quarter</span>}
+      </button>
+      <button type="button" id="h-earned" className={`h-tile ${periods ? "" : "h-tile-sm"}`} aria-expanded={open === "earned"} aria-controls="h-panel-earned" onClick={() => toggle("earned")}>
+        <IconCoin label="Earned" size={28} />
+        <IconChevron label="More" quiet size={16} tone="current" className="h-chev" style={{ color: "#8f8576" }} />
+        <span className="h-num k-goldt" style={numSize(earned)}>
+          {earned}
+        </span>
+        <span className="h-what" aria-hidden="true">
+          Earned
+        </span>
+        {periods && <span className="k-cap h-when">all time</span>}
+        {onTheWay && (
+          <span className="h-way">
+            <IconClock label="On the way" size={14} />
+            <b>{onTheWay}</b>
+            <span aria-hidden="true">on the way</span>
+          </span>
+        )}
+      </button>
+      <div id="h-panel-bottles" role="region" aria-label={`${metric} this quarter`} hidden={open !== "bottles"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
+        <Rows rows={bottleRows} />
+      </div>
+      <div id="h-panel-earned" role="region" aria-label="Earned" hidden={open !== "earned"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
+        <Rows rows={earnedRows} />
+      </div>
+    </div>
+  );
+}
+
+/** Three round buttons with one-word labels: Copy link, Post, Invite (with Keys left as a badge). */
+export function QuickActions({ link, keys }: { link: string | null; keys: number }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="flex justify-around" style={{ gap: 8 }}>
+      {link ? (
+        <button
+          type="button"
+          id="h-copy"
+          className="h-act"
+          onClick={async () => {
+            if (await copyText(link)) {
+              setDone(true);
+              setTimeout(() => setDone(false), 1800);
+            }
+          }}
+        >
+          <span className="h-orb">{done ? <IconCheck label="Copied" quiet size={24} /> : <IconLink label="Your link" quiet size={24} />}</span>
+          <span aria-live="polite">{done ? "Copied" : "Copy link"}</span>
+        </button>
+      ) : (
+        <Link href="/key/card" id="h-copy" className="h-act">
+          <span className="h-orb">
+            <IconLink label="Your link" quiet size={24} />
+          </span>
+          My link
+        </Link>
+      )}
+      <Link href="/key/submit" id="h-post" className="h-act">
+        <span className="h-orb">
+          <IconPlus label="Add your post" quiet size={24} />
+        </span>
+        Post
+      </Link>
+      <Link href="/key/share" id="h-invite" className="h-act">
+        <span className="h-orb">
+          <IconKey label="Keys to invite a creator" quiet size={24} />
+          <span className="h-badge">
+            {keys}
+            <span className="k-sr"> {keys === 1 ? "Key" : "Keys"} left</span>
+          </span>
+        </span>
+        Invite
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * "Start here" for a member with no sale yet: 1 Copy your link, 2 Post it, 3 Add your post.
+ * Step 1 ticks when they copy the link, step 2 when they tap it, and all three tick once a
+ * post has been added (`added`, from the server). Steps 1 and 2 are remembered on this phone only.
+ */
+export function StartHere({ link, storageKey, added }: { link: string | null; storageKey: string; added: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const [posted, setPosted] = useState(false);
+  const [flash, setFlash] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}") as { copied?: boolean; posted?: boolean };
+      setCopied(Boolean(saved.copied));
+      setPosted(Boolean(saved.posted));
+    } catch {
+      /* private mode or blocked storage: the ticks just don't persist */
+    }
+  }, [storageKey]);
+
+  const save = (next: { copied: boolean; posted: boolean }) => {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const d1 = copied || added;
+  const d2 = posted || added;
+  const d3 = added;
+  const no = (n: number, done: boolean) => (
+    <span className={`h-stepno ${done ? "is-done" : ""}`}>{done ? <IconCheck label="Done" size={12} tone="current" strokeWidth={2.6} /> : <span aria-hidden="true">{n}</span>}</span>
+  );
+
+  return (
+    <section aria-label="Start here" className="k-dark" style={{ padding: "14px 10px 12px" }}>
+      <div className="k-cap k-cap-b k-goldt" style={{ padding: "0 8px 14px" }}>
+        {d3 ? "All set" : "Start here"}
+      </div>
+      <div className="h-steps" role="list">
+        <span aria-hidden="true" className={`h-rail ${d1 ? "is-done" : ""}`} style={{ left: "calc(16.666% + 32px)", width: "calc(33.333% - 64px)" }} />
+        <span aria-hidden="true" className={`h-rail ${d2 ? "is-done" : ""}`} style={{ left: "calc(50% + 32px)", width: "calc(33.333% - 64px)" }} />
+        <div role="listitem" className="flex justify-center">
+          {link ? (
+            <button
+              type="button"
+              id="h-copy"
+              className="h-act"
+              onClick={async () => {
+                if (await copyText(link)) {
+                  setCopied(true);
+                  save({ copied: true, posted });
+                  setFlash(true);
+                  setTimeout(() => setFlash(false), 1800);
+                }
+              }}
+            >
+              <span className="h-orb">
+                <IconLink label="Your link" quiet size={24} />
+                {no(1, d1)}
+              </span>
+              <span>
+                <span className="k-sr">Step 1: </span>
+                <span aria-live="polite">{flash ? "Copied" : "Copy your link"}</span>
+              </span>
+            </button>
+          ) : (
+            <Link href="/key/card" id="h-copy" className="h-act">
+              <span className="h-orb">
+                <IconLink label="Your link" quiet size={24} />
+                {no(1, d1)}
+              </span>
+              <span>
+                <span className="k-sr">Step 1: </span>Get your link
+              </span>
+            </Link>
+          )}
+        </div>
+        <div role="listitem" className="flex justify-center">
+          <button
+            type="button"
+            id="h-step-2"
+            className="h-act"
+            aria-pressed={d2}
+            onClick={() => {
+              if (added) return;
+              setPosted(!posted);
+              save({ copied, posted: !posted });
+            }}
+          >
+            <span className="h-orb">
+              <IconCamera label="Film it and post it" quiet size={24} />
+              {no(2, d2)}
+            </span>
+            <span>
+              <span className="k-sr">Step 2: </span>Post it
+            </span>
+          </button>
+        </div>
+        <div role="listitem" className="flex justify-center">
+          <Link href="/key/submit" id="h-step-3" className="h-act">
+            <span className="h-orb k-gold">
+              <IconPlus label="Add your post" quiet size={24} tone="current" strokeWidth={1.8} />
+              {no(3, d3)}
+            </span>
+            <span>
+              <span className="k-sr">Step 3: </span>Add your post
+            </span>
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}

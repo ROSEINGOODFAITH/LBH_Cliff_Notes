@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { KEY_CONFIG } from "@/lib/key/config";
 import { expiresInLabel, isWellFormedToken, inviteValidity } from "@/lib/key/invites";
 import { getInviteByToken, memberNoLabel, nextMemberNo } from "@/lib/key/service";
 import { acceptInviteAction } from "../../actions";
@@ -87,7 +88,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               </span>
               <span className="flex flex-col" style={{ gap: 4 }}>
                 <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
-                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. Top sellers each quarter split a bonus pool.</span>
+                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. Every bottle adds to the pot. The top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</span>
               </span>
             </li>
             <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #c39a4c", boxShadow: "0 0 28px rgba(255,212,130,.45)" }}>

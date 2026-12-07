@@ -1,6 +1,7 @@
 /**
- * Pure math for the LBH Funded Quarterly Bonus: calendar quarters, the payout
- * date, the top-10 split, and leaderboard helpers.
+ * Pure math for the LBH Funded Quarterly Bonus ("the pot"): calendar quarters,
+ * the payout date, how the pot builds from army sales, who can share it, the
+ * top-10 split, and leaderboard helpers.
  * Unit tested in tests/key-bonus.test.ts.
  */
 import { KEY_CONFIG } from "./config";
@@ -95,13 +96,29 @@ export interface BonusAllocation {
 }
 
 /**
- * Split the admin-set pool among the TOP N sellers of the quarter, in
- * proportion to their Bottles Sold within that top group. Largest-remainder
- * rounding, so the allocations always add up to the pool exactly. Sellers
- * outside the top N get nothing; if fewer than N sold, they split it all.
+ * Who can share the pot: members with at least `minBottles` Bottles Sold in
+ * the quarter, ranked. A member with no sale never shares, however few
+ * sellers there are.
  */
-export function splitTopSellers(poolCents: number, members: SellerBottles[], topN: number = KEY_CONFIG.quarterlyBonus.topN): BonusAllocation[] {
-  const top = rankSellers(members).slice(0, Math.max(0, topN));
+export function eligibleSellers(members: SellerBottles[], minBottles: number = KEY_CONFIG.quarterlyBonus.minBottlesToShare): RankedSeller[] {
+  const min = Math.max(1, minBottles);
+  return rankSellers(members.filter((m) => m.bottles >= min));
+}
+
+/**
+ * Split the pot among the TOP N eligible sellers of the quarter, in proportion
+ * to their Bottles Sold within that top group. Largest-remainder rounding, so
+ * the allocations always add up to the pot exactly. Sellers outside the top N
+ * get nothing; if fewer than N are eligible, only those split it all; if
+ * nobody is eligible, nothing is allocated.
+ */
+export function splitTopSellers(
+  poolCents: number,
+  members: SellerBottles[],
+  topN: number = KEY_CONFIG.quarterlyBonus.topN,
+  minBottles: number = KEY_CONFIG.quarterlyBonus.minBottlesToShare,
+): BonusAllocation[] {
+  const top = eligibleSellers(members, minBottles).slice(0, Math.max(0, topN));
   const total = top.reduce((s, m) => s + m.bottles, 0);
   if (!top.length || total <= 0) return [];
   const pool = Math.max(0, Math.floor(poolCents));
@@ -125,9 +142,101 @@ export function splitTopSellers(poolCents: number, members: SellerBottles[], top
   }));
 }
 
-/** ADMIN-ONLY: suggested pool amount = 5% (config) of army-driven net sales in the quarter. */
-export function suggestedPoolCents(armyNetCents: number, rate: number = KEY_CONFIG.quarterlyBonus.suggestedRateOfArmyNet): number {
-  return armyNetCents > 0 ? roundCents(armyNetCents * rate) : 0;
+/* ----------------------------------------------------------------- the pot */
+
+/**
+ * One line of the quarter's sales ledger, summed per member and status.
+ * Refund reversals are negative rows that carry their sale's status and date,
+ * so adding the rows up gives sales net of refunds.
+ */
+export interface LedgerGroup {
+  memberId: string;
+  /** credited | held | rejected */
+  status: string;
+  netCents: number;
+  bottles: number;
+}
+
+/**
+ * The base the pot (and commission) is built on: CREDITED rows only. Held and
+ * rejected sales count for nothing; refunds are already netted in. Approved
+ * Ulta receipts are credited rows like any other sale.
+ */
+export function creditedSellers(groups: LedgerGroup[]): { sellers: Array<Required<SellerBottles>>; armyNetCents: number } {
+  const by = new Map<string, Required<SellerBottles>>();
+  for (const g of groups) {
+    if (g.status !== "credited") continue;
+    const cur = by.get(g.memberId) ?? { memberId: g.memberId, bottles: 0, netCents: 0 };
+    cur.bottles += g.bottles;
+    cur.netCents += g.netCents;
+    by.set(g.memberId, cur);
+  }
+  const sellers = [...by.values()];
+  return { sellers, armyNetCents: sellers.reduce((s, m) => s + m.netCents, 0) };
+}
+
+/** The slice of army sales that goes into the pot (rate from config: David's decision). Never negative. */
+export function potFromSalesCents(armyNetCents: number, rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): number {
+  if (!Number.isFinite(armyNetCents) || armyNetCents <= 0) return 0;
+  // Integer math (rate in millionths) so a half cent always rounds the same way.
+  return roundCents((Math.round(armyNetCents) * Math.round(rate * 1_000_000)) / 1_000_000);
+}
+
+export interface PotBreakdown {
+  /** Army sales the pot is built on (credited, net of refunds). */
+  armyNetCents: number;
+  /** The slice of those sales in the pot. */
+  salesCents: number;
+  /** Extra dollars the admin added for the quarter. */
+  topupCents: number;
+  /** salesCents + topupCents: what creators see. */
+  potCents: number;
+}
+
+/** The quarter's pot = the slice of army sales + the admin top-up (0 unless set). */
+export function potBreakdown(armyNetCents: number, topupCents: number | null | undefined = 0, rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): PotBreakdown {
+  const salesCents = potFromSalesCents(armyNetCents, rate);
+  const topup = typeof topupCents === "number" && Number.isFinite(topupCents) ? Math.max(0, Math.round(topupCents)) : 0;
+  return { armyNetCents, salesCents, topupCents: topup, potCents: salesCents + topup };
+}
+
+/** @deprecated The pot is no longer suggested, it is built: use potFromSalesCents. Kept so older callers still work. */
+export function suggestedPoolCents(armyNetCents: number, rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): number {
+  return potFromSalesCents(armyNetCents, rate);
+}
+
+/** How full the pot drawing is: 0 (empty) up to the number of steps in config (overflowing). Display only. */
+export function potFillLevel(potCents: number, steps: readonly number[] = KEY_CONFIG.quarterlyBonus.potFillStepsCents): number {
+  return steps.filter((s) => potCents >= s).length;
+}
+
+/**
+ * A member's place in the pot right now:
+ *  - locked:  no Bottle Sold this quarter yet (they can't share until they sell);
+ *  - chasing: selling, but outside the top N;
+ *  - in:      in the top N, with their share of today's pot (an estimate until the quarter is approved).
+ */
+export type PotStanding =
+  | { state: "locked"; bottles: number; bottlesToGetIn: number; bottlesToTop: number; topFull: boolean }
+  | { state: "chasing"; bottles: number; rank: number; bottlesToTop: number }
+  | { state: "in"; bottles: number; rank: number; estimateCents: number };
+
+export function potStanding(
+  potCents: number,
+  members: SellerBottles[],
+  myId: string,
+  topN: number = KEY_CONFIG.quarterlyBonus.topN,
+  minBottles: number = KEY_CONFIG.quarterlyBonus.minBottlesToShare,
+): PotStanding {
+  const ranked = eligibleSellers(members, minBottles);
+  const me = ranked.find((r) => r.memberId === myId);
+  if (!me) {
+    const bottles = Math.max(0, members.find((m) => m.memberId === myId)?.bottles ?? 0);
+    return { state: "locked", bottles, bottlesToGetIn: Math.max(1, Math.max(1, minBottles) - bottles), bottlesToTop: bottlesToTopN(bottles, ranked, myId, topN), topFull: ranked.length >= topN };
+  }
+  if (me.rank > topN) return { state: "chasing", bottles: me.bottles, rank: me.rank, bottlesToTop: bottlesToTopN(me.bottles, ranked, myId, topN) };
+  const mine = splitTopSellers(potCents, members, topN, minBottles).find((a) => a.memberId === myId);
+  return { state: "in", bottles: me.bottles, rank: me.rank, estimateCents: mine?.cents ?? 0 };
 }
 
 /**

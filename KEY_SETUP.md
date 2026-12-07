@@ -11,9 +11,20 @@ every screen, calculator and ledger follows.
 **Part 1 · The Creator Army**
 - Creators earn 15% of every attributed sale's net value. Their audience gets 10% off.
 - Bottles Sold = bottles on attributed orders + approved Ulta receipts. Every bottle counts once.
-- LBH Funded Quarterly Bonus: you set the dollar amount each quarter. The top 10 sellers of
-  that quarter split it, in proportion to their bottles within the top 10. It pays 3 days
-  after the quarter ends, and only after you approve it.
+- LBH Funded Quarterly Bonus ("the pot"): it builds itself. Every sale the army makes adds a
+  slice to that quarter's pot: **5% of army sales** (your decision, Dec 6 2026;
+  `quarterlyBonus.potRateOfArmySales` in the config). You no longer type an amount in.
+  - The sales it is built on are the same ones commission is paid on: credited sales only,
+    net of refunds, approved Ulta receipts included. Held and rejected sales add nothing
+    until you release them.
+  - You can add an optional **top-up** for a quarter on the Command Center
+    (pot = 5% of sales + top-up). It defaults to $0.
+  - To share, a member needs **at least 1 Bottle Sold in that quarter**. The top 10 of those
+    members split the pot, in proportion to their bottles within the top 10. Fewer than 10
+    sellers: only they split it. Nobody sold: nothing is paid and the pot does not carry over.
+  - Every screen shows the live number until you approve the quarter. Approving (only after
+    the quarter ends) locks the pot and the split. It pays 3 days after the quarter ends.
+  - Creators see the pot in dollars only. The 5% is on the Command Center and nowhere else.
 - Payout: PayPal, Venmo, or store credit (+25%).
 
 **Part 2 · The Big Win**
@@ -23,7 +34,8 @@ every screen, calculator and ledger follows.
 - Admin only: unlocks at 15,000 army bottles; the army's share grows with sales, capped at 5%.
 
 Creators never see percentages or formulas, except on "The details" (`/key/details`), the
-"10% off" line on the code screen, and "+25%" on My Card.
+"10% off" line on the code screen, and "+25%" on My Card. The pot's 5% is not on any creator
+screen, including "The details": there it is explained in words.
 
 ## Heads-up before you push
 
@@ -102,6 +114,9 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
   `emailed_at`) and what its link does at sign-up (`link_kind`, `link_note`,
   `clerk_invitation_id`, `clerk_invitation_url`). Adds only; existing waitlist invites are
   linked to their application.
+- The pot (Dec 2026) needs **no migration**. The pot is computed from the sales ledger, and
+  the top-up reuses the existing `key_bonus_pools.amount_cents` column (empty = $0). A
+  quarter gets a row there only when you save a top-up or approve it.
 - Apply with `npm run db:migrate`, or let the Vercel build do it.
 - `drizzle/meta` still has no snapshot for 0007. The 0009 and 0010 snapshots are correct, so
   future `npm run db:generate` runs come out clean.
@@ -218,8 +233,9 @@ It follows rotations (returns the new code) and reports an expired per-post code
   (PayPal Payouts with the Venmo wallet); store credit is issued in Shopify. A member with
   nothing on file stays "pay by hand". Each batch uses one fixed id with PayPal, so a retry
   can't pay twice. "Refresh PayPal status" pulls the per-person result.
-- Quarterly bonus: set the amount on the Command Center → approve after the quarter ends →
-  the top-10 payouts join the batch from quarter end + 3 days.
+- Quarterly bonus (the pot): it builds on its own; add a top-up on the Command Center if you
+  want → approve after the quarter ends (this locks the pot and the split) → the top-10
+  payouts join the batch from quarter end + 3 days.
 
 ## 8. The Lounge
 
