@@ -13,6 +13,8 @@ import { memberSeedFromApplication, onboardingHandleFields, onboardingSteps } fr
 import { getKeyUser, INVITE_COOKIE } from "@/lib/key/session";
 import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getGiftBox, getMemberByClerkId, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
 import { displayLink, fullLink } from "@/lib/key/vanity";
+import { memberRates } from "@/lib/key/rates";
+import { shopperOfferLabel } from "@/lib/key/prebuilt";
 import { changeWordAction, finishOnboardingAction, onboardGiftBoxAction, onboardHandlesAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -89,7 +91,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <div style={{ fontSize: 13, lineHeight: "18px", color: "#c9bea9" }}>
                 Your followers get{" "}
                 <span className="k-goldt" style={{ fontWeight: 600 }}>
-                  {pctLabel(KEY_CONFIG.shopperDiscountRate)} off
+                  {shopperOfferLabel(link)}
                 </span>
                 .
               </div>
@@ -202,7 +204,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <div style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{KEY_CONFIG.giftBox.contents}. Try the whole lineup, find the one you&apos;d wear on camera.</div>
             </div>
           </div>
-          <GiftKeyPoints />
+          <GiftKeyPoints rates={memberRates(member)} />
           {err && <Notice tone="warn">{err}</Notice>}
           <form action={onboardGiftBoxAction} className="k-box-form flex flex-1 flex-col" style={{ gap: 20 }}>
             <div role="radiogroup" aria-label="Gift box choice" className="grid grid-cols-2" style={{ gap: 10 }}>

@@ -3,6 +3,7 @@ import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
 import { pctLabel } from "@/lib/key/bigwin";
+import { rateLabel } from "@/lib/key/rates";
 import { REVIEW_REASON_LABEL } from "@/lib/key/receipts";
 import { isRenderableImage } from "@/lib/key/adapters";
 import { listReceipts, miniBudgetNow, minisToShip } from "@/lib/key/sales-service";
@@ -65,7 +66,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         <Empty>Nothing here.</Empty>
       ) : (
         <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 16 }}>
-          {rows.map(({ r, handle, reasons, earnedCents, earnedOnCents, wouldEarnCents }) => {
+          {rows.map(({ r, handle, reasons, earnedCents, earnedOnCents, wouldEarnCents, wouldEarnRate }) => {
             const ocr = (r.ocr ?? {}) as { provider?: string; confidence?: number; lbhItems?: Array<{ description: string; quantity: number }> };
             return (
               <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", overflowWrap: "anywhere" }}>
@@ -79,7 +80,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                   </span>
                   {tab === "pending" && (
                     <span className="a-gold" style={{ fontSize: 13 }}>
-                      Approve and {handle} earns {formatMoney(wouldEarnCents)} ({pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} of {r.totalCents != null ? "the receipt" : `${formatMoney(r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents)}, the stand-in price`})
+                      Approve and {handle} earns {formatMoney(wouldEarnCents)} ({rateLabel(wouldEarnRate)}{wouldEarnRate !== KEY_CONFIG.ultaReceiptCommissionRate ? ", their own rate," : ""} of {r.totalCents != null ? "the receipt" : `${formatMoney(r.bottles * KEY_CONFIG.receipts.fallbackBottleNetCents)}, the stand-in price`})
                     </span>
                   )}
                   {tab === "approved" && earnedCents != null && (

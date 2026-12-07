@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { GuideIcon, IconDisc, type GuideIconName } from "@/components/key/guide-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { pctLabel } from "@/lib/key/bigwin";
+import { rateLabel } from "@/lib/key/rates";
 import { inStoreBonusLabel, inStoreDoorCount, inStoreFinePrint } from "@/lib/key/instore";
 
 function Point({ icon, title, children }: { icon: GuideIconName; title: string; children: ReactNode }) {
@@ -61,11 +61,11 @@ export function InStoreFinePrint({ label = "The fine print" }: { label?: string 
  * link vs an Ulta receipt, and the in-store video bonus. They show whether
  * the creator takes the box or skips it; earning does not depend on the box.
  */
-export function GiftKeyPoints() {
+export function GiftKeyPoints({ rates }: { /** This creator's own rates, when the team set them. Defaults to the standard rates. */ rates?: { link: number; ulta: number } } = {}) {
   const c = KEY_CONFIG;
   const ways: Array<{ icon: GuideIconName; rate: string; name: string; line: string }> = [
-    { icon: "link", rate: pctLabel(c.commissionRate), name: "Your link", line: "of every sale through your link" },
-    { icon: "receipt", rate: pctLabel(c.ultaReceiptCommissionRate), name: "Ulta receipt", line: "a fan buys in store and uploads it on your page" },
+    { icon: "link", rate: rateLabel(rates?.link ?? c.commissionRate), name: "Your link", line: "of every sale through your link" },
+    { icon: "receipt", rate: rateLabel(rates?.ulta ?? c.ultaReceiptCommissionRate), name: "Ulta receipt", line: "a fan buys in store and uploads it on your page" },
   ];
   return (
     <section aria-label="Three things to know" className="flex flex-col" style={{ gap: 10 }}>

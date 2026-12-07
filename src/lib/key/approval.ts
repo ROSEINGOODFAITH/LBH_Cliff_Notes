@@ -16,6 +16,9 @@
 import { buildApprovalEmail, type KeyEmailAdapter } from "./adapters/email";
 import type { ClerkInviteAdapter } from "./adapters/clerk-invite";
 
+/** Recorded as the email "error" when the admin unticked "Email them now" (Add a creator). */
+export const SENT_BY_HAND = "You chose to send this one yourself.";
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string | null | undefined): v is string => typeof v === "string" && UUID_RE.test(v);
 
@@ -30,6 +33,8 @@ export interface WaitlistEntry {
   igHandle: string | null;
   status: string;
   inviteId: string | null;
+  /** Set for a pre-built account ("Add a creator"): the email opens differently and shows their own code and rates. */
+  prebuilt?: { code: string | null; linkRate: number | null; ultaRate: number | null } | null;
 }
 
 export interface ApprovalInvite {
@@ -142,7 +147,7 @@ export async function approveWaitlistEntry(args: { waitlistId: string; expectedI
     }
     await store.setLink(invite.id, link);
 
-    const msg = buildApprovalEmail({ link: `${args.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, expiresAt: invite.expiresAt, handle: entry.tiktokHandle ?? entry.igHandle });
+    const msg = buildApprovalEmail({ link: `${args.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, expiresAt: invite.expiresAt, handle: entry.tiktokHandle ?? entry.igHandle, prebuilt: entry.prebuilt });
     const res = await mailer.send({ to: entry.email, ...msg });
     if (res.sent) email = "sent";
     else emailError = res.reason;
@@ -195,6 +200,7 @@ export function linkOutcome(invite: Pick<ApprovalInvite, "linkKind" | "linkNote"
 /** What the Waitlist page says about the email for a link. */
 export function emailOutcome(invite: Pick<ApprovalInvite, "emailStatus" | "emailError">, email: string): { tone: "ok" | "warn"; headline: string; detail: string | null } {
   if (invite.emailStatus === "sent") return { tone: "ok", headline: `Emailed to ${email}`, detail: null };
+  if (invite.emailStatus === "failed" && invite.emailError === SENT_BY_HAND) return { tone: "warn", headline: "Not emailed — copy the link and send it yourself", detail: SENT_BY_HAND };
   if (invite.emailStatus === "failed") return { tone: "warn", headline: "Couldn't email — copy the link and send it yourself", detail: invite.emailError ?? "The email didn't go out." };
   if (invite.emailStatus === "sending") return { tone: "warn", headline: "Couldn't confirm the email — copy the link and send it yourself", detail: "The send started but never reported back. Check the Sent folder first." };
   return { tone: "warn", headline: "Not emailed — copy the link and send it yourself", detail: "This link was made before approval emails were switched on." };

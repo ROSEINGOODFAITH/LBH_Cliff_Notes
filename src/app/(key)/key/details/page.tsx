@@ -4,7 +4,9 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
 import { potRateLabel } from "@/lib/key/bonus";
 import { getKeyUser } from "@/lib/key/session";
-import { getMemberByClerkId } from "@/lib/key/service";
+import { getMemberByClerkId, mainLink } from "@/lib/key/service";
+import { memberRates, rateLabel } from "@/lib/key/rates";
+import { shopperOfferLabel } from "@/lib/key/prebuilt";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { inStoreBonusLabel } from "@/lib/key/instore";
 import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
@@ -35,6 +37,9 @@ export default async function DetailsPage() {
   const member = user ? await getMemberByClerkId(user.userId) : null;
   const isMember = Boolean(member && member.status === "active");
   const lounge = isMember ? await loungeUnread(member!) : { count: 0 };
+  // A member sees their own rates here (the standard ones unless the team set theirs). Everyone else sees the standard rates.
+  const mine = memberRates(isMember ? member : null);
+  const offer = shopperOfferLabel(isMember ? await mainLink(member!) : null);
   const c = KEY_CONFIG;
   const ex = c.bigWin.example;
   const w = bigWinWhatIf(ex.saleCents, ex.armyPct, ex.memberShare);
@@ -55,10 +60,10 @@ export default async function DetailsPage() {
         <dl style={{ margin: 0, background: "#ece6dc", borderRadius: 20, padding: "4px 16px" }}>
           <Row title="Your affiliate link" first>
             <span>
-              You earn <b>{pctLabel(c.commissionRate)}</b> of every sale through your link or code.
+              You earn <b>{rateLabel(mine.link)}</b> of every sale through your link or code.
             </span>
             <span>
-              Your audience gets <b>{pctLabel(c.shopperDiscountRate)} off</b> with your link.
+              Your audience gets <b>{offer}</b> with your link.
             </span>
           </Row>
           <Row title={`The pot · ${c.terms.quarterlyBonus}`}>
@@ -66,7 +71,7 @@ export default async function DetailsPage() {
               <b>Laurel Bath House adds {potRateLabel()}</b> of every sale the army makes to the pot.
             </span>
             <span>
-              That is <b>on top of</b> the {pctLabel(c.commissionRate)} you earn. Nothing comes out of your commission.
+              That is <b>on top of</b> the {rateLabel(mine.link)} you earn. Nothing comes out of your commission.
             </span>
             <span>
               The <b>top {c.quarterlyBonus.topN} sellers</b> split it each quarter, by {c.terms.metric}.
@@ -81,7 +86,7 @@ export default async function DetailsPage() {
           </Row>
           <Row title="Ulta receipts">
             <span>
-              A fan buys in an Ulta store and uploads the receipt on your page. It counts as a bottle for you, and you earn <b>{pctLabel(c.ultaReceiptCommissionRate)}</b> of that receipt.
+              A fan buys in an Ulta store and uploads the receipt on your page. It counts as a bottle for you, and you earn <b>{rateLabel(mine.ulta)}</b> of that receipt.
             </span>
           </Row>
           <Row title="In-store video">

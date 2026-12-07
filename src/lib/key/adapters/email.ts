@@ -73,20 +73,20 @@ export const APPROVAL_EMAIL_FROM_NAME = "Laurel Bath House";
  * and the video bonus arrive in config with the Ulta work; until that is
  * merged the approved figures below stand in.
  */
-export function approvalEmailFigures(): { linkRate: string; ultaRate: string; videoBonus: string; topN: number } {
+export function approvalEmailFigures(own?: { linkRate?: number | null; ultaRate?: number | null } | null): { linkRate: string; ultaRate: string; videoBonus: string; topN: number } {
   const cfg = KEY_CONFIG as unknown as { commissionRate: number; ultaReceiptCommissionRate?: number; inStoreVideo?: { bonusCents?: number }; quarterlyBonus: { topN: number } };
-  const pct = (rate: number) => `${Math.round(rate * 100)}%`;
+  const pct = (rate: number) => `${Number((rate * 100).toFixed(2))}%`;
   return {
-    linkRate: pct(cfg.commissionRate),
-    ultaRate: pct(cfg.ultaReceiptCommissionRate ?? 0.25),
+    linkRate: pct(own?.linkRate ?? cfg.commissionRate), // a pre-built member's own rate, when one was set for them
+    ultaRate: pct(own?.ultaRate ?? cfg.ultaReceiptCommissionRate ?? 0.25),
     videoBonus: `$${Math.round((cfg.inStoreVideo?.bonusCents ?? 20_000) / 100)}`,
     topN: cfg.quarterlyBonus.topN,
   };
 }
 
 /** What the Key opens: [lead, rest]. Short on purpose. No other numbers, no promised outcomes. */
-export function approvalEmailBenefits(): Array<[string, string]> {
-  const f = approvalEmailFigures();
+export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigures>[0]): Array<[string, string]> {
+  const f = approvalEmailFigures(own);
   return [
     ["Get paid on every bottle you sell:", `${f.linkRate} through your link, ${f.ultaRate} on Ulta receipts.`],
     ["A gift box on the House:", "the LBH Traveler Gift Box (5 travelers + 1 stick fragrance)."],
@@ -102,12 +102,15 @@ export function approvalEmailBenefits(): Array<[string, string]> {
  * in approvalEmailFigures; "if … is ever sold" stays conditional; "Terms
  * apply." is always there. The link appears once in each version.
  */
-export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number }): { subject: string; text: string; html: string } {
+export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number; prebuilt?: { code?: string | null; linkRate?: number | null; ultaRate?: number | null } | null }): { subject: string; text: string; html: string } {
   const days = args.expiryDays ?? KEY_CONFIG.invites.expiryDays;
   const handle = (args.handle ?? "").replace(/^@/, "").replace(/[^A-Za-z0-9._]/g, "").slice(0, 40);
-  const looked = handle ? `We looked at @${handle} by hand, and we'd like you in the Creator Army.` : "We looked at your audience by hand, and we'd like you in the Creator Army.";
+  // A pre-built account (added by the team, for someone already selling): a different opening, and their code stays theirs.
+  const looked = args.prebuilt ? "You've been selling with us already. We built your account so you can keep going, and earn more." : handle ? `We looked at @${handle} by hand, and we'd like you in the Creator Army.` : "We looked at your audience by hand, and we'd like you in the Creator Army.";
+  const keptCode = (args.prebuilt?.code ?? "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 30);
+  const kept = keptCode ? `Your code ${keptCode} still works. Nothing changes for your audience.` : null;
   const opensLabel = "What your Key opens";
-  const benefits = approvalEmailBenefits();
+  const benefits = approvalEmailBenefits(args.prebuilt);
   const once = `It works once, and it is yours alone. It expires in ${days} day${days === 1 ? "" : "s"}, on ${emailDate(args.expiresAt)}.`;
   const steps = "It takes about a minute: make your login, tell us where to send your gift box, and your link and your code are waiting.";
   const terms = "Terms apply.";
@@ -120,6 +123,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
     "",
     looked,
     "",
+    ...(kept ? [kept, ""] : []),
     `${opensLabel.toUpperCase()}`,
     "",
     ...benefits.map(([lead, rest]) => `- ${lead} ${rest}`),
@@ -169,7 +173,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
 </td></tr>
 <tr><td align="center" style="padding:10px 0 18px;font-family:${serif};font-size:38px;line-height:42px;color:#f2e8d5;">You&rsquo;re <i style="color:#e6c780;">approved.</i></td></tr>
 <tr><td style="background:#f5f1ea;border-radius:20px;padding:24px 22px 26px;">
-<p style="margin:0 0 18px;font-family:${sans};font-size:16px;line-height:24px;color:#1a1714;">${typeset(looked)}</p>
+<p style="margin:0 0 18px;font-family:${sans};font-size:16px;line-height:24px;color:#1a1714;">${typeset(looked)}</p>${kept ? `\n<p style="margin:0 0 18px;font-family:${sans};font-size:16px;line-height:24px;color:#1a1714;">${typeset(kept)}</p>` : ""}
 <p style="margin:0 0 10px;font-family:${sans};font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#8a6420;">${typeset(opensLabel)}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 ${rows}

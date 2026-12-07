@@ -21,6 +21,8 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { shopifyCodeForNewLink, wordCollidesWithCode, type CarriedCode } from "./prebuilt";
+import { applyPrebuildToMember, prebuiltEmailArgs, wordSetAside } from "./prebuilt-store";
 
 export type KeyMember = typeof keyMembers.$inferSelect;
 export type KeyInvite = typeof keyInvites.$inferSelect;
@@ -121,7 +123,9 @@ export async function claimInviteAndCreateMember(args: {
     })
     .returning();
   await db.update(keyInvites).set({ usedById: member.id }).where(eq(keyInvites.id, invite.id));
-  return { ok: true, member };
+  // A pre-built account ("Add a creator"): tie it to this member and give them the rates that were set for them.
+  const preset = await applyPrebuildToMember(invite.id, member.id).catch(() => null);
+  return { ok: true, member: preset ? { ...member, ...preset } : member };
 }
 
 export async function updateMember(id: string, patch: Partial<typeof keyMembers.$inferInsert>): Promise<void> {
@@ -155,28 +159,32 @@ export async function resolveSlug(slug: string, now = new Date()): Promise<{ slu
  * default — and a failure never blocks the creator: the row is kept and the
  * admin code list shows it as "not in Shopify yet".
  */
-async function issueLink(v: { memberId: string; slug: string; code: string; postNumber: number | null; rotatedFromId?: string | null; expiresAt?: Date | null }): Promise<KeyLink | null> {
+export async function issueLink(v: { memberId: string; slug: string; code: string; postNumber: number | null; rotatedFromId?: string | null; expiresAt?: Date | null; carried?: CarriedCode | null }): Promise<KeyLink | null> {
   const now = new Date();
   const expiresAt = v.expiresAt !== undefined ? v.expiresAt : codeExpiry(now, v.postNumber);
+  // A carried-over code (one the creator already used before The Key) is only recorded here. It already exists in Shopify.
+  const carried = v.carried ? { carriedFrom: v.carried.from, carriedDiscountId: v.carried.discountId, carriedPercentBps: v.carried.percentBps } : {};
   const [link] = await db
     .insert(keyLinks)
-    .values({ memberId: v.memberId, slug: v.slug, code: v.code, postNumber: v.postNumber, rotatedFromId: v.rotatedFromId ?? null, expiresAt })
+    .values({ memberId: v.memberId, slug: v.slug, code: v.code, postNumber: v.postNumber, rotatedFromId: v.rotatedFromId ?? null, expiresAt, ...carried })
     .onConflictDoNothing()
     .returning();
   if (!link) return null;
-  const res = await keyShopify().createDiscountCode({ code: v.code, percentOff: KEY_CONFIG.shopperDiscountRate, startsAt: now, endsAt: expiresAt });
-  if (res.ok && res.ref) {
-    await db.update(keyLinks).set({ shopifyDiscountId: res.ref }).where(eq(keyLinks.id, link.id));
-    return { ...link, shopifyDiscountId: res.ref };
+  const ref = await shopifyCodeForNewLink(link, keyShopify(), now); // never called for a carried-over code
+  if (ref) {
+    await db.update(keyLinks).set({ shopifyDiscountId: ref }).where(eq(keyLinks.id, link.id));
+    return { ...link, shopifyDiscountId: ref };
   }
   return link;
 }
 
-async function wordTaken(word: string, exceptMemberId: string): Promise<boolean> {
+export async function wordTaken(word: string, exceptMemberId: string): Promise<boolean> {
   const [m] = await db.select({ id: keyMembers.id }).from(keyMembers).where(and(eq(keyMembers.vanity, word), ne(keyMembers.id, exceptMemberId))).limit(1);
   if (m) return true;
   const [l] = await db.select({ id: keyLinks.id }).from(keyLinks).where(and(eq(keyLinks.code, codeFor(word)), ne(keyLinks.memberId, exceptMemberId))).limit(1);
-  return Boolean(l);
+  if (l) return true;
+  // Set aside for a pre-built account, or it would run into someone's carried-over code.
+  return wordSetAside(word, exceptMemberId);
 }
 
 /**
@@ -197,6 +205,16 @@ export async function claimVanity(member: KeyMember, input: string): Promise<{ o
   }
   if (member.vanity) {
     const old = await db.select().from(keyLinks).where(and(eq(keyLinks.memberId, member.id), isNull(keyLinks.disabledAt)));
+    // A carried-over main code stays theirs when they swap the word: only the link moves to the new word.
+    const kept = old.find((l) => l.carriedFrom && l.postNumber === null);
+    if (kept) {
+      if (wordCollidesWithCode(word, kept.code)) {
+        await db.update(keyMembers).set({ vanity: member.vanity }).where(eq(keyMembers.id, member.id));
+        return { ok: false, reason: "Pick another word. That one would run into your code." };
+      }
+      await db.update(keyLinks).set({ slug: slugFor(word) }).where(eq(keyLinks.id, kept.id));
+      return { ok: true, word };
+    }
     for (const l of old) await switchOffLink(l, "disabled");
   }
   const link = await issueLink({ memberId: member.id, slug: slugFor(word), code: codeFor(word), postNumber: null });
@@ -228,12 +246,15 @@ async function switchOffLink(link: KeyLink, reason: "disabled" | "rotated"): Pro
   return true;
 }
 
+/** A carried-over code was not made by The Key, so The Key never switches it off in Shopify. Say so. */
+const carriedNote = (link: KeyLink) => (link.carriedFrom ? ` It was carried over, so it still gives its discount at checkout until you switch it off in Shopify.` : "");
+
 /** Admin: stop a code. Credit stops from this moment; the shopper discount is switched off in Shopify. */
 export async function disableCode(linkId: string): Promise<{ ok: boolean; message: string }> {
   const [link] = await db.select().from(keyLinks).where(eq(keyLinks.id, linkId)).limit(1);
   if (!link) return { ok: false, message: "Code not found." };
   const off = await switchOffLink(link, "disabled");
-  return { ok: off, message: off ? `${link.code} is off. No credit from now on.` : `${link.code} was already off.` };
+  return { ok: off, message: off ? `${link.code} is off. No credit from now on.${carriedNote(link)}` : `${link.code} was already off.` };
 }
 
 /** Admin: rotate a code — the old one stops earning from this moment and a new one takes over the same link. */
@@ -250,7 +271,7 @@ export async function rotateCode(linkId: string): Promise<{ ok: boolean; message
     const fresh = await issueLink({ memberId: link.memberId, slug: link.slug, code, postNumber: link.postNumber, rotatedFromId: link.id, expiresAt: link.expiresAt });
     if (fresh) {
       await db.update(keyPosts).set({ linkId: fresh.id }).where(eq(keyPosts.linkId, link.id));
-      return { ok: true, code, message: `${link.code} is off. New code: ${code}.` };
+      return { ok: true, code, message: `${link.code} is off. New code: ${code}.${carriedNote(link)}` };
     }
     taken.add(code);
   }
@@ -652,7 +673,8 @@ export async function listWaitlist() {
 export const approvalStore: ApprovalStore = {
   async getWaitlist(id) {
     const [w] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, id)).limit(1);
-    return w ?? null;
+    // A pre-built account gets the "you've been selling with us" opening and its own figures in the email.
+    return w ? { ...w, prebuilt: await prebuiltEmailArgs(w.id).catch(() => null) } : null;
   },
   async getInvite(id) {
     const [i] = await db.select().from(keyInvites).where(eq(keyInvites.id, id)).limit(1);

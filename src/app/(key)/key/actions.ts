@@ -11,7 +11,6 @@ import { getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
 import { loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import {
   addToWaitlist,
-  assignVanity,
   claimInviteAndCreateMember,
   claimVanity,
   createMemberInvite,
@@ -24,6 +23,7 @@ import {
   updateMember,
 } from "@/lib/key/service";
 import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
+import { assignPresetOrVanity } from "@/lib/key/prebuilt-service";
 import { loungeHref } from "@/lib/key/lounge";
 
 const s = (fd: FormData, k: string) => {
@@ -115,7 +115,7 @@ export async function onboardGiftBoxAction(fd: FormData) {
     if (!res.ok) redirect("/key/onboarding?step=2&err=address");
   }
   const fresh = (await getMemberByClerkId(member.clerkUserId!)) ?? member;
-  const word = await assignVanity(fresh);
+  const word = await assignPresetOrVanity(fresh); // a pre-built member gets the code they already use; everyone else the usual pick
   await updateMember(member.id, { onboardingStep: 3 });
   redirect(word ? "/key/onboarding?step=3" : "/key/onboarding?step=3&err=word");
 }

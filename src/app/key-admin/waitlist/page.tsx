@@ -5,6 +5,8 @@ import { emailOutcome, linkOutcome } from "@/lib/key/approval";
 import { keyEmailLive, keyEmailOffReason } from "@/lib/key/adapters";
 import { appOrigin } from "@/lib/key/session";
 import { getWaitlistInvite, listWaitlist } from "@/lib/key/service";
+import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
+import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { waitlistAction } from "../actions";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
 
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function WaitlistPage({ searchParams }: { searchParams: Promise<{ invite?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, origin, shown] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null]);
+  const [rows, origin, shown, pre] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps()]);
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
   const mail = shown ? emailOutcome(shown.invite, shown.email) : null;
   const code = shown ? linkOutcome(shown.invite) : null; // only set when they will be asked for a code (or to sign in)
@@ -22,6 +24,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   const emailOff = keyEmailLive() ? null : keyEmailOffReason();
   return (
     <KeyAdminShell active="/key-admin/waitlist" eyebrow="Waitlist" msg={sp.msg} title={<>The <span className="k-it">door.</span></>}>
+      <AddCreatorLink />
       {emailOff && (
         <div role="note" className="a-card a-dim" style={{ padding: "12px 18px", fontSize: 13, borderRadius: 14 }}>
           Approval emails are off: {emailOff} Approve still makes the link — copy it and send it yourself.
@@ -59,6 +62,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                       {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
                       {!w.tiktokHandle && !w.igHandle && "—"}
                     </div>
+                    <PrebuiltTags pre={pre.byWaitlist.get(w.id)} href={w.inviteId ? `/key-admin/add-creator?invite=${w.inviteId}` : undefined} />
                   </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>

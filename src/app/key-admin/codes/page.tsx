@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { codesOverview } from "@/lib/key/sales-service";
+import { rateLabel } from "@/lib/key/rates";
 import { codeAction } from "../actions";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
@@ -19,6 +20,11 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
         <b style={{ color: "#f2e8d5" }}>Disable</b> switches a code off: no discount, and no credit from that moment. <b style={{ color: "#f2e8d5" }}>Rotate</b> switches the old code off and gives the same link a new code, so the creator keeps earning through their link. Per-post codes stop on their own {KEY_CONFIG.codes.perPostExpiryDays} days after they were made.
       </p>
+      {rows.some((r) => r.link.carriedFrom) && (
+        <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
+          <b style={{ color: "#f2e8d5" }}>Carried over</b> marks a code a creator already used before The Key. The Key credits its sales but never creates, changes or switches it off in Shopify: Disable and Rotate only stop its credit here, and its discount keeps working at checkout until you switch it off in Shopify.
+        </p>
+      )}
       <form method="get" className="flex flex-wrap items-end" style={{ gap: 10 }}>
         <label className="a-label">
           Find a code or member
@@ -50,13 +56,28 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
             <tbody>
               {rows.map(({ link, handle, memberNo, state, recent }) => (
                 <tr key={link.id}>
-                  <td><Link href={`/key-admin/held?code=${link.code}#usage`}>{link.code}</Link></td>
+                  <td>
+                    <Link href={`/key-admin/held?code=${link.code}#usage`}>{link.code}</Link>
+                    {link.carriedFrom && <div className="a-gold" style={{ fontSize: 11, fontWeight: 600 }}>Carried over{link.carriedFrom === "simple_affiliate" ? " · from Simple Affiliate" : ""}</div>}
+                  </td>
                   <td className="a-mute k-mono" style={{ fontSize: 12 }}>/{link.slug}</td>
                   <td>{no4(memberNo)} · {handle}</td>
                   <td className={state === "active" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>
                     {state === "active" ? (link.expiresAt ? `Live until ${day(link.expiresAt)}` : "Live") : state === "expired" ? `Expired ${day(link.expiresAt)}` : `${link.disabledReason === "rotated" ? "Rotated" : "Disabled"} ${day(link.disabledAt)}`}
                   </td>
-                  <td className="a-mute" style={{ fontSize: 12 }}>{link.shopifyDiscountId ? (link.shopifyDiscountId.startsWith("mock-") ? "mock" : "yes") : "not yet"}</td>
+                  <td className="a-mute" style={{ fontSize: 12 }}>
+                    {link.carriedFrom ? (
+                      <>
+                        already there · not made by The Key
+                        {link.carriedPercentBps ? <div>{rateLabel(link.carriedPercentBps / 10_000)} off for customers</div> : null}
+                        {link.carriedDiscountId ? <div className="k-mono" title={link.carriedDiscountId}>ID …{link.carriedDiscountId.replace(/^.*\//, "")}</div> : null}
+                      </>
+                    ) : link.shopifyDiscountId ? (
+                      link.shopifyDiscountId.startsWith("mock-") ? "mock" : "yes"
+                    ) : (
+                      "not yet"
+                    )}
+                  </td>
                   <td className="a-num">{recent.total}</td>
                   <td className="a-num">{recent.codeOnly}</td>
                   <td className={`a-num ${recent.held ? "a-warn" : ""}`}>{recent.held || "—"}</td>

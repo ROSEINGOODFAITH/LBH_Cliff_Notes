@@ -1,7 +1,7 @@
 import { CopyButton } from "@/components/key/key-client";
 import { IconCamera, IconChevron, IconLink, IconReceipt } from "@/components/key/key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { pctLabel } from "@/lib/key/bigwin";
+import { rateLabel } from "@/lib/key/rates";
 import { formatMoney } from "@/lib/key/money";
 
 const tag = { display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", borderRadius: 9999, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" } as const;
@@ -20,14 +20,18 @@ export function PostTracker({
   stats,
   receiptUrl,
   inStore,
+  rates,
 }: {
   stats: { bottles: number; cashCents: number; ordered: number; receipts: number; orderedCents: number; receiptCents: number };
   /** Full public URL of the shopper Receipt Drop for this post. */
   receiptUrl: string;
   /** The in-store video bonus: its amount, and where this creator's own request stands. */
   inStore: { bonus: string; status: "none" | "requested" | "approved" | "declined"; store: string };
+  /** This creator's rates (their own when the team set one). Defaults to the standard rates. */
+  rates?: { link: number; ulta: number };
 }) {
   const c = KEY_CONFIG;
+  const earn = { link: rateLabel(rates?.link ?? c.commissionRate), ulta: rateLabel(rates?.ulta ?? c.ultaReceiptCommissionRate) };
   return (
     <section aria-label="Live tracker" className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: "20px 16px 16px", gap: 14 }}>
       <div className="flex items-center justify-between" style={{ padding: "0 4px" }}>
@@ -58,7 +62,7 @@ export function PostTracker({
         <span className="flex flex-1 flex-col" style={{ gap: 4, minWidth: 0 }}>
           <span className="flex flex-wrap items-center" style={{ gap: "4px 8px" }}>
             <span style={{ fontSize: 15, fontWeight: 600 }}>Ordered</span>
-            <span style={{ ...tag, border: "1px solid #6b5526", color: "#e6c780" }}>You earn {pctLabel(c.commissionRate)}</span>
+            <span style={{ ...tag, border: "1px solid #6b5526", color: "#e6c780" }}>You earn {earn.link}</span>
           </span>
           <span style={{ fontSize: 12, color: "#8f8576" }}>Through your link or code</span>
         </span>
@@ -82,7 +86,7 @@ export function PostTracker({
               </span>
             </span>
             <span className="k-ser k-goldt" style={{ fontSize: 32, lineHeight: "36px" }}>
-              You earn {pctLabel(c.ultaReceiptCommissionRate)}
+              You earn {earn.ulta}
             </span>
           </span>
           <span className="flex flex-col items-end" style={{ gap: 2, flexShrink: 0 }}>
