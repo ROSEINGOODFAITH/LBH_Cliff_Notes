@@ -88,6 +88,32 @@ export function bestPost<T extends Sortable>(posts: T[]): T | null {
   return top && top.bottles > 0 ? top : null;
 }
 
+/* ------------------------------------------------------------ adding up */
+
+export interface SalesTotals {
+  bottles: number;
+  cashCents: number;
+}
+
+/**
+ * The header tiles for a tab: everything shown in it, added up.
+ *   Live = the Main link row + the live posts.
+ *   All  = the Main link row + every post, plus (in Earned only) the bonuses
+ *          listed under the list, so All equals what Home shows.
+ * Bonuses are not sales: they never add bottles and never count in Live.
+ */
+export function postsHeader(tab: PostsTab, parts: { live: SalesTotals; all: SalesTotals; main: SalesTotals; bonusCents: number }): SalesTotals {
+  const posts = tab === "live" ? parts.live : parts.all;
+  return { bottles: posts.bottles + parts.main.bottles, cashCents: posts.cashCents + parts.main.cashCents + (tab === "all" ? parts.bonusCents : 0) };
+}
+
+/** The Main link row takes "Best" only when it truly outsold every post in the tab (a full tie goes to the post). */
+export function mainIsBest(main: SalesTotals, topPost: SalesTotals | null): boolean {
+  if (main.bottles <= 0) return false;
+  if (!topPost) return true;
+  return comparePosts("best")({ postNumber: 0, ...main }, { postNumber: 1, ...topPost }) < 0;
+}
+
 /* ----------------------------------------------------------- review steps */
 
 export const REVIEW_STEPS = ["Received", "Checked", "Earning", "Paid"] as const;

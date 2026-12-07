@@ -13,18 +13,26 @@
  * One query lists the posts with their totals; one more adds up the header;
  * one more reads the member's in-store video requests. None runs per row.
  *
+ * ADDING UP. Sales that are not on a post (orders through the member's main
+ * link or code, and Ulta receipts sent on her general receipt page) are the
+ * "Main link" row. Main link + every post = every credited ledger row she
+ * has, so with All selected the header's Bottles is Home's "All time"
+ * (memberBottles) and, with the two bonuses Home lists on their own lines
+ * (Quarterly Bonus, invite credit), its Earned is Home's "Earned"
+ * (memberEarnings.totalCents). See memberPostsOverview.
+ *
  * END LINK. Ending reuses switchOffLink (the admin's disable/rotate step in
  * service.ts) and marks the row as ended by the member, so the member can
  * undo her own action and nobody else's. Neon HTTP has no interactive
  * transactions, so every race-sensitive step is one guarded statement.
  */
-import { and, desc, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { keyAttributedOrders, keyDrops, keyInstoreVideos, keyLinks, keyPosts } from "@/db/schema";
+import { keyAttributedOrders, keyDrops, keyInstoreVideos, keyLinks, keyPayouts, keyPosts } from "@/db/schema";
 import { keyShopify } from "./adapters";
 import { IN_STORE_SOURCE } from "./instore";
 import { CREDITED, n, postStats, switchOffLink, type KeyLink, type KeyPost } from "./service";
-import { canEndLink, canResumeLink, ENDED_BY_MEMBER, POSTS_PAGE_SIZE, postLinkState, type PostsSort, type PostsTab } from "./posts";
+import { canEndLink, canResumeLink, ENDED_BY_MEMBER, POSTS_PAGE_SIZE, postLinkState, postsHeader, type PostsSort, type PostsTab, type SalesTotals } from "./posts";
 
 /**
  * The Submit tracker's numbers for one post: exactly what postStats returns
@@ -69,26 +77,71 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * `ordered` to `paid` are postStats' own, word for word; the last two add
  * bottles from Ulta receipts and the in-store video bonus.
  */
+function ledgerSums() {
+  const o = keyAttributedOrders;
+  return {
+    entries: sql<number>`count(*)`.as("entries"),
+    ordered: sql<number>`coalesce(sum(case when ${o.source} = 'shopify' then 1 else 0 end), 0)`.as("ordered"),
+    receipts: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then 1 else 0 end), 0)`.as("receipts"),
+    bottles: sql<number>`coalesce(sum(${o.bottles}), 0)`.as("bottles"),
+    cash: sql<number>`coalesce(sum(${o.commissionCents}), 0)`.as("cash"),
+    orderedCash: sql<number>`coalesce(sum(case when ${o.source} in ('shopify', 'adjustment') then ${o.commissionCents} else 0 end), 0)`.as("ordered_cash"),
+    receiptCash: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then ${o.commissionCents} else 0 end), 0)`.as("receipt_cash"),
+    paid: sql<number>`coalesce(sum(case when ${o.payoutId} is not null then 1 else 0 end), 0)`.as("paid"),
+    receiptBottles: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then ${o.bottles} else 0 end), 0)`.as("receipt_bottles"),
+    videoCash: sql<number>`coalesce(sum(case when ${o.source} = ${IN_STORE_SOURCE} then ${o.commissionCents} else 0 end), 0)`.as("video_cash"),
+  };
+}
+
+type SumRow = { [K in keyof ReturnType<typeof ledgerSums>]: unknown };
+
+/** One row of ledger sums as the two shapes the screens use. */
+function statsOf(r: Partial<SumRow> | undefined): { stats: PostStats; split: PostSplit } {
+  const total = n(r?.bottles);
+  const receiptBottles = n(r?.receiptBottles);
+  return {
+    stats: { ordered: n(r?.ordered), receipts: n(r?.receipts), bottles: total, cashCents: n(r?.cash), orderedCents: n(r?.orderedCash), receiptCents: n(r?.receiptCash), anyPaid: n(r?.paid) > 0 },
+    split: { linkBottles: total - receiptBottles, receiptBottles, videoCents: n(r?.videoCash) },
+  };
+}
+
 function totalsByPost(memberId: string) {
   const o = keyAttributedOrders;
   return db
-    .select({
-      postId: o.postId,
-      entries: sql<number>`count(*)`.as("entries"),
-      ordered: sql<number>`coalesce(sum(case when ${o.source} = 'shopify' then 1 else 0 end), 0)`.as("ordered"),
-      receipts: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then 1 else 0 end), 0)`.as("receipts"),
-      bottles: sql<number>`coalesce(sum(${o.bottles}), 0)`.as("bottles"),
-      cash: sql<number>`coalesce(sum(${o.commissionCents}), 0)`.as("cash"),
-      orderedCash: sql<number>`coalesce(sum(case when ${o.source} in ('shopify', 'adjustment') then ${o.commissionCents} else 0 end), 0)`.as("ordered_cash"),
-      receiptCash: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then ${o.commissionCents} else 0 end), 0)`.as("receipt_cash"),
-      paid: sql<number>`coalesce(sum(case when ${o.payoutId} is not null then 1 else 0 end), 0)`.as("paid"),
-      receiptBottles: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then ${o.bottles} else 0 end), 0)`.as("receipt_bottles"),
-      videoCash: sql<number>`coalesce(sum(case when ${o.source} = ${IN_STORE_SOURCE} then ${o.commissionCents} else 0 end), 0)`.as("video_cash"),
-    })
+    .select({ postId: o.postId, ...ledgerSums() })
     .from(o)
     .where(and(eq(o.memberId, memberId), isNotNull(o.postId), CREDITED))
     .groupBy(o.postId)
     .as("t");
+}
+
+/**
+ * The "Main link" row: every credited ledger row of this member that is not
+ * on a post. That is orders through her main link or code, Ulta receipts
+ * sent on her general receipt page (/r/word, no ?p=), and their refunds —
+ * the same sums as a post, over the rows no post has.
+ */
+export async function memberMainStats(memberId: string): Promise<{ stats: PostStats; split: PostSplit }> {
+  const o = keyAttributedOrders;
+  const [row] = await db
+    .select(ledgerSums())
+    .from(o)
+    .where(and(eq(o.memberId, memberId), isNull(o.postId), CREDITED));
+  return statsOf(row);
+}
+
+/**
+ * The two bonuses that are not sales and are not on the sales ledger, read
+ * the way Home's "Earned" reads them (memberEarnings): Quarterly Bonus in
+ * cash, the invite bonus in store credit.
+ */
+export async function memberBonuses(memberId: string): Promise<{ quarterlyCents: number; inviteCreditCents: number }> {
+  const rows = await db
+    .select({ kind: keyPayouts.kind, cash: sql<number>`coalesce(sum(${keyPayouts.cashCents}), 0)`, credit: sql<number>`coalesce(sum(${keyPayouts.creditCents}), 0)` })
+    .from(keyPayouts)
+    .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"])))
+    .groupBy(keyPayouts.kind);
+  return { quarterlyCents: n(rows.find((r) => r.kind === "quarterly_bonus")?.cash), inviteCreditCents: n(rows.find((r) => r.kind === "invite_bonus")?.credit) };
 }
 
 /** "Live": the post has a link that is not switched off and has not reached its end date (the tracker's own check). */
@@ -101,7 +154,7 @@ function liveLink(now: Date) {
  * link Submit makes before anything is pasted, with no sale on it) is not a
  * post yet and is left out; a draft that already sold something is kept.
  */
-export async function listMemberPostRows(memberId: string, opts: { tab: PostsTab; sort: PostsSort; limit?: number; now?: Date }): Promise<{ rows: MemberPostRow[]; more: boolean }> {
+export async function listMemberPostRows(memberId: string, opts: { tab: PostsTab; sort: PostsSort; limit?: number; now?: Date }): Promise<{ rows: MemberPostRow[]; more: boolean; /** The best-selling post in this tab (whether or not it is on the loaded page), for comparing with the Main link row. */ top: SalesTotals | null }> {
   const now = opts.now ?? new Date();
   const limit = Math.max(1, opts.limit ?? POSTS_PAGE_SIZE);
   const t = totalsByPost(memberId);
@@ -124,6 +177,8 @@ export async function listMemberPostRows(memberId: string, opts: { tab: PostsTab
       videoCash: t.videoCash,
       // Position in "Best" order among the posts in this tab (worked out before the page limit applies).
       place: sql<number>`row_number() over (order by ${bottles} desc, ${cash} desc, ${keyPosts.postNumber} desc)`,
+      topBottles: sql<number>`first_value(${bottles}) over (order by ${bottles} desc, ${cash} desc, ${keyPosts.postNumber} desc)`,
+      topCash: sql<number>`first_value(${cash}) over (order by ${bottles} desc, ${cash} desc, ${keyPosts.postNumber} desc)`,
     })
     .from(keyPosts)
     .leftJoin(keyLinks, eq(keyPosts.linkId, keyLinks.id))
@@ -136,18 +191,10 @@ export async function listMemberPostRows(memberId: string, opts: { tab: PostsTab
   const inStore = await inStoreByPost(memberId, page.map((r) => r.post.id));
   return {
     more: rows.length > limit,
+    top: rows.length ? { bottles: n(rows[0].topBottles), cashCents: n(rows[0].topCash) } : null,
     rows: page.map((r) => {
-      const total = n(r.bottles);
-      const receiptBottles = n(r.receiptBottles);
-      return {
-        post: r.post,
-        link: r.link,
-        dropName: r.dropName,
-        stats: { ordered: n(r.ordered), receipts: n(r.receipts), bottles: total, cashCents: n(r.cash), orderedCents: n(r.orderedCash), receiptCents: n(r.receiptCash), anyPaid: n(r.paid) > 0 },
-        split: { linkBottles: total - receiptBottles, receiptBottles, videoCents: n(r.videoCash) },
-        best: n(r.place) === 1 && total > 0,
-        inStore: inStore.get(r.post.id) ?? null,
-      };
+      const { stats, split } = statsOf(r);
+      return { post: r.post, link: r.link, dropName: r.dropName, stats, split, best: n(r.place) === 1 && stats.bottles > 0, inStore: inStore.get(r.post.id) ?? null };
     }),
   };
 }
@@ -180,7 +227,7 @@ export interface PostsTotals {
   cashCents: number;
 }
 
-/** The header: how many posts, Bottles Sold and earned, for the Live tab and for All. Sales on the member's main link are not on a post and are not in here. */
+/** The posts alone: how many, their Bottles Sold and earned, for the Live tab and for All. The Main link row and the header are added in memberPostsOverview. */
 export async function memberPostsSummary(memberId: string, now: Date = new Date()): Promise<{ live: PostsTotals; all: PostsTotals }> {
   const t = totalsByPost(memberId);
   const live = liveLink(now);
@@ -201,6 +248,33 @@ export async function memberPostsSummary(memberId: string, now: Date = new Date(
     live: { count: n(row?.liveCount), bottles: n(row?.liveBottles), cashCents: n(row?.liveCash) },
     all: { count: n(row?.allCount), bottles: n(row?.allBottles), cashCents: n(row?.allCash) },
   };
+}
+
+export interface PostsOverview {
+  /** Posts only. */
+  live: PostsTotals;
+  all: PostsTotals;
+  /** The Main link row. */
+  main: { stats: PostStats; split: PostSplit };
+  bonuses: { quarterlyCents: number; inviteCreditCents: number };
+  /** The header tiles for each tab: everything shown in that tab, added up. */
+  header: { live: SalesTotals; all: SalesTotals };
+}
+
+/**
+ * Everything the header needs, in three small queries run together.
+ *
+ *   header.live = Main link + live posts
+ *   header.all  = Main link + every post (+ the two bonuses, in Earned)
+ *
+ * header.all.bottles is Home's "All time" Bottles Sold (memberBottles), and
+ * header.all.cashCents is Home's "Earned" (memberEarnings.totalCents) — the
+ * test in tests/key-posts-db.test.ts holds them equal.
+ */
+export async function memberPostsOverview(memberId: string, now: Date = new Date()): Promise<PostsOverview> {
+  const [sum, main, bonuses] = await Promise.all([memberPostsSummary(memberId, now), memberMainStats(memberId), memberBonuses(memberId)]);
+  const parts = { live: sum.live, all: sum.all, main: main.stats, bonusCents: bonuses.quarterlyCents + bonuses.inviteCreditCents };
+  return { live: sum.live, all: sum.all, main, bonuses, header: { live: postsHeader("live", parts), all: postsHeader("all", parts) } };
 }
 
 /** One of the member's own posts by its number (/key/submit?post=3 and the notices on My posts). Null for anything else. */

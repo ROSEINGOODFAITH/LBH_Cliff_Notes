@@ -283,6 +283,17 @@ test("receipts are approved at the member's own Ulta rate; the pot's base and th
   assert.equal((await sale(rs.id)).commissionCents, 1_200, "30% of $40.00");
   assert.equal((await sale(rj.id)).commissionCents, 1_000, "25% of $40.00");
 
+  // My posts → "Main link": her carried-over code is the code on that row, and its numbers are what each sale was credited at.
+  const sunny = (await svc.getMemberById(ids.sunny))!;
+  assert.equal((await svc.mainLink(sunny))?.code, "SUNNY10");
+  const main = await posts.memberMainStats(ids.sunny);
+  assert.equal(main.stats.orderedCents, 1_197 + 1_220, "35% then 20% (the refunded order nets to zero)");
+  assert.equal(main.stats.receiptCents, 1_200, "30% of the receipt");
+  assert.equal(main.stats.cashCents, 1_197 + 1_220 + 1_200);
+  assert.equal(main.stats.bottles, 2 + 2 + 1);
+  const over = await posts.memberPostsOverview(ids.sunny);
+  assert.equal(over.header.all.cashCents, (await svc.memberEarnings(ids.sunny)).totalCents, "My posts adds up to Home's Earned");
+
   // Army sales (what the pot is a slice of) count the net value of each sale, whatever rate it paid.
   const army = await svc.armyTotals();
   assert.equal(army.netCents, 0 /* 880001, fully refunded */ + 6_100 + 3_420 + 6_100 + 4_000 + 4_000);

@@ -3,15 +3,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, KeyShell, LinkText } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
-import { IconBottle, IconCamera, IconCheck, IconChevron, IconClips, IconClock, IconCoin, IconInstagram, IconLink, IconOpen, IconPencil, IconPower, IconReceipt, IconTag, IconTikTok, KeyIconDefs } from "@/components/key/key-icons";
+import { IconBottle, IconCamera, IconCheck, IconChevron, IconClips, IconClock, IconCoin, IconGift, IconInstagram, IconLink, IconOpen, IconPencil, IconPot, IconPower, IconReceipt, IconTag, IconTikTok, KeyIconDefs } from "@/components/key/key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
 import { appOrigin, requireKeyMember } from "@/lib/key/session";
 import { keyDay } from "@/lib/key/time";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { displayLink, fullLink } from "@/lib/key/vanity";
-import { canEndLink, canResumeLink, captionSnippet, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, receiptPath, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
-import { listMemberPostRows, memberPostByNumber, memberPostsSummary, type MemberPostRow } from "@/lib/key/posts-service";
+import { canEndLink, canResumeLink, captionSnippet, mainIsBest, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, receiptPath, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
+import { listMemberPostRows, memberPostByNumber, memberPostsOverview, type MemberPostRow, type PostSplit, type PostStats } from "@/lib/key/posts-service";
+import { mainLink, type KeyLink } from "@/lib/key/service";
 import { resumePostLinkAction } from "./actions";
 import { EndLink } from "./end-link";
 
@@ -65,6 +66,44 @@ function ReviewSteps({ stage }: { stage: number }) {
         );
       })}
     </ol>
+  );
+}
+
+/** Where the sales came from: the Submit tracker's two rows (orders, Ulta receipts), with what each earned. */
+function SaleLines({ stats }: { stats: PostStats }) {
+  return (
+    <>
+      <div className="p-sale">
+        <IconLink label="Your link" quiet size={20} tone="deep" />
+        <span className="p-sale-what">
+          <b>Ordered</b>
+          <span>Link or code</span>
+        </span>
+        <span className="p-sale-n">
+          <span className="k-ser">
+            {count(stats.ordered)}
+            <span className="k-sr"> {stats.ordered === 1 ? "order" : "orders"},</span>
+          </span>
+          <em>{formatMoney(stats.orderedCents)}</em>
+        </span>
+      </div>
+      <div className="p-sale">
+        <IconReceipt label="Ulta receipt" quiet size={20} tone="deep" />
+        <span className="p-sale-what">
+          <b>
+            Ulta receipts <span className="p-tag">Ulta bonus</span>
+          </b>
+          <span>Fans uploaded their receipt</span>
+        </span>
+        <span className="p-sale-n">
+          <span className="k-ser">
+            {count(stats.receipts)}
+            <span className="k-sr"> {stats.receipts === 1 ? "receipt" : "receipts"},</span>
+          </span>
+          <em>{formatMoney(stats.receiptCents)}</em>
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -165,37 +204,7 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
             {longCaption && <q>{longCaption}</q>}
           </div>
         )}
-        {/* Where the sales came from: the Submit tracker's two rows (orders, Ulta receipts), with what each earned. */}
-        <div className="p-sale">
-          <IconLink label="Your link" quiet size={20} tone="deep" />
-          <span className="p-sale-what">
-            <b>Ordered</b>
-            <span>Link or code</span>
-          </span>
-          <span className="p-sale-n">
-            <span className="k-ser">
-              {count(stats.ordered)}
-              <span className="k-sr"> {stats.ordered === 1 ? "order" : "orders"},</span>
-            </span>
-            <em>{formatMoney(stats.orderedCents)}</em>
-          </span>
-        </div>
-        <div className="p-sale">
-          <IconReceipt label="Ulta receipt" quiet size={20} tone="deep" />
-          <span className="p-sale-what">
-            <b>
-              Ulta receipts <span className="p-tag">Ulta bonus</span>
-            </b>
-            <span>Fans uploaded their receipt</span>
-          </span>
-          <span className="p-sale-n">
-            <span className="k-ser">
-              {count(stats.receipts)}
-              <span className="k-sr"> {stats.receipts === 1 ? "receipt" : "receipts"},</span>
-            </span>
-            <em>{formatMoney(stats.receiptCents)}</em>
-          </span>
-        </div>
+        <SaleLines stats={stats} />
         {inStore && (
           <div className="p-sale">
             <IconCamera label="In-store video" quiet size={20} tone="deep" />
@@ -278,22 +287,112 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
 }
 
 /**
- * My posts: every post the creator has made, best seller first, each with its
- * own Bottles Sold and earnings. Live = the link and code still work. The
- * numbers are sales (orders and Ulta receipts); the app cannot see views.
+ * The creator's main link and code (the one in her bio, not tied to a post),
+ * pinned first. It holds every sale that is not on a post: orders through the
+ * main link or code, and Ulta receipts sent on her general receipt page. Not
+ * a post, so no review steps, no Edit and no End link.
+ */
+function MainRow({ word, link, stats, split, origin, best, now, open }: { word: string; link: KeyLink | null; stats: PostStats; split: PostSplit; origin: string; best: boolean; now: Date; open: boolean }) {
+  // No live row for the main link means Laurel Bath House switched the code off (or is replacing it).
+  const state = link ? postLinkState(link, now) : "ended";
+  const live = state === "live";
+  // Shown only while there is a live main code: a carried-over code is not the word in capitals, so there is nothing safe to guess once it is off.
+  const code = link?.code ?? null;
+  const receiptUrl = `${origin}/r/${word}`;
+  return (
+    <details id="post-main" name="post-row" className={`p-row is-main ${best ? "is-best" : ""}`} open={open}>
+      <summary>
+        <span className="p-plats">
+          {best && (
+            <span className="p-best">
+              Best<span className="k-sr">: most {KEY_CONFIG.terms.metric}. </span>
+            </span>
+          )}
+          <span className="p-plat">
+            <IconLink label="Main link" quiet size={19} />
+          </span>
+        </span>
+        <span className="p-text">
+          <span className="p-label">
+            Main link{live && <span className="p-always">Always on</span>}
+          </span>
+          <span className="p-sub">
+            <span className={`p-state ${live ? "" : "is-off"}`}>
+              <span aria-hidden="true" className={`p-dot ${live ? "" : "is-off"}`} />
+              {POST_STATE_LABEL[state]}
+            </span>
+            {code && <span className="p-what">· {code}</span>}
+          </span>
+        </span>
+        <span className="p-nums">
+          <span className="p-n">
+            <IconBottle label={KEY_CONFIG.terms.metric} quiet size={16} tone="deep" />
+            {count(stats.bottles)}
+            <span className="k-sr"> {KEY_CONFIG.terms.metric},</span>
+          </span>
+          <span className="p-cash">
+            {formatMoney(stats.cashCents, { whole: true })}
+            <span className="k-sr"> earned</span>
+          </span>
+        </span>
+        <IconChevron label="More" quiet size={18} tone="current" className="p-chev" style={{ color: "#8a6420" }} />
+      </summary>
+
+      <div className="p-body">
+        <SaleLines stats={stats} />
+        {split.videoCents > 0 && (
+          <div className="p-sale">
+            <IconCamera label="In-store video" quiet size={20} tone="deep" />
+            <span className="p-sale-what">
+              <b>In-store video</b>
+              <span>Approved</span>
+            </span>
+            <span className="p-sale-n">
+              <em>{formatMoney(split.videoCents)}</em>
+            </span>
+          </div>
+        )}
+        <CopyLine icon={<IconLink label="Link" quiet size={20} tone="deep" />} label="Link" shown={<LinkText link={displayLink(word)} />} text={fullLink(word)} />
+        {link ? (
+          <CopyLine icon={<IconTag label="Code" quiet size={20} tone="deep" />} label="Code" shown={link.code} text={link.code} />
+        ) : (
+          <p style={{ padding: "10px 0 12px", borderTop: "1px solid var(--k-line-2)", fontSize: 13, color: "#4f4840" }}>Your code is being replaced. Your link still works.</p>
+        )}
+        <CopyLine icon={<IconReceipt label="Ulta receipt link" quiet size={20} tone="deep" />} label="Ulta receipt link" shown={receiptUrl.replace(/^https?:\/\//, "")} text={receiptUrl} />
+      </div>
+    </details>
+  );
+}
+
+/**
+ * My posts: the creator's main link, then every post she has made, best
+ * seller first, each with its own Bottles Sold and earnings. Live = the link
+ * and code still work. The numbers are sales (orders and Ulta receipts).
+ *
+ * The header adds up everything shown. With All selected, Bottles is Home's
+ * "All time" Bottles Sold and Earned is Home's "Earned": the Main link row
+ * carries the sales no post has, and the two bonuses Home lists on their own
+ * lines (Quarterly Bonus, invite credit) sit in a Bonuses block under the list.
  */
 export default async function PostsPage({ searchParams }: { searchParams: Promise<{ tab?: string; sort?: string; n?: string; open?: string; ended?: string; on?: string; err?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const now = new Date();
-  const [sum, lounge, origin] = await Promise.all([memberPostsSummary(member.id, now), loungeUnread(member), appOrigin()]);
-  // No tab asked for: open on Live, or on All when nothing is live.
-  const view = postsView(sp, sum.live.count > 0 ? "live" : "all");
-  const [{ rows, more }, endedPost] = await Promise.all([listMemberPostRows(member.id, { tab: view.tab, sort: view.sort, limit: view.n, now }), sp.ended ? memberPostByNumber(member.id, sp.ended) : Promise.resolve(null)]);
+  const [over, lounge, origin, main] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), appOrigin(), mainLink(member)]);
+  // No tab asked for: open on Live, or on All when no post is live.
+  const view = postsView(sp, over.live.count > 0 ? "live" : "all");
+  const [{ rows, more, top }, endedPost] = await Promise.all([listMemberPostRows(member.id, { tab: view.tab, sort: view.sort, limit: view.n, now }), sp.ended ? memberPostByNumber(member.id, sp.ended) : Promise.resolve(null)]);
   const word = member.vanity ?? "";
-  const shown = view.tab === "live" ? sum.live : sum.all;
-  const earned = formatMoney(shown.cashCents, { whole: true });
+  const header = view.tab === "live" ? over.header.live : over.header.all;
+  const earned = formatMoney(header.cashCents, { whole: true });
   const onPost = sp.on && /^\d{1,5}$/.test(sp.on) ? sp.on : null;
+  const hasPosts = over.all.count > 0;
+  const mainBest = Boolean(word) && mainIsBest(over.main.stats, top);
+  const scope = view.tab === "live" ? "main link and live posts" : "everything";
+  const bonusLines = view.tab === "all" ? [
+    { key: "pot", icon: <IconPot label="Quarterly Bonus" quiet size={20} tone="deep" />, label: "Quarterly Bonus", cents: over.bonuses.quarterlyCents },
+    { key: "invite", icon: <IconGift label="Invite bonus" quiet size={20} tone="deep" />, label: "Invite bonus · store credit", cents: over.bonuses.inviteCreditCents },
+  ].filter((b) => b.cents > 0) : [];
 
   return (
     <KeyShell loungeNew={lounge.count}>
@@ -306,58 +405,60 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <h1 className="k-ser" style={{ fontSize: 42, lineHeight: "44px", color: "#f2e8d5" }}>
           My <span className="k-it">posts.</span>
         </h1>
-        {sum.all.count > 0 && (
-          <>
-            <ul aria-label="Summary" className="p-sum">
-              <li>
-                <span className="p-sum-i">
-                  <span aria-hidden="true" className={`p-dot ${sum.live.count ? "" : "is-off"}`} style={{ width: 10, height: 10, marginLeft: 3 }} />
-                </span>
-                <span className="p-sum-n" style={{ fontSize: sumSize(count(sum.live.count)) }}>
-                  {count(sum.live.count)}
-                </span>
-                <span className="p-sum-l">Live</span>
-              </li>
-              <li>
-                <span className="p-sum-i">
-                  <IconBottle label={KEY_CONFIG.terms.metric} quiet size={22} />
-                </span>
-                <span className="p-sum-n" style={{ fontSize: sumSize(count(shown.bottles)) }}>
-                  {count(shown.bottles)}
-                </span>
-                <span className="p-sum-l">
-                  Bottles<span className="k-sr"> Sold, {view.tab === "live" ? "live posts" : "all posts"}</span>
-                </span>
-              </li>
-              <li>
-                <span className="p-sum-i">
-                  <IconCoin label="Earned" quiet size={22} />
-                </span>
-                <span className="p-sum-n k-goldt" style={{ fontSize: sumSize(earned) }}>
-                  {earned}
-                </span>
-                <span className="p-sum-l">
-                  Earned<span className="k-sr">, {view.tab === "live" ? "live posts" : "all posts"}</span>
-                </span>
-              </li>
-            </ul>
-            <div className="p-ctl">
-              <Seg
-                label="Which posts"
-                items={[
-                  { href: postsHref({ tab: "live", sort: view.sort }), on: view.tab === "live", text: "Live", count: sum.live.count },
-                  { href: postsHref({ tab: "all", sort: view.sort }), on: view.tab === "all", text: "All", count: sum.all.count },
-                ]}
-              />
-              <Seg
-                label="Sort"
-                items={[
-                  { href: postsHref({ tab: view.tab, sort: "best", n: view.n }), on: view.sort === "best", text: "Best" },
-                  { href: postsHref({ tab: view.tab, sort: "new", n: view.n }), on: view.sort === "new", text: "Newest" },
-                ]}
-              />
-            </div>
-          </>
+        {(hasPosts || word) && (
+          <ul aria-label="Summary" className="p-sum">
+            <li>
+              <span className="p-sum-i">
+                <span aria-hidden="true" className={`p-dot ${over.live.count ? "" : "is-off"}`} style={{ width: 10, height: 10, marginLeft: 3 }} />
+              </span>
+              <span className="p-sum-n" style={{ fontSize: sumSize(count(over.live.count)) }}>
+                {count(over.live.count)}
+              </span>
+              <span className="p-sum-l">
+                Live<span className="k-sr"> posts</span>
+              </span>
+            </li>
+            <li>
+              <span className="p-sum-i">
+                <IconBottle label={KEY_CONFIG.terms.metric} quiet size={22} />
+              </span>
+              <span className="p-sum-n" style={{ fontSize: sumSize(count(header.bottles)) }}>
+                {count(header.bottles)}
+              </span>
+              <span className="p-sum-l">
+                Bottles<span className="k-sr"> Sold, {scope}</span>
+              </span>
+            </li>
+            <li>
+              <span className="p-sum-i">
+                <IconCoin label="Earned" quiet size={22} />
+              </span>
+              <span className="p-sum-n k-goldt" style={{ fontSize: sumSize(earned) }}>
+                {earned}
+              </span>
+              <span className="p-sum-l">
+                Earned<span className="k-sr">, {scope}</span>
+              </span>
+            </li>
+          </ul>
+        )}
+        {hasPosts && (
+          <div className="p-ctl">
+            <Seg
+              label="Which posts"
+              items={[
+                { href: postsHref({ tab: "live", sort: view.sort }), on: view.tab === "live", text: "Live", count: over.live.count },
+                { href: postsHref({ tab: "all", sort: view.sort }), on: view.tab === "all", text: "All", count: over.all.count },
+              ]}
+            />
+            <Seg
+              label="Sort"
+              items={[
+                { href: postsHref({ tab: view.tab, sort: "best", n: view.n }), on: view.sort === "best", text: "Best" },
+                { href: postsHref({ tab: view.tab, sort: "new", n: view.n }), on: view.sort === "new", text: "Newest" },
+              ]}
+            />
+          </div>
         )}
       </section>
 
@@ -389,7 +490,21 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </div>
         )}
 
-        {sum.all.count === 0 ? (
+        {(word || rows.length > 0) && (
+          <section aria-label={view.tab === "live" ? "Main link and live posts" : "Main link and all posts"} className="p-list">
+            {word && <MainRow word={word} link={main} stats={over.main.stats} split={over.main.split} origin={origin} best={mainBest} now={now} open={sp.open === "main"} />}
+            {rows.map((r) => (
+              <PostRow key={r.post.id} row={mainBest ? { ...r, best: false } : r} word={word} origin={origin} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
+            ))}
+          </section>
+        )}
+        {more && (
+          <Link href={postsHref({ ...view, n: view.n + POSTS_PAGE_SIZE })} scroll={false} replace className="p-more">
+            Load more
+          </Link>
+        )}
+
+        {!hasPosts ? (
           <section className="p-empty">
             <span className="p-orb">
               <IconClips label="My posts" quiet size={26} />
@@ -401,27 +516,28 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </section>
         ) : rows.length === 0 ? (
           <section className="p-empty">
-            <span className="p-orb">
-              <IconClips label="My posts" quiet size={26} />
-            </span>
             <p style={{ fontSize: 16 }}>No live posts right now.</p>
             <Link href="/key/submit" className="k-pill k-gold k-pill-gold">
               Add a post
             </Link>
           </section>
-        ) : (
-          <>
-            <section aria-label={view.tab === "live" ? "Live posts" : "All posts"} className="p-list">
-              {rows.map((r) => (
-                <PostRow key={r.post.id} row={r} word={word} origin={origin} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
+        ) : null}
+
+        {bonusLines.length > 0 && (
+          <section aria-label="Bonuses" className="flex flex-col" style={{ gap: 8 }}>
+            <span className="k-cap k-cap-b k-mute" style={{ padding: "4px 14px 0" }}>
+              Bonuses
+            </span>
+            <div className="p-list p-bonus">
+              {bonusLines.map((b) => (
+                <div key={b.key} className="p-line">
+                  {b.icon}
+                  <span>{b.label}</span>
+                  <span className="p-val">{formatMoney(b.cents)}</span>
+                </div>
               ))}
-            </section>
-            {more && (
-              <Link href={postsHref({ ...view, n: view.n + POSTS_PAGE_SIZE })} scroll={false} replace className="p-more">
-                Load more
-              </Link>
-            )}
-          </>
+            </div>
+          </section>
         )}
       </main>
     </KeyShell>
