@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { shortDate, type PotStanding } from "@/lib/key/bonus";
+import type { PotStanding } from "@/lib/key/bonus";
+import { ruleDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 
 /**
@@ -254,7 +255,7 @@ export function PotPayChip({ paysOn, daysLeft }: { paysOn: Date; daysLeft: numbe
         <path d="M8 4.4V8l2.4 1.6" />
       </svg>
       <span>
-        Pays {shortDate(paysOn)}
+        Pays {ruleDay(paysOn)}
         <span style={{ color: "#cfc5b4", fontWeight: 500 }}> · {plural(daysLeft, "day")} left</span>
       </span>
     </span>
@@ -347,7 +348,7 @@ export function HowPotWorks({ paysOn }: { paysOn: Date }) {
     "Every bottle the army sells adds to the pot. Laurel Bath House pays for it. It is on top of what you earn on your own sales.",
     `When the quarter ends, the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
     `You need at least ${plural(c.minBottlesToShare, "bottle")} sold this quarter to be in.`,
-    `It pays ${shortDate(paysOn)}, after Laurel Bath House signs off.`,
+    `It pays ${ruleDay(paysOn)}, after Laurel Bath House signs off.`,
     "Your share is an estimate until then. Refunds and new sales can change it.",
   ];
   return (

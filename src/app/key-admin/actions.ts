@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireTeamMember } from "@/lib/auth";
 import { appOrigin } from "@/lib/key/session";
 import { parseQuarter } from "@/lib/key/bonus";
-import { pacificTime } from "@/lib/key/lounge";
+import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, setMemberStatus } from "@/lib/key/service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
@@ -146,7 +146,7 @@ export async function createDropAction(fd: FormData) {
     keysToRelease: Number.isFinite(keys) && keys > 0 ? keys : null,
     releaseNear: s(fd, "releaseNear"),
     openTo: s(fd, "openTo"),
-    closesAt: close ? pacificTime(`${close}T23:59:59`) : null,
+    closesAt: endOfKeyDay(close),
   });
   // A new Drop automatically becomes the pinned Lounge post and lights the alert badge.
   await announceDrop(drop);

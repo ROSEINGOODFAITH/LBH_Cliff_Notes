@@ -1,7 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { isWellFormedToken } from "@/lib/key/invites";
@@ -24,6 +24,7 @@ import {
   updateMember,
 } from "@/lib/key/service";
 import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
+import { loungeHref } from "@/lib/key/lounge";
 
 const s = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -212,28 +213,58 @@ export async function createInviteAction() {
 
 /* --------------------------------------------------------------- lounge */
 
-export async function postLoungeAction(fd: FormData) {
+/**
+ * The view of the thread a Lounge form was sent from (topic chip, pages
+ * loaded, the "new" line). Only its three known fields are read, and
+ * loungeHref() checks each one again, so nothing else can ride along.
+ */
+function loungeView(fd: FormData) {
+  const raw = s(fd, "view") ?? "";
+  const q = new URLSearchParams(raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : "");
+  return { topic: q.get("topic"), n: q.get("n"), since: q.get("since") };
+}
+
+/** Lounge forms land back on the thread without stacking up Back-button stops (one per message would be a lot). */
+const toLounge = (href: string): never => redirect(href, RedirectType.replace);
+
+export type LoungeSendState = { ok: boolean; error?: string; held?: boolean; n: number };
+
+/**
+ * Send a message from the Lounge composer. On success the thread is refreshed
+ * in place (no redirect), so the composer keeps the cursor and the phone
+ * keyboard stays up; the result goes back to the composer instead of the URL.
+ */
+export async function sendLoungeAction(prev: LoungeSendState | null, fd: FormData): Promise<LoungeSendState> {
   const { member } = await requireKeyMember();
+  const view = loungeView(fd);
+  const n = (prev?.n ?? 0) + 1;
   let imageUrl: string | null = null;
   const file = fd.get("photo");
   if (file instanceof File && file.size > 0) {
-    if (file.size > KEY_CONFIG.receipts.maxUploadBytes || !file.type.startsWith("image/")) redirect("/key/lounge?err=photo");
+    if (file.size > KEY_CONFIG.receipts.maxUploadBytes || !file.type.startsWith("image/")) return { ok: false, error: "That photo is too big or not an image.", n };
     const stored = await storage().put(loungeStorageKey(member.vanity ?? "member", file.name.split(".").pop() ?? "jpg"), file, file.type);
     imageUrl = stored.url;
   }
   const dropId = s(fd, "dropId");
   const drop = dropId ? await getDrop(dropId) : null;
-  const res = await createMemberPost({ member, body: s(fd, "body"), topic: s(fd, "topic"), imageUrl, dropId: drop?.id ?? null });
+  const topic = s(fd, "topic");
+  const res = await createMemberPost({ member, body: s(fd, "body"), topic, imageUrl, dropId: drop?.id ?? null });
+  if (!res.ok) return { ok: false, error: res.reason ?? "That did not send. Try again.", n };
   revalidatePath("/key/lounge");
-  redirect(res.ok ? (res.held ? "/key/lounge?held=1#end" : "/key/lounge#end") : `/key/lounge?err=${encodeURIComponent(res.reason ?? "post")}`);
+  // Sent from a topic chip without that tag: it would not show there, so land on All.
+  if (view.topic && view.topic !== topic) toLounge(loungeHref({ n: view.n }, res.held ? { held: "1" } : {}));
+  return { ok: true, held: res.held, n };
 }
 
+/**
+ * Reply, react: on success the thread is refreshed in place (no redirect), so
+ * the reader stays exactly where they were and the "new" line stays put.
+ */
 export async function replyLoungeAction(fd: FormData) {
   const { member } = await requireKeyMember();
-  const postId = s(fd, "postId") ?? "";
-  const res = await createReply({ postId, member, body: s(fd, "body") });
+  const res = await createReply({ postId: s(fd, "postId") ?? "", member, body: s(fd, "body") });
   revalidatePath("/key/lounge");
-  redirect(res.ok ? `/key/lounge#p-${postId}` : `/key/lounge?err=${encodeURIComponent(res.reason ?? "reply")}`);
+  if (!res.ok) toLounge(loungeHref(loungeView(fd), { err: res.reason ?? "reply" }));
 }
 
 export async function reactLoungeAction(fd: FormData) {
@@ -248,5 +279,5 @@ export async function reportLoungeAction(fd: FormData) {
   const postId = s(fd, "postId");
   if (postId) await reportPost(postId, member, s(fd, "reason"));
   revalidatePath("/key/lounge");
-  redirect("/key/lounge?reported=1");
+  toLounge(loungeHref(loungeView(fd), { reported: "1" }));
 }

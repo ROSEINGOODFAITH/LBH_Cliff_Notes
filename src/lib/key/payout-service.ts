@@ -19,6 +19,7 @@ import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdo
 import { bigWinLedger, bigWinStatus } from "./bigwin";
 import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
 import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, monthStart, n, waitlistCount } from "./service";
+import { keyIsoDay, ruleDay } from "./time";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
 import { scheduleBonusResults } from "./lounge-service";
 
@@ -220,7 +221,7 @@ export async function approveBonus(period: string, by: string, now = new Date())
     await scheduleBonusResults(q.label, winners.map((w) => (byId.get(w.memberId) ? handleOf(byId.get(w.memberId)!) : "@member")), q.paysOn, by);
   }
   if (!allocations.length) return { ok: true, message: `Approved ${q.label}: nobody sold a bottle, so nothing is paid and the pot does not carry over.` };
-  return { ok: true, message: `Approved ${q.label}: pot locked at ${formatMoney(pot.potCents)} · ${winners.length} bonus payouts queued, payable from ${q.paysOn.toISOString().slice(0, 10)}.` };
+  return { ok: true, message: `Approved ${q.label}: pot locked at ${formatMoney(pot.potCents)} · ${winners.length} bonus payouts queued, payable from ${ruleDay(q.paysOn)}.` };
 }
 
 export async function listBonusPools(): Promise<KeyBonusPool[]> {
@@ -389,7 +390,7 @@ export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolea
 export async function markPayoutPaid(payoutId: string, by: string): Promise<void> {
   await db
     .update(keyPayouts)
-    .set({ status: "sent", message: sql`coalesce(${keyPayouts.message}, '') || ${` · marked paid by ${by} ${new Date().toISOString().slice(0, 10)}`}` })
+    .set({ status: "sent", message: sql`coalesce(${keyPayouts.message}, '') || ${` · marked paid by ${by} ${keyIsoDay(new Date())}`}` })
     .where(and(eq(keyPayouts.id, payoutId), inArray(keyPayouts.status, ["ready", "failed", "approved"])));
 }
 

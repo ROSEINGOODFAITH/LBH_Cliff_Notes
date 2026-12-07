@@ -2,11 +2,12 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { daysLeftInQuarter, parseQuarter, previousQuarter, quarterOf, shortDate } from "@/lib/key/bonus";
+import { daysLeftInQuarter, parseQuarter, previousQuarter, quarterOf } from "@/lib/key/bonus";
+import { keyLongDate, ruleDay, ruleMonth } from "@/lib/key/time";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { adapterStatus } from "@/lib/key/adapters";
-import { giftBoxCount } from "@/lib/key/service";
+import { giftBoxCount, monthStart } from "@/lib/key/service";
 import { bigWinAdmin, bonusPreview, commandCenter, topSellers } from "@/lib/key/payout-service";
 import { loungeStats, pinnedPost } from "@/lib/key/lounge-service";
 import { approveBonusAction, approvePayAllAction, setBonusAction } from "./actions";
@@ -48,7 +49,7 @@ export default async function CommandCenterPage({ searchParams }: { searchParams
   const prev = previousQuarter(now);
   const shell = { active: "/key-admin", eyebrow: "Command Center", msg: sp.msg } as const;
   return (
-    <KeyAdminShell {...shell} title={<>Command <span className="k-it">Center.</span></>} aside={<span className="a-mute" style={{ fontSize: 13 }}>{now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</span>}>
+    <KeyAdminShell {...shell} title={<>Command <span className="k-it">Center.</span></>} aside={<span className="a-mute" style={{ fontSize: 13 }}>{keyLongDate(now)} · Pacific</span>}>
       <Body q={q} cur={cur.label} prev={prev.label} />
     </KeyAdminShell>
   );
@@ -58,7 +59,8 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
   const now = new Date();
   const [cc, bonus, bw, top, lounge, pinned, boxes] = await Promise.all([commandCenter(now), bonusPreview(q, now), bigWinAdmin(), topSellers(quarterOf(now)), loungeStats(now), pinnedPost(), giftBoxCount()]);
   const live = adapterStatus();
-  const month = now.toLocaleDateString("en-US", { month: "long" });
+  // The month total below is counted from the 1st in UTC (unchanged), so the label names that same month.
+  const month = ruleMonth(monthStart(now));
   const approved = bonus.locked;
   const canApprove = !approved && bonus.timing.quarterOver;
   const rate = pctLabel(bonus.rate);
@@ -138,7 +140,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
             </div>
             <div>
               <div className="a-mute" style={{ fontSize: 12 }}>Payout date</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{shortDate(q.paysOn)}</div>
+              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{ruleDay(q.paysOn)}</div>
               <div className="a-dim" style={{ fontSize: 11 }}>{bonus.timing.quarterOver ? "quarter is over" : `quarter ends in ${daysLeftInQuarter(now)} days`}</div>
             </div>
             <div>
@@ -173,7 +175,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
         <span className="a-dim" style={{ fontSize: 12 }}>
           {approved
             ? bonus.allocations.length
-              ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The pot is locked at ${formatMoney(bonus.potCents)}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${shortDate(q.paysOn)} and still wait for "Approve & pay all".`
+              ? `Approved by ${bonus.pool?.approvedBy ?? "you"}. The pot is locked at ${formatMoney(bonus.potCents)}. The ${bonus.allocations.length} bonus payouts join the payout batch from ${ruleDay(q.paysOn)} and still wait for "Approve & pay all".`
               : `Approved by ${bonus.pool?.approvedBy ?? "you"}. Nobody sold a bottle that quarter, so nothing is paid and the pot does not carry over.`
             : bonus.timing.quarterOver
               ? bonus.allocations.length

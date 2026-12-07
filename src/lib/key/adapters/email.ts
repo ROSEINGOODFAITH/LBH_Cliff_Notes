@@ -54,16 +54,13 @@ export function keyEmailLive(): boolean {
 
 /* ------------------------------------------------ pure: the approval email */
 
-/** Dates in the email read in Pacific time (the House's clock). */
-const EMAIL_TIME_ZONE = "America/Los_Angeles";
-
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** Visible HTML text: escaped, with proper apostrophes. */
 const typeset = (v: string) => esc(v).replace(/'/g, "&rsquo;");
 
-/** "Sunday, December 13" */
+/** "Sunday, December 13", in the House's time zone (KEY_CONFIG.timeZone, Pacific), the same clock every Key screen uses (src/lib/key/time.ts). */
 export function emailDate(d: Date): string {
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: EMAIL_TIME_ZONE });
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: KEY_CONFIG.timeZone }).format(d);
 }
 
 export const APPROVAL_EMAIL_SUBJECT = "You're approved. Here's what your Key opens.";

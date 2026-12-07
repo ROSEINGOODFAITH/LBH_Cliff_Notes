@@ -17,6 +17,13 @@
  * not even /key/details: creators see the pot in dollars only.
  */
 export const KEY_CONFIG = {
+  /**
+   * The business time zone. Every date and time shown to a person, and every
+   * date typed into the Back Room, is in this zone (see time.ts). The money and
+   * ranking cut-offs are NOT moved by this; they are still computed in UTC.
+   */
+  timeZone: "America/Los_Angeles",
+
   /** Display names (terminology is fixed by the design). */
   terms: {
     metric: "Bottles Sold",
@@ -189,7 +196,10 @@ export const KEY_CONFIG = {
     topics: ["Hooks", "Ulta wins", "Shoutouts"], // PLACEHOLDER
     maxPostChars: 600,
     maxReplyChars: 400,
+    /** Posts the thread opens with; each "Load earlier" adds this many more. */
     feedSize: 40,
+    /** The most posts one screen will ever load. */
+    feedMax: 400,
     /** A system post goes out every time the army crosses a multiple of this many bottles. */
     armyMilestoneEvery: 100, // PLACEHOLDER
     /** A rank-change system post goes out when a member moves into this top group. */
