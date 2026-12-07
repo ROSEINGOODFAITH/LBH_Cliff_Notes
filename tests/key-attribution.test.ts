@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { bottlesInOrder, extractAttribution, orderNetCents, refundTotals, verifyShopifyHmac } from "../src/lib/key/shopify-order";
-import { codeFor, displayLink, slugFor, validatePostUrl, validateVanity } from "../src/lib/key/vanity";
+import { codeFor, displayLink, slugFor, validatePostUrl, validateVanity, vanityCandidates } from "../src/lib/key/vanity";
 import { qrSvg } from "../src/lib/key/qr";
 
 test("Shopify HMAC verification", () => {
@@ -44,8 +44,9 @@ test("attribution signals: discount code + vanity cookie attribute", () => {
 
 test("attribution falls back to ?ref= on the landing URL", () => {
   const s = extractAttribution({ id: 1, landing_site: "/products/x?ref=jules" });
-  assert.deepEqual(s, { codes: [], vanity: "jules", postNumber: null });
-  assert.deepEqual(extractAttribution({ id: 2 }), { codes: [], vanity: null, postNumber: null });
+  assert.deepEqual(s, { codes: [], vanity: "jules", postNumber: null, referrer: null, landingSite: "/products/x?ref=jules" });
+  assert.deepEqual(extractAttribution({ id: 2 }), { codes: [], vanity: null, postNumber: null, referrer: null, landingSite: null });
+  assert.equal(extractAttribution({ id: 4, referring_site: " https://www.retailmenot.com/x " }).referrer, "https://www.retailmenot.com/x");
   assert.equal(extractAttribution({ id: 3, note_attributes: [{ name: "lbh_key", value: "<script>" }] }).vanity, null);
 });
 
@@ -66,6 +67,9 @@ test("vanity words, codes and per-post links", () => {
   assert.equal(validateVanity("ab").ok, false);
   assert.equal(validateVanity("checkout").ok, false);
   assert.equal(validateVanity("9lives").ok, false);
+  assert.equal(validateVanity("jules3").ok, false); // digits would collide with per-post codes
+  assert.deepEqual(vanityCandidates(["jules.wears.it", "jules.park"], "Jules Park").slice(0, 4), ["jules", "juleswearsit", "julespark", "julesx"]);
+  assert.equal(vanityCandidates(["__99__"], null)[0], "memberx");
   assert.equal(codeFor("jules"), "JULES");
   assert.equal(codeFor("jules", 3), "JULES3");
   assert.equal(slugFor("jules", 3), "jules/3");

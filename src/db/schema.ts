@@ -628,7 +628,7 @@ export const provisioningClaimsRelations = relations(provisioningClaims, ({ one 
  * THE KEY — creator army (additive; nothing above is changed).
  * A key_member optionally links to an existing CRM `creators` row. All money is
  * integer cents. Every sale (Shopify order, approved Ulta receipt, refund
- * reversal) is ONE ledger row in key_attributed_orders.
+ * reversal) is ONE ledger row in key_attributed_orders; every bottle counts 1×.
  * ========================================================================= */
 export const keyMembers = pgTable(
   "key_members",
@@ -645,14 +645,14 @@ export const keyMembers = pgTable(
     scentPick: text("scent_pick"),
     shipTo: jsonb("ship_to"), // { name, address1, address2, city, province, zip, country }
     payoutMethod: text("payout_method").notNull().default("store_credit"), // paypal | venmo | store_credit
-    payoutHandle: text("payout_handle"),
+    payoutHandle: text("payout_handle"), // PayPal email | Venmo phone or @handle
     status: text("status").notNull().default("onboarding"), // onboarding | active | paused | removed
     onboardingStep: integer("onboarding_step").notNull().default(1),
     invitedById: uuid("invited_by_id"),
     inviteId: uuid("invite_id"),
     keysAvailable: integer("keys_available").notNull().default(3),
-    keyMilestonesGranted: integer("key_milestones_granted").array().notNull().default([]),
-    verified: jsonb("verified").notNull().default({}), // { tiktok: bool, instagram: bool, email: bool }
+    verified: jsonb("verified").notNull().default({}), // { tiktok, instagram, email, w9 }
+    loungeSeenAt: timestamp("lounge_seen_at", { withTimezone: true }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -703,7 +703,13 @@ export const keyWaitlist = pgTable(
   (t) => ({ emailUnique: uniqueIndex("key_waitlist_email_unique").on(t.email) }),
 );
 
-/** Lookup table for attribution: base link (/jules, JULES) + per-post links (/jules/3, JULES3). */
+/**
+ * Codes + links. One row per code ever issued: the member's main link (/jules,
+ * JULES) and one per post (/jules/3, JULES3). Per-post codes expire 30 days
+ * after creation. Disabling stops credit from `disabled_at`; rotating disables
+ * the old row and issues a new one (`rotated_from_id`) on the same slug, so a
+ * slug can have several rows but only one that is not disabled.
+ */
 export const keyLinks = pgTable(
   "key_links",
   {
@@ -715,21 +721,31 @@ export const keyLinks = pgTable(
     code: text("code").notNull(),
     postNumber: integer("post_number"),
     shopifyDiscountId: text("shopify_discount_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledReason: text("disabled_reason"), // disabled | rotated
+    rotatedFromId: uuid("rotated_from_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
-    slugUnique: uniqueIndex("key_links_slug_unique").on(t.slug),
     codeUnique: uniqueIndex("key_links_code_unique").on(t.code),
+    slugIdx: index("key_links_slug_idx").on(t.slug),
     memberIdx: index("key_links_member_idx").on(t.memberId),
   }),
 );
 
 export const keyDrops = pgTable("key_drops", {
   id: uuid("id").primaryKey().defaultRandom(),
+  number: integer("number"),
   name: text("name").notNull(),
   product: text("product").notNull(),
   ultaOnly: boolean("ulta_only").notNull().default(false),
   brief: text("brief"),
+  hooks: jsonb("hooks").notNull().default([]), // string[] (up to 3)
+  budgetCapCents: integer("budget_cap_cents"),
+  keysToRelease: integer("keys_to_release"),
+  releaseNear: text("release_near"),
+  openTo: text("open_to"),
   closesAt: timestamp("closes_at", { withTimezone: true }),
   status: text("status").notNull().default("open"), // draft | open | closed
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -750,6 +766,7 @@ export const keyPosts = pgTable(
     tiktokLocked: boolean("tiktok_locked").notNull().default(false),
     igLocked: boolean("ig_locked").notNull().default(false),
     adFlag: boolean("ad_flag"), // #ad disclosure seen (null = not checked yet)
+    adCheck: jsonb("ad_check"), // { tiktok?: { caption, tags, source, checkedAt }, instagram?: {...} }
     status: text("status").notNull().default("draft"), // draft | submitted | approved | rejected
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
@@ -764,10 +781,13 @@ export const keyPosts = pgTable(
 
 export const keyPayoutBatches = pgTable("key_payout_batches", {
   id: uuid("id").primaryKey().defaultRandom(),
-  status: text("status").notNull().default("approved"), // approved | sent | partial | failed
+  status: text("status").notNull().default("approved"), // approved | sent | partial | manual | failed
   totalCashCents: integer("total_cash_cents").notNull().default(0),
   totalCreditCents: integer("total_credit_cents").notNull().default(0),
   itemCount: integer("item_count").notNull().default(0),
+  live: boolean("live").notNull().default(false), // true only when KEY_PAYOUTS_LIVE=true at approval
+  senderBatchId: text("sender_batch_id"), // idempotency key sent to PayPal
+  providerBatchId: text("provider_batch_id"),
   approvedBy: text("approved_by"),
   approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
   providerResult: jsonb("provider_result"),
@@ -781,13 +801,15 @@ export const keyPayouts = pgTable(
     memberId: uuid("member_id")
       .notNull()
       .references(() => keyMembers.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(), // earnings (commission + kicker) | army_pool
-    period: text("period"), // e.g. 2026-Q4 for army_pool
+    kind: text("kind").notNull(), // earnings | quarterly_bonus
+    period: text("period"), // batch id for earnings, 2026-Q4 for quarterly_bonus
     method: text("method").notNull(),
     handle: text("handle"),
     cashCents: integer("cash_cents").notNull(),
     creditCents: integer("credit_cents").notNull().default(0), // store-credit value incl. bonus
-    status: text("status").notNull().default("pending"), // pending | approved | sent | skipped | failed
+    // pending (bonus waiting for a batch) | approved | ready (pay by hand) | sent | failed
+    status: text("status").notNull().default("pending"),
+    payableOn: timestamp("payable_on", { withTimezone: true }), // quarterly bonus: quarter end + 3 days
     providerRef: text("provider_ref"),
     message: text("message"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -795,7 +817,7 @@ export const keyPayouts = pgTable(
   (t) => ({
     memberIdx: index("key_payouts_member_idx").on(t.memberId),
     batchIdx: index("key_payouts_batch_idx").on(t.batchId),
-    poolUnique: uniqueIndex("key_payouts_pool_unique").on(t.memberId, t.kind, t.period),
+    kindPeriodUnique: uniqueIndex("key_payouts_pool_unique").on(t.memberId, t.kind, t.period),
   }),
 );
 
@@ -806,6 +828,7 @@ export const keyReceipts = pgTable(
     memberId: uuid("member_id")
       .notNull()
       .references(() => keyMembers.id, { onDelete: "cascade" }),
+    postId: uuid("post_id").references(() => keyPosts.id, { onDelete: "set null" }),
     imageUrl: text("image_url").notNull(),
     receiptNumber: text("receipt_number"),
     storeNumber: text("store_number"),
@@ -814,9 +837,13 @@ export const keyReceipts = pgTable(
     bottles: integer("bottles").notNull().default(1),
     dedupeKey: text("dedupe_key"),
     miniPick: text("mini_pick"),
+    miniStatus: text("mini_status").notNull().default("none"), // none | to_ship | shipped
     shopperEmail: text("shopper_email").notNull(),
+    personKey: text("person_key"), // normalized email — one mini per person
+    addressKey: text("address_key"), // normalized street + zip — one mini per address
     shipTo: jsonb("ship_to"),
     ocr: jsonb("ocr"),
+    reviewReasons: jsonb("review_reasons").notNull().default([]),
     status: text("status").notNull().default("pending"), // pending | approved | rejected | duplicate
     autoApproved: boolean("auto_approved").notNull().default(false),
     reviewedBy: text("reviewed_by"),
@@ -828,6 +855,8 @@ export const keyReceipts = pgTable(
     dedupeUnique: uniqueIndex("key_receipts_dedupe_unique").on(t.dedupeKey),
     statusIdx: index("key_receipts_status_idx").on(t.status),
     memberIdx: index("key_receipts_member_idx").on(t.memberId),
+    personIdx: index("key_receipts_person_idx").on(t.personKey),
+    addressIdx: index("key_receipts_address_idx").on(t.addressKey),
   }),
 );
 
@@ -842,17 +871,22 @@ export const keyAttributedOrders = pgTable(
       .notNull()
       .references(() => keyMembers.id, { onDelete: "cascade" }),
     postId: uuid("post_id").references(() => keyPosts.id, { onDelete: "set null" }),
+    linkId: uuid("link_id").references(() => keyLinks.id, { onDelete: "set null" }),
     receiptId: uuid("receipt_id").references(() => keyReceipts.id, { onDelete: "set null" }),
-    matchedBy: text("matched_by"), // code | link | receipt | refund
+    matchedBy: text("matched_by"), // link | code | receipt | refund
     code: text("code"),
+    // credited = counts everywhere · held = waiting for admin review (counts nowhere) · rejected = no credit
+    status: text("status").notNull().default("credited"),
+    holdReasons: jsonb("hold_reasons").notNull().default([]), // HoldReason[] from leak.ts
+    referrer: text("referrer"),
+    landingSite: text("landing_site"),
+    orderName: text("order_name"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     netCents: integer("net_cents").notNull(),
     bottles: integer("bottles").notNull(),
-    countedBottles: integer("counted_bottles").notNull(),
     commissionCents: integer("commission_cents").notNull(),
-    kickerMemberId: uuid("kicker_member_id").references(() => keyMembers.id, { onDelete: "set null" }),
-    kickerCents: integer("kicker_cents").notNull().default(0),
     payoutId: uuid("payout_id").references(() => keyPayouts.id, { onDelete: "set null" }),
-    kickerPayoutId: uuid("kicker_payout_id").references(() => keyPayouts.id, { onDelete: "set null" }),
     orderedAt: timestamp("ordered_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -861,26 +895,141 @@ export const keyAttributedOrders = pgTable(
     memberIdx: index("key_attributed_orders_member_idx").on(t.memberId),
     orderedIdx: index("key_attributed_orders_ordered_idx").on(t.orderedAt),
     shopifyOrderIdx: index("key_attributed_orders_shopify_order_idx").on(t.shopifyOrderId),
+    statusIdx: index("key_attributed_orders_status_idx").on(t.status),
+    codeIdx: index("key_attributed_orders_code_idx").on(t.code),
   }),
 );
 
-export const keyPoolSnapshots = pgTable(
-  "key_pool_snapshots",
+/** LBH Funded Quarterly Bonus: one row per calendar quarter. The admin sets the amount; the top 10 split it. */
+export const keyBonusPools = pgTable(
+  "key_bonus_pools",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: text("kind").notNull(), // army_quarter | big_win
-    period: text("period").notNull(), // 2026-Q4 | 2026-12-06
-    armyNetCents: integer("army_net_cents").notNull().default(0),
-    poolCents: integer("pool_cents").notNull().default(0),
-    totalBottles: integer("total_bottles").notNull().default(0),
-    tierPct: real("tier_pct").notNull().default(0),
-    shares: jsonb("shares").notNull().default([]), // [{ memberId, bottles, share, cents }]
-    status: text("status").notNull().default("preview"), // preview | approved | recorded
+    period: text("period").notNull(), // 2026-Q4
+    amountCents: integer("amount_cents"), // admin-set; null until set
+    armyNetCents: integer("army_net_cents").notNull().default(0), // snapshot at approval (admin-only)
+    status: text("status").notNull().default("open"), // open | approved
+    allocations: jsonb("allocations").notNull().default([]), // BonusAllocation[] frozen at approval
+    paysOn: timestamp("pays_on", { withTimezone: true }),
+    setBy: text("set_by"),
+    setAt: timestamp("set_at", { withTimezone: true }),
     approvedBy: text("approved_by"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => ({ kindPeriodUnique: uniqueIndex("key_pool_snapshots_kind_period_unique").on(t.kind, t.period) }),
+  (t) => ({ periodUnique: uniqueIndex("key_bonus_pools_period_unique").on(t.period) }),
+);
+
+/** Gift boxes to send: one LBH TRAVELER GIFT BOX request per member (onboarding or later from My Card). */
+export const keyGiftBoxRequests = pgTable(
+  "key_gift_box_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("requested"), // requested | sent | cancelled
+    shipTo: jsonb("ship_to").notNull(),
+    requestedFrom: text("requested_from").notNull().default("onboarding"), // onboarding | card
+    shopifyDraftOrderId: text("shopify_draft_order_id"),
+    shopifyDraftOrderName: text("shopify_draft_order_name"),
+    note: text("note"),
+    sentBy: text("sent_by"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    memberUnique: uniqueIndex("key_gift_box_requests_member_unique").on(t.memberId),
+    statusIdx: index("key_gift_box_requests_status_idx").on(t.status),
+  }),
+);
+
+/* ------------------------------------------------------------ THE LOUNGE */
+
+/** A feed post. member_id null = Laurel Bath House (kind lbh) or the system (kind system). */
+export const keyLoungePosts = pgTable(
+  "key_lounge_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id").references(() => keyMembers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("member"), // member | lbh | system
+    systemType: text("system_type"), // milestone | rank_change | drop | bonus
+    systemKey: text("system_key"), // idempotency for system posts
+    topic: text("topic"), // Hooks | Ulta wins | Shoutouts
+    body: text("body").notNull().default(""),
+    imageUrl: text("image_url"),
+    dropId: uuid("drop_id").references(() => keyDrops.id, { onDelete: "set null" }),
+    meta: jsonb("meta").notNull().default({}), // { rank, memberId, handle, bottles, label }
+    pinned: boolean("pinned").notNull().default(false),
+    isAlert: boolean("is_alert").notNull().default(false),
+    status: text("status").notNull().default("visible"), // visible | flagged | hidden | removed | scheduled
+    flagReason: text("flag_reason"),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdBy: text("created_by"), // admin email for lbh posts
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    systemKeyUnique: uniqueIndex("key_lounge_posts_system_key_unique").on(t.systemKey),
+    feedIdx: index("key_lounge_posts_feed_idx").on(t.status, t.publishedAt),
+    scheduledIdx: index("key_lounge_posts_scheduled_idx").on(t.scheduledFor),
+  }),
+);
+
+/** One level of replies. member_id null = reply as Laurel Bath House. */
+export const keyLoungeReplies = pgTable(
+  "key_lounge_replies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => keyLoungePosts.id, { onDelete: "cascade" }),
+    memberId: uuid("member_id").references(() => keyMembers.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    status: text("status").notNull().default("visible"), // visible | flagged | removed
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ postIdx: index("key_lounge_replies_post_idx").on(t.postId) }),
+);
+
+/** The key reaction: one per member per post. */
+export const keyLoungeReactions = pgTable(
+  "key_lounge_reactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => keyLoungePosts.id, { onDelete: "cascade" }),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ onePerMember: uniqueIndex("key_lounge_reactions_post_member_unique").on(t.postId, t.memberId) }),
+);
+
+/** Reports. reporter_id null = flagged automatically by the watch list. */
+export const keyLoungeFlags = pgTable(
+  "key_lounge_flags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => keyLoungePosts.id, { onDelete: "cascade" }),
+    replyId: uuid("reply_id").references(() => keyLoungeReplies.id, { onDelete: "cascade" }),
+    reporterId: uuid("reporter_id").references(() => keyMembers.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    status: text("status").notNull().default("open"), // open | approved | removed
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    postIdx: index("key_lounge_flags_post_idx").on(t.postId),
+    statusIdx: index("key_lounge_flags_status_idx").on(t.status),
+    onePerReporter: uniqueIndex("key_lounge_flags_post_reporter_unique").on(t.postId, t.reporterId),
+  }),
 );
 
 export const keyMembersRelations = relations(keyMembers, ({ one, many }) => ({

@@ -11,23 +11,18 @@ export function roundCents(n: number): number {
   return n < 0 ? -Math.round(-n) : Math.round(n);
 }
 
-/** Commission on a sale's net value (cash, 1× for every source). */
+/** Commission on a sale's net value (same rate for every source). */
 export function commissionCents(netCents: number, rate: number = KEY_CONFIG.commissionRate): number {
   if (!Number.isFinite(netCents) || netCents <= 0) return 0;
   return roundCents(netCents * rate);
 }
 
 /**
- * Bottles Sold credited for a sale. Ulta receipt bottles count 2× (config) for
- * the leaderboard and both pools; online orders count 1×.
+ * Bottles Sold credited for a sale. Every bottle counts once — an online order
+ * bottle and an approved Ulta receipt bottle are worth exactly the same.
  */
-export function countedBottles(
-  bottles: number,
-  source: SaleSource,
-  multiplier: number = KEY_CONFIG.ultaBottleMultiplier,
-): number {
-  const b = Math.max(0, Math.floor(bottles));
-  return source === "ulta_receipt" ? b * multiplier : b;
+export function bottlesSold(bottles: number): number {
+  return Number.isFinite(bottles) ? Math.max(0, Math.floor(bottles)) : 0;
 }
 
 /** Store-credit value of a cash amount (+25% bonus, config). */
@@ -39,24 +34,30 @@ export interface SaleSnapshot {
   netCents: number;
   commissionCents: number;
   bottles: number;
-  countedBottles: number;
-  kickerCents: number;
 }
 
 export interface RefundInput {
   /** Net value refunded (line subtotal after discounts, before tax/shipping). */
   refundedNetCents: number;
-  /** Bottles physically refunded (raw, not multiplied). */
+  /** Bottles physically refunded. */
   refundedBottles: number;
-  /** What has already been reversed for this sale by earlier refunds. */
+  /** What has already been reversed for this sale by earlier refunds (negative numbers). */
   alreadyReversed?: Partial<SaleSnapshot>;
 }
 
+const ZERO: SaleSnapshot = { netCents: 0, commissionCents: 0, bottles: 0 };
+
 /**
  * Reversal for a (partial or full) refund, returned as NEGATIVE deltas to be
- * written as a ledger adjustment row. Commission and kicker reverse in
- * proportion to refunded net; bottles reverse by refunded quantity (scaled by
- * the same multiplier the sale used). Never reverses more than the sale earned.
+ * written as a ledger adjustment row. Commission reverses in proportion to
+ * refunded net; bottles reverse by refunded quantity. Never reverses more than
+ * the sale earned, however many refunds arrive.
+ *
+ * The same delta applies whatever state the sale is in:
+ *  - not paid yet → it nets out of the next payout;
+ *  - already paid → the negative row carries forward and is taken out of the
+ *    member's future earnings (see payableCents);
+ *  - held for review → the adjustment is held with it (see adjustmentStatus).
  */
 export function refundReversal(sale: SaleSnapshot, refund: RefundInput): SaleSnapshot {
   const prev = refund.alreadyReversed ?? {};
@@ -64,32 +65,76 @@ export function refundReversal(sale: SaleSnapshot, refund: RefundInput): SaleSna
     net: sale.netCents + (prev.netCents ?? 0),
     commission: sale.commissionCents + (prev.commissionCents ?? 0),
     bottles: sale.bottles + (prev.bottles ?? 0),
-    counted: sale.countedBottles + (prev.countedBottles ?? 0),
-    kicker: sale.kickerCents + (prev.kickerCents ?? 0),
   };
-  if (sale.netCents <= 0 || remaining.net <= 0) {
-    return { netCents: 0, commissionCents: 0, bottles: 0, countedBottles: 0, kickerCents: 0 };
-  }
+  if (sale.netCents <= 0 || remaining.net <= 0) return { ...ZERO };
   const net = Math.min(Math.max(0, refund.refundedNetCents), remaining.net);
+  if (net <= 0 && refund.refundedBottles <= 0) return { ...ZERO };
   const fullyRefunded = net >= remaining.net;
   const ratio = net / sale.netCents;
   const commission = fullyRefunded ? remaining.commission : Math.min(remaining.commission, roundCents(sale.commissionCents * ratio));
-  const kicker = fullyRefunded ? remaining.kicker : Math.min(remaining.kicker, roundCents(sale.kickerCents * ratio));
-  const bottles = Math.min(remaining.bottles, Math.max(0, Math.floor(refund.refundedBottles)));
-  const mult = sale.bottles > 0 ? sale.countedBottles / sale.bottles : 1;
-  const counted = Math.min(remaining.counted, Math.round(bottles * mult));
-  return {
-    netCents: -net,
-    commissionCents: -commission,
-    bottles: -bottles,
-    countedBottles: -counted,
-    kickerCents: -kicker,
-  };
+  const bottles = fullyRefunded ? remaining.bottles : Math.min(remaining.bottles, Math.max(0, Math.floor(refund.refundedBottles)));
+  // `|| 0` keeps -0 out of the ledger.
+  return { netCents: -net || 0, commissionCents: -commission || 0, bottles: -bottles || 0 };
+}
+
+export type SaleStatus = "credited" | "held" | "rejected";
+
+/**
+ * A refund adjustment follows the sale it reverses: a held sale's refund stays
+ * held (and is released or thrown away with it), a rejected sale's refund is
+ * rejected (nothing was credited, so nothing is taken back).
+ */
+export function adjustmentStatus(parent: SaleStatus | string): SaleStatus {
+  return parent === "held" ? "held" : parent === "rejected" ? "rejected" : "credited";
 }
 
 /** Is a sale still in its "pending / being checked" hold window? */
 export function isPending(orderedAt: Date, now: Date = new Date(), holdDays: number = KEY_CONFIG.pendingHoldDays): boolean {
   return now.getTime() - orderedAt.getTime() < holdDays * 86_400_000;
+}
+
+export interface LedgerRow {
+  commissionCents: number;
+  orderedAt: Date;
+  status: SaleStatus | string;
+  /** Set once the row has been swept into a payout. */
+  paid: boolean;
+}
+
+export interface EarningsSummary {
+  /** Lifetime credited commission net of refunds (paid + payable + pending). */
+  totalCents: number;
+  /** Credited, positive, still inside the hold window. */
+  pendingCents: number;
+  /** Ready for the next payout: unpaid credited rows past the hold, with every unpaid reversal netted in. */
+  payableCents: number;
+  paidCents: number;
+}
+
+/**
+ * Member earnings from ledger rows. Held and rejected rows count for nothing.
+ * Reversals (negative rows) are never "pending": they net against the payable
+ * balance straight away, so a refund that lands after a payout makes the
+ * payable balance negative and is taken out of future earnings.
+ */
+export function summarizeEarnings(rows: LedgerRow[], now: Date = new Date(), holdDays: number = KEY_CONFIG.pendingHoldDays): EarningsSummary {
+  let total = 0;
+  let pending = 0;
+  let payable = 0;
+  let paid = 0;
+  for (const r of rows) {
+    if (r.status !== "credited") continue;
+    total += r.commissionCents;
+    if (r.paid) paid += r.commissionCents;
+    else if (r.commissionCents > 0 && isPending(r.orderedAt, now, holdDays)) pending += r.commissionCents;
+    else payable += r.commissionCents;
+  }
+  return { totalCents: total, pendingCents: pending, payableCents: payable, paidCents: paid };
+}
+
+/** Cash that can go out in a batch: nothing when a clawback outweighs new earnings, or below the minimum. */
+export function payableNow(payableCents: number, minCents: number = KEY_CONFIG.payouts.minPayoutCents): number {
+  return payableCents >= minCents && payableCents > 0 ? payableCents : 0;
 }
 
 /** Format cents as "$1,234" (whole dollars) or "$12.34". */
@@ -100,4 +145,9 @@ export function formatMoney(cents: number, opts: { whole?: boolean } = {}): stri
     maximumFractionDigits: opts.whole ? 0 : 2,
     minimumFractionDigits: opts.whole ? 0 : 2,
   }).format(cents / 100);
+}
+
+/** "12.34" for payment APIs. */
+export function centsToDecimal(cents: number): string {
+  return (Math.round(cents) / 100).toFixed(2);
 }

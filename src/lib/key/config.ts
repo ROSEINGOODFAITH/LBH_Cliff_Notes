@@ -4,56 +4,47 @@
  * ALL VALUES ARE PLACEHOLDERS until David signs off. Change a number here and
  * every screen, calculator and ledger picks it up. Money is integer cents;
  * rates are fractions (0.15 = 15%).
+ *
+ * The program has two parts:
+ *   PART 1 · THE CREATOR ARMY  — commission on every attributed sale, plus the
+ *            company-funded quarterly bonus split by the top sellers.
+ *   PART 2 · THE BIG WIN       — if Laurel Bath House is sold, the army shares
+ *            in that sale. Display + ledger only; nothing here ever pays.
+ *
+ * CREATOR-FACING RULE: percentages/formulas appear only on /key/details, the
+ * "10% off" line on the code screen, and store credit "+25%" on My Card.
  */
 export const KEY_CONFIG = {
   /** Display names (terminology is fixed by the design). */
   terms: {
     metric: "Bottles Sold",
-    bigWinPool: "The Big Win Pool",
-    armyPool: "Army Bonus Pool",
+    quarterlyBonus: "LBH Funded Quarterly Bonus",
+    bigWin: "The Big Win",
   },
 
-  /** Commission: share of every sale's net value (subtotal after discounts, before tax + shipping). */
+  /* ------------------------------------------------ PART 1 · CREATOR ARMY */
+
+  /** Creator earns this share of every attributed sale's net value (subtotal after discounts, before tax + shipping). */
   commissionRate: 0.15, // PLACEHOLDER
 
-  /** Ulta receipts pay 1× cash but count this many Bottles Sold per bottle (leaderboard + both pools). */
-  ultaBottleMultiplier: 2, // PLACEHOLDER
-
-  /** Shopper discount applied by every creator code. */
+  /** The creator's audience gets this much off with their link/code. */
   shopperDiscountRate: 0.1, // PLACEHOLDER
 
   /** Days a sale stays "pending" (being checked) before it is payable. */
   pendingHoldDays: 3, // PLACEHOLDER
 
-  armyPool: {
-    /** Share of army-driven net sales that funds the quarterly pool. */
-    rate: 0.05, // PLACEHOLDER
-    /** Days after quarter end that the pool pays (admin approval still required). */
-    payDaysAfterQuarterEnd: 15, // PLACEHOLDER
-  },
-
-  bigWinPool: {
-    /** Army lifetime Bottles Sold ladder. Below the first rung the pool is locked. Never pays automatically. */
-    ladder: [
-      { bottles: 15_000, pct: 0.01 },
-      { bottles: 40_000, pct: 0.02 },
-      { bottles: 75_000, pct: 0.03 },
-      { bottles: 125_000, pct: 0.04 },
-      { bottles: 200_000, pct: 0.05 },
-    ], // PLACEHOLDER
-    hardCapPct: 0.05, // PLACEHOLDER
-  },
-
-  invites: {
-    keysPerMember: 3, // PLACEHOLDER
-    tokenBytes: 24,
-    expiryDays: 7, // PLACEHOLDER
-    /** Inviter earns this share of the invitee's commission (LBH pays it on top; one level only). */
-    kickerRate: 0.1, // PLACEHOLDER
-    kickerWindowDays: 90, // PLACEHOLDER
-    kickerCapCents: 25_000, // $250 per invite — PLACEHOLDER
-    /** Lifetime Bottles Sold milestones that grant fresh Keys. */
-    freshKeyMilestones: [{ bottles: 40, keys: 3 }], // PLACEHOLDER
+  /**
+   * LBH Funded Quarterly Bonus: company funded. The admin sets the pool dollar
+   * amount each calendar quarter; it is split among the top sellers of that
+   * quarter, proportional to their Bottles Sold within that top group.
+   */
+  quarterlyBonus: {
+    /** How many top sellers split the pool. */
+    topN: 10, // PLACEHOLDER
+    /** Pays this many days after the quarter ends (Dec 31 → Jan 3). Admin approval still required. */
+    payDaysAfterQuarterEnd: 3, // PLACEHOLDER
+    /** ADMIN-ONLY hint: suggested pool = this share of army-driven net sales. Never shown to creators. */
+    suggestedRateOfArmyNet: 0.05, // PLACEHOLDER
   },
 
   payouts: {
@@ -62,32 +53,164 @@ export const KEY_CONFIG = {
     storeCreditBonus: 0.25, // PLACEHOLDER
     /** Members below this balance roll over to the next batch. */
     minPayoutCents: 100, // PLACEHOLDER
+    currency: "USD",
+    /** W-9 reminder threshold on My Card (yearly paid cash). */
+    taxFormThresholdCents: 60_000, // PLACEHOLDER
   },
 
+  /* --------------------------------------------------- PART 2 · BIG WIN */
+
+  /**
+   * The Big Win: if Laurel Bath House is sold in whole or in part, the army
+   * gets a share of that sale, split by each member's share of army lifetime
+   * Bottles Sold. DISPLAY + LEDGER ONLY — nothing ever pays automatically.
+   * The ladder is ADMIN-ONLY (creators never see percentages).
+   */
+  bigWin: {
+    /** Unlocks once the army has sold this many bottles (lifetime). */
+    unlockBottles: 15_000, // PLACEHOLDER
+    /** Army share of a sale grows with army lifetime Bottles Sold. Admin ledger only. */
+    ladder: [
+      { bottles: 15_000, pct: 0.01 },
+      { bottles: 40_000, pct: 0.02 },
+      { bottles: 75_000, pct: 0.03 },
+      { bottles: 125_000, pct: 0.04 },
+      { bottles: 200_000, pct: 0.05 },
+    ], // PLACEHOLDER
+    /** The army's share can never exceed this share of the sale. */
+    hardCapPct: 0.05, // PLACEHOLDER
+    /** Worked example shown on /key/details only. */
+    example: { saleCents: 2_000_000_000, armyPct: 0.02, memberShare: 0.1 }, // PLACEHOLDER
+  },
+
+  /* ------------------------------------------------------------- invites */
+
+  invites: {
+    /** Keys each member starts with. The admin can grant more. */
+    keysPerMember: 3, // PLACEHOLDER
+    tokenBytes: 24,
+    /** One-time invite links expire after this many days. */
+    expiryDays: 7, // PLACEHOLDER
+  },
+
+  /* --------------------------------------------------------------- codes */
+
+  codes: {
+    /** Per-post codes (JULES3) stop earning this many days after they are created. */
+    perPostExpiryDays: 30, // PLACEHOLDER
+  },
+
+  /**
+   * LEAKED-CODE PROTECTION — "the code gives the discount, the link gives the credit."
+   * Link orders are credited automatically. Code-only orders are credited unless
+   * flagged; flagged orders are HELD for admin review.
+   */
+  leakProtection: {
+    /** Referrer / landing-site fragments that mark a coupon site (lowercase, matched on host or utm_source). */
+    couponSites: [
+      "honey",
+      "joinhoney",
+      "retailmenot",
+      "capitaloneshopping",
+      "wikibuy",
+      "coupert",
+      "rakuten",
+      "slickdeals",
+      "couponfollow",
+      "cently",
+      "wethrift",
+      "dealspotr",
+      "knoji",
+      "simplycodes",
+      "couponbirds",
+      "dontpayfull",
+      "promocodes",
+      "hotdeals",
+      "couponcabin",
+      "coupons.com",
+      "offers.com",
+      "savings.com",
+      "groupon",
+      "befrugal",
+      "topcashback",
+      "karmanow",
+      "pouch",
+      "dealmoon",
+    ], // PLACEHOLDER
+    /** Days of history used for a code's normal daily code-only use. */
+    trailingDays: 14, // PLACEHOLDER
+    /** A day is a spike when code-only uses exceed this multiple of the trailing daily average… */
+    spikeMultiplier: 3, // PLACEHOLDER
+    /** …and never below this many uses in one day (floor for quiet codes). */
+    spikeMinDailyUses: 5, // PLACEHOLDER
+  },
+
+  /* ------------------------------------------------------------ receipts */
+
   receipts: {
-    /** Receipts at or under this total auto-approve (if not a duplicate). 0 disables auto-approve. */
+    /** Receipts at or under this total auto-approve (if nothing else flags them). 0 disables auto-approve. */
     autoApproveMaxCents: 6_000, // PLACEHOLDER
     maxUploadBytes: 8 * 1024 * 1024,
     /** Minis a shopper can pick as the thank-you gift. */
     minis: ["Contact Sports", "E-Mochi", "Not Vanilla", "Rocket Man"], // PLACEHOLDER
     /** Fallback net value per bottle when a receipt total is unknown. */
     fallbackBottleNetCents: 3_800, // PLACEHOLDER
+    /** Cost of one thank-you mini (product + postage) for the monthly budget. */
+    miniCostCents: 700, // PLACEHOLDER
+    /** Monthly cap on thank-you minis. Past it, receipts stop auto-approving. 0 = no cap. */
+    monthlyMiniBudgetCents: 150_000, // PLACEHOLDER
+    /** OCR must be at least this sure before its fields override what the shopper typed. */
+    ocrMinConfidence: 0.8, // PLACEHOLDER
   },
 
-  /** Scents offered at onboarding (the creator's own bottle). */
-  scents: ["Contact Sports", "E-Mochi", "Not Vanilla", "Rocket Man"], // PLACEHOLDER
+  /* ------------------------------------------------------------ gift box */
+
+  giftBox: {
+    productTitle: "LBH TRAVELER GIFT BOX",
+    displayName: "The Traveler Gift Box",
+    contents: "5 traveler sprays + 1 stick fragrance",
+    image: "/key/gift-box.jpg",
+  },
+
+  /* -------------------------------------------------------------- lounge */
+
+  lounge: {
+    topics: ["Hooks", "Ulta wins", "Shoutouts"], // PLACEHOLDER
+    maxPostChars: 600,
+    maxReplyChars: 400,
+    feedSize: 40,
+    /** A system post goes out every time the army crosses a multiple of this many bottles. */
+    armyMilestoneEvery: 100, // PLACEHOLDER
+    /** A rank-change system post goes out when a member moves into this top group. */
+    rankShoutoutTop: 10, // PLACEHOLDER
+    /** Phrases that auto-flag a post for review before the army sees it (lowercase). */
+    autoFlagPhrases: ["trade receipt", "share receipt", "swap receipt", "fake receipt", "buy followers", "split the bonus with"], // PLACEHOLDER
+  },
+
+  /** Disclosure tags the #ad check looks for in a caption. */
+  disclosureTags: ["#ad", "#sponsored", "#lbhpartner"],
+
+  /** Scents (signature scent + Drop Builder products) and their bottle shots in /public/key. */
+  scents: [
+    { name: "Contact Sports", image: "/key/contact-sports.png" },
+    { name: "E-Mochi", image: "/key/emochi.png" },
+    { name: "Not Vanilla", image: "/key/not-vanilla.png" },
+    { name: "Rocket Man", image: "/key/rocket-man.png" },
+  ], // PLACEHOLDER
 
   /** Public storefront that resolves /[word] and /[word]/[n]. */
   storefrontHost: "laurelbathhouse.com",
 
-  /** External community link ("The Lounge"). Override with KEY_LOUNGE_URL. */
-  loungeUrl: process.env.KEY_LOUNGE_URL || "https://discord.com/", // PLACEHOLDER
-
-  /** Shopify note/cart attribute keys the storefront writes when a vanity link is visited. */
+  /** Shopify note/cart attribute keys the storefront writes when a creator link is visited. */
   attributionAttributeKeys: ["lbh_key", "lbh_ref", "key_ref"],
 
-  /** Line items that never count as a bottle (by SKU prefix or product title keyword). */
+  /** Line items that never count as a bottle (by SKU prefix). */
   nonBottleSkuPrefixes: ["GIFT", "SAMPLE", "SHIP"], // PLACEHOLDER
 } as const;
 
 export type PayoutMethod = (typeof KEY_CONFIG.payouts.methods)[number];
+
+export function scentImage(name: string | null | undefined): string | null {
+  const hit = KEY_CONFIG.scents.find((s) => s.name.toLowerCase() === (name ?? "").toLowerCase());
+  return hit?.image ?? null;
+}

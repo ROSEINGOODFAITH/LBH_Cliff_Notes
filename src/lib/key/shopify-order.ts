@@ -42,6 +42,8 @@ export interface ShopifyOrderPayload {
   landing_site?: string | null;
   referring_site?: string | null;
   line_items?: ShopifyLineItem[];
+  email?: string | null;
+  name?: string;
   test?: boolean;
   cancelled_at?: string | null;
 }
@@ -81,22 +83,26 @@ export function orderNetCents(order: ShopifyOrderPayload): number {
 export interface AttributionSignal {
   /** Discount codes used, uppercased. */
   codes: string[];
-  /** Vanity word from a link cookie / cart attribute / landing path. */
+  /** Creator word from the link cookie / cart attribute (or ?ref= on the landing URL). */
   vanity: string | null;
   postNumber: number | null;
+  /** Where the shopper came from — fed to the coupon-site check. */
+  referrer: string | null;
+  landingSite: string | null;
 }
 
 function parseVanityRef(raw: string): { vanity: string; postNumber: number | null } | null {
   const v = raw.trim().toLowerCase().replace(/^\/+|\/+$/g, "");
-  const m = /^([a-z][a-z0-9]{2,19})(?:\/(\d{1,4}))?$/.exec(v);
+  const m = /^([a-z]{3,20})(?:\/(\d{1,4}))?$/.exec(v);
   return m ? { vanity: m[1], postNumber: m[2] ? Number(m[2]) : null } : null;
 }
 
 /**
- * Pull attribution signals from an order. Priority is decided by the caller:
- * a discount code beats the vanity cookie. The storefront writes the vanity
- * cookie into a cart attribute (lbh_key = "jules" or "jules/3"); we also try
- * `?ref=` / `?key=` on the landing URL.
+ * Pull attribution signals from an order. Priority is decided by the caller
+ * (see leak.ts): the LINK gives the credit, the code only gives the discount.
+ * The storefront writes the visited creator link into a cart attribute
+ * (lbh_key = "jules" or "jules/3"); we also accept `?ref=` / `?key=` on the
+ * landing URL.
  */
 export function extractAttribution(order: ShopifyOrderPayload): AttributionSignal {
   const codes = (order.discount_codes ?? []).map((d) => d.code.trim().toUpperCase()).filter(Boolean);
@@ -116,7 +122,13 @@ export function extractAttribution(order: ShopifyOrderPayload): AttributionSigna
       /* ignore malformed landing urls */
     }
   }
-  return { codes, vanity: ref?.vanity ?? null, postNumber: ref?.postNumber ?? null };
+  return {
+    codes,
+    vanity: ref?.vanity ?? null,
+    postNumber: ref?.postNumber ?? null,
+    referrer: order.referring_site?.trim() || null,
+    landingSite: order.landing_site?.trim() || null,
+  };
 }
 
 /** Net value and bottles refunded in one refund webhook. */

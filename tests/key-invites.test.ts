@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { freshKeysDue, generateInviteToken, inviteExpiry, inviteValidity, isWellFormedToken, kickerCents } from "../src/lib/key/invites";
+import { expiresInLabel, generateInviteToken, inviteExpiry, inviteValidity, isWellFormedToken, keysAfterGrant, tokenValidity } from "../src/lib/key/invites";
+import { KEY_CONFIG } from "../src/lib/key/config";
 
 test("invite tokens are random, url-safe and well-formed", () => {
   const a = generateInviteToken();
@@ -23,29 +24,19 @@ test("invite validity: single use, 7-day expiry, revocable", () => {
   assert.equal(inviteValidity({ status: "open", expiresAt, usedAt: created }, created), "used");
   assert.equal(inviteValidity({ status: "revoked", expiresAt }, created), "revoked");
   assert.equal(inviteValidity(null, created), "not_found");
+  assert.equal(tokenValidity("nope", { status: "open", expiresAt }, created), "malformed");
+  assert.equal(tokenValidity(generateInviteToken(), { status: "open", expiresAt }, created), "ok");
+  assert.equal(expiresInLabel(expiresAt, new Date("2026-12-01T12:00:00Z")), "In 6 days");
+  assert.equal(expiresInLabel(expiresAt, new Date("2026-12-07T12:00:00Z")), "Today");
+  assert.equal(expiresInLabel(expiresAt, new Date("2026-12-09T00:00:00Z")), "Expired");
 });
 
-const joined = new Date("2026-10-01T00:00:00Z");
-const day = (n: number) => new Date(joined.getTime() + n * 86_400_000);
-
-test("kicker = 10% of invitee commission inside 90 days", () => {
-  assert.equal(kickerCents({ inviteeCommissionCents: 1_500, inviteeJoinedAt: joined, saleAt: day(10), alreadyEarnedCents: 0 }), 150);
-  assert.equal(kickerCents({ inviteeCommissionCents: 1_500, inviteeJoinedAt: joined, saleAt: day(89.99), alreadyEarnedCents: 0 }), 150);
-});
-
-test("kicker expires at 90 days and ignores pre-join sales", () => {
-  assert.equal(kickerCents({ inviteeCommissionCents: 1_500, inviteeJoinedAt: joined, saleAt: day(90), alreadyEarnedCents: 0 }), 0);
-  assert.equal(kickerCents({ inviteeCommissionCents: 1_500, inviteeJoinedAt: joined, saleAt: day(-1), alreadyEarnedCents: 0 }), 0);
-});
-
-test("kicker is capped at $250 per invite", () => {
-  assert.equal(kickerCents({ inviteeCommissionCents: 100_000, inviteeJoinedAt: joined, saleAt: day(1), alreadyEarnedCents: 24_000 }), 1_000);
-  assert.equal(kickerCents({ inviteeCommissionCents: 100_000, inviteeJoinedAt: joined, saleAt: day(1), alreadyEarnedCents: 25_000 }), 0);
-  assert.equal(kickerCents({ inviteeCommissionCents: 0, inviteeJoinedAt: joined, saleAt: day(1), alreadyEarnedCents: 0 }), 0);
-});
-
-test("3 fresh Keys at 40 Bottles Sold, granted once", () => {
-  assert.deepEqual(freshKeysDue(39, []), { keys: 0, milestones: [] });
-  assert.deepEqual(freshKeysDue(40, []), { keys: 3, milestones: [40] });
-  assert.deepEqual(freshKeysDue(400, [40]), { keys: 0, milestones: [] });
+test("3 Keys per member; the admin can grant more; removed mechanics are gone", () => {
+  assert.equal(KEY_CONFIG.invites.keysPerMember, 3);
+  assert.equal(KEY_CONFIG.invites.expiryDays, 7);
+  assert.equal(keysAfterGrant(0, 3), 3);
+  assert.equal(keysAfterGrant(2, 5), 7);
+  assert.equal(keysAfterGrant(1, -4), 0);
+  const invites = KEY_CONFIG.invites as Record<string, unknown>;
+  for (const gone of ["kickerRate", "kickerWindowDays", "kickerCapCents", "freshKeyMilestones"]) assert.equal(gone in invites, false);
 });

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commissionCents, countedBottles, isPending, refundReversal, storeCreditValue } from "../src/lib/key/money";
+import { adjustmentStatus, bottlesSold, centsToDecimal, commissionCents, isPending, payableNow, refundReversal, storeCreditValue, summarizeEarnings } from "../src/lib/key/money";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
 test("commission is 15% of net value, rounded to cents", () => {
   assert.equal(KEY_CONFIG.commissionRate, 0.15);
+  assert.equal(KEY_CONFIG.shopperDiscountRate, 0.1);
   assert.equal(commissionCents(10_000), 1_500);
   assert.equal(commissionCents(6_100), 915); // $61.00 → $9.15
   assert.equal(commissionCents(333), 50); // 49.95 → 50
@@ -12,57 +13,101 @@ test("commission is 15% of net value, rounded to cents", () => {
   assert.equal(commissionCents(-500), 0);
 });
 
-test("Ulta receipt bottles count 2× Bottles Sold; online orders 1×", () => {
-  assert.equal(countedBottles(3, "shopify"), 3);
-  assert.equal(countedBottles(3, "ulta_receipt"), 6);
-  assert.equal(countedBottles(0, "ulta_receipt"), 0);
-  assert.equal(countedBottles(2.7, "shopify"), 2);
-});
-
-test("Ulta receipts pay 1× cash (commission is independent of the 2× count)", () => {
-  const net = 7_600;
-  assert.equal(commissionCents(net), commissionCents(net)); // same function for every source
-  assert.equal(commissionCents(net), 1_140);
+test("every bottle counts once — online order or Ulta receipt alike", () => {
+  assert.equal(bottlesSold(3), 3);
+  assert.equal(bottlesSold(2.7), 2);
+  assert.equal(bottlesSold(0), 0);
+  assert.equal(bottlesSold(-4), 0);
+  assert.equal(bottlesSold(Number.NaN), 0);
+  // The old 2× Ulta rule is gone from config entirely.
+  assert.equal("ultaBottleMultiplier" in KEY_CONFIG, false);
 });
 
 test("store credit adds the 25% bonus", () => {
   assert.equal(storeCreditValue(10_000), 12_500);
   assert.equal(storeCreditValue(15_600), 19_500);
   assert.equal(storeCreditValue(-5), 0);
+  assert.equal(centsToDecimal(12_345), "123.45");
 });
 
-test("pending hold window", () => {
-  const now = new Date("2026-12-06T12:00:00Z");
-  assert.equal(isPending(new Date("2026-12-05T12:00:00Z"), now, 3), true);
-  assert.equal(isPending(new Date("2026-12-03T11:59:59Z"), now, 3), false);
+const sale = { netCents: 6_100, commissionCents: 915, bottles: 2 };
+
+test("full refund reverses everything the sale earned", () => {
+  assert.deepEqual(refundReversal(sale, { refundedNetCents: 6_100, refundedBottles: 2 }), { netCents: -6_100, commissionCents: -915, bottles: -2 });
 });
 
-const sale = { netCents: 10_000, commissionCents: 1_500, bottles: 2, countedBottles: 2, kickerCents: 150 };
-
-test("full refund reverses everything", () => {
-  const d = refundReversal(sale, { refundedNetCents: 10_000, refundedBottles: 2 });
-  assert.deepEqual(d, { netCents: -10_000, commissionCents: -1_500, bottles: -2, countedBottles: -2, kickerCents: -150 });
+test("partial refund reverses commission in proportion and bottles by quantity", () => {
+  const r = refundReversal(sale, { refundedNetCents: 3_050, refundedBottles: 1 });
+  assert.deepEqual(r, { netCents: -3_050, commissionCents: -458, bottles: -1 });
 });
 
-test("partial refund reverses proportionally", () => {
-  const d = refundReversal(sale, { refundedNetCents: 5_000, refundedBottles: 1 });
-  assert.deepEqual(d, { netCents: -5_000, commissionCents: -750, bottles: -1, countedBottles: -1, kickerCents: -75 });
-});
-
-test("refunds never reverse more than the sale earned, across multiple refunds", () => {
-  const first = refundReversal(sale, { refundedNetCents: 6_000, refundedBottles: 1 });
-  const second = refundReversal(sale, { refundedNetCents: 9_999, refundedBottles: 5, alreadyReversed: first });
-  assert.equal(first.commissionCents + second.commissionCents, -1_500);
-  assert.equal(first.netCents + second.netCents, -10_000);
+test("two partial refunds never reverse more than the sale earned", () => {
+  const first = refundReversal(sale, { refundedNetCents: 3_050, refundedBottles: 1 });
+  const second = refundReversal(sale, { refundedNetCents: 3_050, refundedBottles: 1, alreadyReversed: first });
+  assert.equal(first.commissionCents + second.commissionCents, -915);
   assert.equal(first.bottles + second.bottles, -2);
-  assert.equal(first.kickerCents + second.kickerCents, -150);
-  const third = refundReversal(sale, { refundedNetCents: 100, refundedBottles: 1, alreadyReversed: { netCents: -10_000, commissionCents: -1_500, bottles: -2, countedBottles: -2, kickerCents: -150 } });
-  assert.deepEqual(third, { netCents: 0, commissionCents: 0, bottles: 0, countedBottles: 0, kickerCents: 0 });
+  const third = refundReversal(sale, { refundedNetCents: 500, refundedBottles: 1, alreadyReversed: { netCents: -6_100, commissionCents: -915, bottles: -2 } });
+  assert.deepEqual(third, { netCents: 0, commissionCents: 0, bottles: 0 });
 });
 
-test("refund on a 2× sale reverses counted bottles at the same multiplier", () => {
-  const ulta = { netCents: 8_000, commissionCents: 1_200, bottles: 2, countedBottles: 4, kickerCents: 0 };
-  const d = refundReversal(ulta, { refundedNetCents: 4_000, refundedBottles: 1 });
-  assert.equal(d.countedBottles, -2);
-  assert.equal(d.bottles, -1);
+test("over-refund is clamped to what is left", () => {
+  const r = refundReversal(sale, { refundedNetCents: 99_999, refundedBottles: 9 });
+  assert.deepEqual(r, { netCents: -6_100, commissionCents: -915, bottles: -2 });
+});
+
+test("a refund follows its sale: held stays held, rejected stays rejected", () => {
+  assert.equal(adjustmentStatus("credited"), "credited");
+  assert.equal(adjustmentStatus("held"), "held");
+  assert.equal(adjustmentStatus("rejected"), "rejected");
+});
+
+const now = new Date("2026-12-10T00:00:00Z");
+const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
+
+test("earnings: pending inside the 3-day hold, payable after, held/rejected count for nothing", () => {
+  const s = summarizeEarnings(
+    [
+      { commissionCents: 1_000, orderedAt: daysAgo(10), status: "credited", paid: true },
+      { commissionCents: 900, orderedAt: daysAgo(5), status: "credited", paid: false },
+      { commissionCents: 550, orderedAt: daysAgo(1), status: "credited", paid: false },
+      { commissionCents: 4_000, orderedAt: daysAgo(6), status: "held", paid: false },
+      { commissionCents: 7_000, orderedAt: daysAgo(6), status: "rejected", paid: false },
+    ],
+    now,
+  );
+  assert.deepEqual(s, { totalCents: 2_450, pendingCents: 550, payableCents: 900, paidCents: 1_000 });
+  assert.equal(isPending(daysAgo(2), now), true);
+  assert.equal(isPending(daysAgo(3), now), false);
+});
+
+test("refund AFTER payout: the reversal comes out of future earnings", () => {
+  const paidSale = { commissionCents: 915, orderedAt: daysAgo(30), status: "credited", paid: true };
+  const refund = { commissionCents: -915, orderedAt: daysAgo(0), status: "credited", paid: false };
+  // Nothing new earned yet → balance is negative, nothing goes out.
+  const a = summarizeEarnings([paidSale, refund], now);
+  assert.equal(a.payableCents, -915);
+  assert.equal(a.totalCents, 0);
+  assert.equal(payableNow(a.payableCents), 0);
+  // New earnings first fill the hole, the rest is payable.
+  const b = summarizeEarnings([paidSale, refund, { commissionCents: 1_500, orderedAt: daysAgo(5), status: "credited", paid: false }], now);
+  assert.equal(b.payableCents, 585);
+  assert.equal(payableNow(b.payableCents), 585);
+});
+
+test("refund of a HELD sale changes nothing until the sale is released", () => {
+  const heldSale = { commissionCents: 915, orderedAt: daysAgo(5), status: "held", paid: false };
+  const heldRefund = { commissionCents: -458, orderedAt: daysAgo(1), status: adjustmentStatus("held"), paid: false };
+  assert.deepEqual(summarizeEarnings([heldSale, heldRefund], now), { totalCents: 0, pendingCents: 0, payableCents: 0, paidCents: 0 });
+  // Admin approves → both rows flip to credited together → the member gets the net.
+  const released = [heldSale, heldRefund].map((r) => ({ ...r, status: "credited" }));
+  assert.equal(summarizeEarnings(released, now).payableCents, 457);
+  // Admin rejects → both stay worth nothing.
+  const rejected = [heldSale, heldRefund].map((r) => ({ ...r, status: "rejected" }));
+  assert.equal(summarizeEarnings(rejected, now).totalCents, 0);
+});
+
+test("balances under the minimum roll over", () => {
+  assert.equal(payableNow(99), 0);
+  assert.equal(payableNow(100), 100);
+  assert.equal(payableNow(-50), 0);
 });

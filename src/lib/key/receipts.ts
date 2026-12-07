@@ -1,5 +1,6 @@
 /**
- * Pure receipt rules: dedupe key and auto-approve decision.
+ * Pure receipt rules: the dedupe key, one-per-person/address, the monthly
+ * mini budget, and the auto-approve decision.
  * Unit tested in tests/key-receipts.test.ts.
  */
 import { KEY_CONFIG } from "./config";
@@ -41,17 +42,108 @@ export function receiptDedupeKey(f: ReceiptFields): string | null {
   return `${r}|${s}|${d}`;
 }
 
-export type ReceiptDecision = "auto_approve" | "review" | "duplicate";
+/* ------------------------------------------------ one per person / address */
 
-export function receiptDecision(args: {
+const STREET_WORDS: Record<string, string> = {
+  STREET: "ST", AVENUE: "AVE", BOULEVARD: "BLVD", DRIVE: "DR", ROAD: "RD", LANE: "LN", COURT: "CT", PLACE: "PL",
+  APARTMENT: "APT", SUITE: "STE", UNIT: "APT", NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W",
+};
+
+/** Lowercased email with gmail dots and +tags removed, so one inbox is one person. */
+export function personKey(email: string | null | undefined): string | null {
+  const e = (email ?? "").trim().toLowerCase();
+  const m = /^([^\s@]+)@([^\s@]+\.[^\s@]+)$/.exec(e);
+  if (!m) return null;
+  let local = m[1].replace(/\+.*$/, "");
+  if (m[2] === "gmail.com" || m[2] === "googlemail.com") local = local.replace(/\./g, "");
+  return `${local}@${m[2] === "googlemail.com" ? "gmail.com" : m[2]}`;
+}
+
+/** Normalized street + unit + 5-digit zip. Null when the address is incomplete. */
+export function addressKey(a: { address1?: string | null; address2?: string | null; zip?: string | null } | null | undefined): string | null {
+  const clean = (v: string | null | undefined) =>
+    (v ?? "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => STREET_WORDS[w] ?? w)
+      .join(" ");
+  const street = clean(a?.address1);
+  const zip = (a?.zip ?? "").replace(/[^0-9]/g, "").slice(0, 5);
+  if (!street || zip.length < 5) return null;
+  const unit = clean(a?.address2).replace(/^(APT|STE|#)\s*/, "");
+  return `${street}${unit ? ` #${unit}` : ""}|${zip}`;
+}
+
+/* ------------------------------------------------------ monthly mini budget */
+
+export interface MiniBudget {
+  capCents: number;
+  spentCents: number;
+  leftCents: number;
+  /** Is there room for one more mini this month? Always true when the cap is 0 (off). */
+  hasRoom: boolean;
+}
+
+export function miniBudget(
+  minisThisMonth: number,
+  cfg: { miniCostCents: number; monthlyMiniBudgetCents: number } = KEY_CONFIG.receipts,
+): MiniBudget {
+  const spent = Math.max(0, minisThisMonth) * cfg.miniCostCents;
+  const cap = cfg.monthlyMiniBudgetCents;
+  return { capCents: cap, spentCents: spent, leftCents: Math.max(0, cap - spent), hasRoom: cap <= 0 || spent + cfg.miniCostCents <= cap };
+}
+
+/* ------------------------------------------------------------ the decision */
+
+export type ReceiptDecision = "auto_approve" | "review" | "duplicate";
+export type ReviewReason = "missing_details" | "over_auto_limit" | "repeat_person" | "repeat_address" | "mini_budget" | "no_lbh_item";
+
+export interface ReceiptVerdict {
+  decision: ReceiptDecision;
+  reasons: ReviewReason[];
+  /** Does this receipt earn the shopper a mini? Never for a duplicate or a repeat person/address. */
+  sendMini: boolean;
+}
+
+/**
+ * - Same receipt number + store + date as one already in → duplicate (no credit, no mini).
+ * - One mini per person and per address: a repeat goes to review and earns no mini.
+ * - Past the monthly mini budget → review (the admin decides whether a mini still ships).
+ * - Missing details, or a total over the auto-approve limit → review.
+ * - Otherwise auto-approve.
+ */
+export function judgeReceipt(args: {
   dedupeKey: string | null;
   isDuplicate: boolean;
   totalCents: number | null;
   bottles: number;
+  repeatPerson?: boolean;
+  repeatAddress?: boolean;
+  budgetHasRoom?: boolean;
+  /** OCR read the receipt and found no Laurel Bath House line. */
+  ocrSawNoLbhItem?: boolean;
   autoApproveMaxCents?: number;
-}): ReceiptDecision {
-  if (args.isDuplicate) return "duplicate";
+}): ReceiptVerdict {
+  if (args.isDuplicate) return { decision: "duplicate", reasons: [], sendMini: false };
   const max = args.autoApproveMaxCents ?? KEY_CONFIG.receipts.autoApproveMaxCents;
-  if (!args.dedupeKey || args.totalCents == null || args.bottles <= 0 || max <= 0) return "review";
-  return args.totalCents <= max ? "auto_approve" : "review";
+  const reasons: ReviewReason[] = [];
+  if (!args.dedupeKey || args.totalCents == null || args.bottles <= 0) reasons.push("missing_details");
+  else if (max <= 0 || args.totalCents > max) reasons.push("over_auto_limit");
+  if (args.repeatPerson) reasons.push("repeat_person");
+  if (args.repeatAddress) reasons.push("repeat_address");
+  if (args.budgetHasRoom === false) reasons.push("mini_budget");
+  if (args.ocrSawNoLbhItem) reasons.push("no_lbh_item");
+  const repeat = Boolean(args.repeatPerson || args.repeatAddress);
+  return { decision: reasons.length ? "review" : "auto_approve", reasons, sendMini: !repeat && args.budgetHasRoom !== false };
 }
+
+export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
+  missing_details: "Missing receipt number, store, date or total",
+  over_auto_limit: "Total is over the auto-approve limit",
+  repeat_person: "This person already sent a receipt",
+  repeat_address: "This address already got a mini",
+  mini_budget: "This month's mini budget is used up",
+  no_lbh_item: "The receipt reader found no LBH item",
+};
