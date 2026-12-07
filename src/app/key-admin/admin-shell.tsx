@@ -1,3 +1,4 @@
+import { keyIsoDay } from "@/lib/key/time";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireTeamMember } from "@/lib/auth";
@@ -143,5 +144,6 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-export const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "—");
+/** A date in a Back Room table: "2026-12-06", Pacific. */
+export const day = (d: Date | null | undefined) => (d ? keyIsoDay(d) : "—");
 export const no4 = (n: number) => `No. ${String(n).padStart(4, "0")}`;

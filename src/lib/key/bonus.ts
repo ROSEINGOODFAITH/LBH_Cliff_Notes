@@ -156,8 +156,3 @@ export function risingMembers(period: RankedSeller[], lastWeek: RankedSeller[], 
   }
   return out;
 }
-
-/** "Jan 3" */
-export function shortDate(d: Date): string {
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-}

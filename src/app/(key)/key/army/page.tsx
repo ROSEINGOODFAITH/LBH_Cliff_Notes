@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Avatar, Cap, KeyShell, RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { quarterOf, shortDate } from "@/lib/key/bonus";
+import { quarterOf } from "@/lib/key/bonus";
+import { ruleDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { activeMemberCount, armyLifetimeBottles, handleOf, leaderboard, standing } from "@/lib/key/service";
@@ -62,7 +63,7 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
             {bonus === null ? "Announced soon" : formatMoney(bonus, { whole: true })}
           </span>
           <span style={{ fontSize: 14, lineHeight: "20px", color: "#f2e8d5" }}>
-            Top {topN} split it · pays {shortDate(q.paysOn)}
+            Top {topN} split it · pays {ruleDay(q.paysOn)}
           </span>
         </div>
         <p className="k-ser k-it" style={{ fontSize: 20, lineHeight: "24px", color: "#f2e8d5" }}>

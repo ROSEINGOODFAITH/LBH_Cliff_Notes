@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
-import { shortDate } from "@/lib/key/bonus";
+import { keyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import { listDrops, nextDropNumber } from "@/lib/key/service";
 import { closeDropAction, createDropAction } from "../actions";
@@ -73,7 +73,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
               <label className="a-label">Keys to release<input className="a-input" name="keysToRelease" placeholder="25" inputMode="numeric" /></label>
               <label className="a-label">Release near<input className="a-input" name="releaseNear" placeholder="Doors with no member in 10 mi" /></label>
               <label className="a-label">Open to<input className="a-input" name="openTo" defaultValue="All members" /></label>
-              <label className="a-label">Closes<input className="a-input" type="date" name="closesAt" /></label>
+              <label className="a-label">Closes (end of that day, Pacific)<input className="a-input" type="date" name="closesAt" /></label>
             </div>
             <span className="a-dim" style={{ fontSize: 12 }}>Keys to release and Release near are notes for now. Grant the Keys from Members &amp; Keys.</span>
           </fieldset>
@@ -119,7 +119,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
                     <td>{String(d.number ?? 0).padStart(2, "0")}</td>
                     <td><Link href={`/key/drop/${d.id}`}>{d.name}</Link>{d.ultaOnly ? <span className="a-dim" style={{ fontSize: 12 }}> · Ulta push</span> : null}</td>
                     <td className="a-mute">{d.product}</td>
-                    <td className="a-mute">{d.closesAt ? shortDate(d.closesAt) : "—"}</td>
+                    <td className="a-mute">{d.closesAt ? keyDay(d.closesAt) : "—"}</td>
                     <td className={d.status === "open" ? "a-gold" : "a-mute"}>{d.status}</td>
                     <td className="a-num">
                       {d.status === "open" && (

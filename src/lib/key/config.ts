@@ -15,6 +15,13 @@
  * "10% off" line on the code screen, and store credit "+25%" on My Card.
  */
 export const KEY_CONFIG = {
+  /**
+   * The business time zone. Every date and time shown to a person, and every
+   * date typed into the Back Room, is in this zone (see time.ts). The money and
+   * ranking cut-offs are NOT moved by this; they are still computed in UTC.
+   */
+  timeZone: "America/Los_Angeles",
+
   /** Display names (terminology is fixed by the design). */
   terms: {
     metric: "Bottles Sold",

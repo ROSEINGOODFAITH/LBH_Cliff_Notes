@@ -9,7 +9,8 @@ import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzl
 import { db } from "@/db";
 import { keyDrops, keyLoungeFlags, keyLoungePosts, keyLoungeReactions, keyLoungeReplies, keyMembers } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { quarterOf, rankSellers, shortDate } from "./bonus";
+import { quarterOf, rankSellers } from "./bonus";
+import { keyDay } from "./time";
 import { autoFlagReason, isTopic, milestonesCrossed, rankShoutout, systemKey, validateBody, type LoungeSystemType } from "./lounge";
 import { armyLifetimeBottles, bottlesByMember, handleOf, handlesFor, n, type KeyDrop, type KeyMember } from "./service";
 
@@ -386,7 +387,7 @@ export async function announceSale(memberId: string, bottles: number, now = new 
 
 /** A new Drop automatically becomes the pinned Lounge post and lights the alert badge. */
 export async function announceDrop(drop: KeyDrop): Promise<void> {
-  const closes = drop.closesAt ? ` Closes ${shortDate(drop.closesAt)}.` : "";
+  const closes = drop.closesAt ? ` Closes ${keyDay(drop.closesAt)}.` : "";
   const inserted = await db
     .insert(keyLoungePosts)
     .values({

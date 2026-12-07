@@ -1,7 +1,7 @@
 import { BackLink, Cap, Chk, GoldKey, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { ShareMenu } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { shortDate } from "@/lib/key/bonus";
+import { keyDay } from "@/lib/key/time";
 import { inviteValidity } from "@/lib/key/invites";
 import { appOrigin, requireKeyMember } from "@/lib/key/session";
 import { getMemberByClerkId, lineage, listInvites, memberNoLabel, reclaimExpiredInvites } from "@/lib/key/service";
@@ -114,7 +114,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                     {num}
                     <div className="flex flex-1 flex-col" style={{ gap: 2 }}>
                       <span style={{ fontSize: 14, fontWeight: 600 }}>{pick?.handle ?? "A creator"} · used</span>
-                      <span style={{ fontSize: 12, color: "#4f4840" }}>Joined {shortDate(pick?.joinedAt ?? slot.invite.usedAt ?? slot.invite.createdAt)}</span>
+                      <span style={{ fontSize: 12, color: "#4f4840" }}>Joined {keyDay(pick?.joinedAt ?? slot.invite.usedAt ?? slot.invite.createdAt)}</span>
                     </div>
                     <Chk label="Joined" />
                   </div>
@@ -129,7 +129,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                       <div className="flex flex-1 flex-col" style={{ gap: 2 }}>
                         <span style={{ fontSize: 14, fontWeight: 600 }}>Link made · not presented yet</span>
                         <span style={{ fontSize: 12, color: "#4f4840" }}>
-                          {shortDate(slot.invite.createdAt)} · expires {shortDate(slot.invite.expiresAt)}
+                          {keyDay(slot.invite.createdAt)} · expires {keyDay(slot.invite.expiresAt)}
                         </span>
                       </div>
                     </div>

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Avatar, Cap, GoldKey, KeyShell, RankKey } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { daysLeftInQuarter, quarterOf, shortDate } from "@/lib/key/bonus";
+import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
+import { keyDay, ruleDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import { firstName, requireKeyMember } from "@/lib/key/session";
 import { leaderboard, memberBottles, memberEarnings, memberNoLabel, monthStart, standing } from "@/lib/key/service";
@@ -67,7 +68,7 @@ export default async function KeyHome() {
               {bonus === null ? "Announced soon" : formatMoney(bonus, { whole: true })}
             </span>
             <span style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>
-              The top {topN} sellers split it. Pays {shortDate(q.paysOn)}.
+              The top {topN} sellers split it. Pays {ruleDay(q.paysOn)}.
             </span>
           </div>
           <div className="flex items-baseline justify-between" style={{ borderTop: "1px solid #2a2622", paddingTop: 12 }}>
@@ -141,7 +142,7 @@ export default async function KeyHome() {
                     NEW DROP
                   </span>
                   {lounge.alert.dropName}
-                  {lounge.alert.closesAt ? ` · post by ${shortDate(lounge.alert.closesAt)}` : ""}
+                  {lounge.alert.closesAt ? ` · post by ${keyDay(lounge.alert.closesAt)}` : ""}
                 </>
               ) : lounge.alert ? (
                 <>

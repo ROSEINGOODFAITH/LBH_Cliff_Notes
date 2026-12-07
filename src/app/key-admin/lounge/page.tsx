@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { requireTeamMember } from "@/lib/auth";
 import { Avatar, Chk, RankKey } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { postTime } from "@/lib/key/lounge";
+import { keyDay, keyDayTime, postTime } from "@/lib/key/time";
 import { isRenderableImage } from "@/lib/key/adapters";
 import { listDrops } from "@/lib/key/service";
 import { adminLoungeFeed, listScheduled, loungeStats, type FeedPost } from "@/lib/key/lounge-service";
@@ -228,7 +228,7 @@ export default async function AdminLoungePage({ searchParams }: { searchParams: 
               <select className="a-input" name="dropId" defaultValue="">
                 <option value="">No Drop attached</option>
                 {openDrops.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}{d.closesAt ? ` · closes ${d.closesAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</option>
+                  <option key={d.id} value={d.id}>{d.name}{d.closesAt ? ` · closes ${keyDay(d.closesAt)}` : ""}</option>
                 ))}
               </select>
             </label>
@@ -264,7 +264,7 @@ export default async function AdminLoungePage({ searchParams }: { searchParams: 
                   <div className="flex items-center justify-between" style={{ gap: 16 }}>
                     <div className="flex flex-col" style={{ gap: 3, minWidth: 0 }}>
                       <b style={{ fontSize: 15, lineHeight: "21px" }}>{title}</b>
-                      <span className="a-mute" style={{ fontSize: 12 }}>Goes out {p.scheduledFor?.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })} PT</span>
+                      <span className="a-mute" style={{ fontSize: 12 }}>Goes out {p.scheduledFor ? keyDayTime(p.scheduledFor) : "—"} PT</span>
                     </div>
                     <Op id={p.id} op="cancel" tone="warn" back={back}>Cancel</Op>
                   </div>
