@@ -8,9 +8,9 @@
   border-radius: 20px; background: var(--k-greige-2); border: 1.5px solid transparent; cursor: pointer; text-align: center;
   -webkit-tap-highlight-color: transparent; transition: box-shadow .15s ease, background .15s ease;
 }
-.key-app .p-scent img { display: block; width: 100%; height: 124px; object-fit: contain; }
+.key-app .p-scent img { display: block; width: 100%; height: 132px; object-fit: contain; }
 .key-app .p-scent-sm { min-height: 0; padding: 8px 6px 10px; }
-.key-app .p-scent-sm img { height: 92px; }
+.key-app .p-scent-sm img { height: 96px; }
 .key-app .p-scent-name { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-size: 23px; line-height: 26px; color: var(--k-ink); overflow-wrap: anywhere; }
 .key-app .p-scent-sm .p-scent-name { font-size: 20px; line-height: 22px; }
 .key-app .p-scent .k-chk { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; opacity: 0; transform: scale(.6); transition: opacity .12s ease, transform .12s ease; }
@@ -52,9 +52,6 @@
 .key-app .p-stop details[open] > summary .h-chev, .key-app .p-stop details[open] > summary .p-chev { transform: rotate(180deg); }
 .key-app .p-chev { transition: transform .15s ease; }
 .key-app .p-body { padding: 0 0 14px 56px; font-size: 14px; line-height: 20px; color: var(--k-ink-2); }
-.key-app .p-body ul { margin: 6px 0 0; padding: 0; list-style: none; }
-.key-app .p-body li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
-.key-app .p-body li::before { content: ""; flex-shrink: 0; width: 5px; height: 5px; margin-top: 8px; border-radius: 9999px; background: #b48a3e; }
 .key-app .p-thumb { display: block; flex-shrink: 0; width: 64px; height: 64px; border-radius: 14px; background: #f5f1ea; object-fit: contain; }
 .key-app .p-thumb-cover { object-fit: cover; }
 /* forms that sit inside a stop or a My Card row */
@@ -73,7 +70,7 @@
 .key-app .p-cell { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 0 2px; text-align: center; }
 .key-app .p-cell .p-orb .k-chk { box-shadow: 0 0 0 2px var(--k-greige-2); }
 .key-app .p-cell-val { max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.key-app .p-cell-cap { color: var(--k-mute); font-size: 9px; letter-spacing: .1em; line-height: 12px; }
+.key-app .p-cell-cap { color: var(--k-mute); font-size: 9px; letter-spacing: .1em; line-height: 12px; text-wrap: balance; }
 .key-app .p-strip .k-pill { margin-top: 12px; height: 50px; }
 /* all three behind them: one quiet line */
 .key-app .p-strip.is-done { padding: 0 14px; }

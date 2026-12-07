@@ -31,9 +31,9 @@ export function ScentCards({ scents, picked, small }: { scents: MonthScent[]; pi
             {s.image ? (
               // A plain <img>: the Back Room can point a scent at any image address, which next/image would refuse.
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={s.image} alt="" width={407} height={360} decoding="async" />
+              <img src={s.image} alt="" width={230} height={320} decoding="async" />
             ) : (
-              <span className="flex items-center justify-center" style={{ height: small ? 92 : 124 }}>
+              <span className="flex items-center justify-center" style={{ height: small ? 96 : 132 }}>
                 <IconBottle label={s.name} quiet size={56} tone="deep" strokeWidth={1} />
               </span>
             )}
@@ -254,7 +254,6 @@ export function PathStops({
         note="Only approved videos are paid"
         chip={state.video === "approved" ? null : <span className="p-chip is-plain">{state.video === "in_review" ? "In review" : f.videoBonus}</span>}
       >
-        <b style={{ color: "#1a1714" }}>{copy.videoRule}</b>
         <FindYourStore />
         <InStoreFinePrint label="The rules" open />
         {videoBody && <div style={{ marginTop: 4 }}>{videoBody}</div>}

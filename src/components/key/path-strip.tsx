@@ -60,7 +60,7 @@ export function PathStripView({ state }: { state: PathState }) {
               <IconBottle label="Your scent" quiet size={22} />
               {scentDone && <Chk label="Done" />}
             </span>
-            <span className="p-cell-val">{scentDone ? scent.scent : "Pick your scent"}</span>
+            <span className="p-cell-val">{scentDone ? scent.scent : "Pick scent"}</span>
             <span className="k-cap p-cell-cap">{scentDone ? (scent.state === "sent" ? "Sent" : "On its way") : "We send it"}</span>
           </span>
           <span className="p-cell">
@@ -79,14 +79,14 @@ export function PathStripView({ state }: { state: PathState }) {
               </span>
             )}
             <span className="p-cell-val">{boxMine ? "VIP box" : box.state === "claim" ? "Unlocked" : boxCount(box)}</span>
-            <span className="k-cap p-cell-cap">{boxMine ? (box.state === "sent" ? "Sent" : "On its way") : box.state === "claim" ? "VIP Ulta box" : "Bottles to VIP box"}</span>
+            <span className="k-cap p-cell-cap">{boxMine ? (box.state === "sent" ? "Sent" : "On its way") : box.state === "claim" ? "VIP Ulta box" : "To your VIP box"}</span>
           </span>
           <span className="p-cell">
             <span className="p-orb">
               <IconVideo label="Film inside Ulta" quiet size={22} />
               {state.videoDone && <Chk label="Done" />}
             </span>
-            <span className="p-cell-val">{state.video === "open" ? `${f.videoBonus} Ulta video` : "Ulta video"}</span>
+            <span className="p-cell-val">{state.video === "open" ? `${f.videoBonus} video` : "Ulta video"}</span>
             <span className="k-cap p-cell-cap">{state.video === "approved" ? "Approved" : state.video === "in_review" ? "In review" : "Approved videos only"}</span>
           </span>
         </span>
