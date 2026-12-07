@@ -9,16 +9,16 @@
  *  ocr      → Claude vision (ANTHROPIC_API_KEY)                      | manual fields
  *  adcheck  → TikTok oEmbed (public) / Instagram (token)             | manual
  */
-export * from "./mode";
-export * from "./storage";
-export * from "./shopify";
-export * from "./payouts";
-export * from "./ocr";
-export * from "./adcheck";
+export * from "./adapters/mode";
+export * from "./adapters/storage";
+export * from "./adapters/shopify";
+export * from "./adapters/payouts";
+export * from "./adapters/ocr";
+export * from "./adapters/adcheck";
 
-import { envSet, keyMockMode } from "./mode";
-import { payoutsLive } from "./payouts";
-import { instagramCheckConfigured } from "./adcheck";
+import { envSet, keyMockMode } from "./adapters/mode";
+import { payoutsLive } from "./adapters/payouts";
+import { instagramCheckConfigured } from "./adapters/adcheck";
 
 /** What is live right now — shown on the admin Command Center. */
 export function adapterStatus() {
