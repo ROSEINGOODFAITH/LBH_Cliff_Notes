@@ -63,7 +63,7 @@ export function HomeTiles({
   earnedRows,
 }: {
   metric: string;
-  /** Show "this quarter" under Bottles. Off while everything is still zero. */
+  /** Show "this quarter" / "all time" under the labels. Off while everything is still zero. */
   periods?: boolean;
   bottles: string;
   earned: string;
@@ -95,6 +95,7 @@ export function HomeTiles({
         <span className="h-what" aria-hidden="true">
           Earned
         </span>
+        {periods && <span className="k-cap h-when">all time</span>}
         {onTheWay && (
           <span className="h-way">
             <IconClock label="On the way" size={14} />
@@ -106,7 +107,7 @@ export function HomeTiles({
       <div id="h-panel-bottles" role="region" aria-label={`${metric} this quarter`} hidden={open !== "bottles"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
         <Rows rows={bottleRows} />
       </div>
-      <div id="h-panel-earned" role="region" aria-label="Earned, all time" hidden={open !== "earned"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
+      <div id="h-panel-earned" role="region" aria-label="Earned" hidden={open !== "earned"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
         <Rows rows={earnedRows} />
       </div>
     </div>
