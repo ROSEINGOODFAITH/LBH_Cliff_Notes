@@ -244,6 +244,108 @@ export function IconReceipt(p: IconProps) {
   );
 }
 
+/** An at sign: your handles. */
+export function IconAt(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M15.5 8.5v4.75a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8" />
+    </Svg>
+  );
+}
+
+/** A map pin: where we ship to. */
+export function IconPin(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 21.25s6.5-5.6 6.5-11a6.5 6.5 0 0 0-13 0c0 5.4 6.5 11 6.5 11z" />
+      <circle cx="12" cy="10.25" r="2.4" />
+    </Svg>
+  );
+}
+
+/** A gift box: the Traveler Gift Box. */
+export function IconGift(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3.5" y="8.25" width="17" height="4" rx="1" />
+      <path d="M5.25 12.25v8h13.5v-8M12 8.25v12" />
+      <path d="M12 8.25c-1.2-3.4-3.2-4.9-4.6-4.2-1.5.8-.9 3.6 4.6 4.2zM12 8.25c1.2-3.4 3.2-4.9 4.6-4.2 1.5.8.9 3.6-4.6 4.2z" />
+    </Svg>
+  );
+}
+
+/** An envelope: paid by email (PayPal). */
+export function IconMail(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+      <path d="m3.75 7 8.25 6.25L20.25 7" />
+    </Svg>
+  );
+}
+
+/** A phone: paid to your phone (Venmo). */
+export function IconPhone(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="7" y="2.75" width="10" height="18.5" rx="2.25" />
+      <path d="M10.75 18.25h2.5" />
+    </Svg>
+  );
+}
+
+/** A shopping bag: store credit. */
+export function IconBag(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M5.5 8.25h13l1 12.25h-15z" />
+      <path d="M9 10.75V7a3 3 0 0 1 6 0v3.75" />
+    </Svg>
+  );
+}
+
+/** A form with a tick box: the tax form. */
+export function IconForm(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6.5 3.25h7.75l3.25 3.25v14.25h-11z" />
+      <path d="M14.25 3.25V6.5h3.25M9.25 11h5.5M9.25 14h5.5M9.25 17h3" />
+    </Svg>
+  );
+}
+
+/** Two people: the army, together. */
+export function IconPeople(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="9" cy="8.25" r="3" />
+      <path d="M3.25 19.5c.4-3.4 2.7-5.5 5.75-5.5s5.35 2.1 5.75 5.5" />
+      <path d="M15.25 5.6a3 3 0 0 1 0 5.3M17.5 14.4c1.8.8 3 2.6 3.25 5.1" />
+    </Svg>
+  );
+}
+
+/** Rising bars with an arrow: it grows as more is sold. */
+export function IconRise(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4.5 20.5v-4M9.5 20.5v-7M14.5 20.5v-10M19.5 20.5V9" />
+      <path d="M4.5 10.5 10 6l3 2.25 6.5-5M15.75 3.25h3.75V7" />
+    </Svg>
+  );
+}
+
+/** A circle with one slice pulled out: your cut. */
+export function IconSlice(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M10.5 5.25A8.25 8.25 0 1 0 18.75 13.5H10.5z" />
+      <path d="M13.5 2.75v7.75h7.75a7.75 7.75 0 0 0-7.75-7.75z" />
+    </Svg>
+  );
+}
+
 /** A check: done. */
 export function IconCheck(p: IconProps) {
   return (
