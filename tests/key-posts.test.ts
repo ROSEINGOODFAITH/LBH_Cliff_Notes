@@ -11,11 +11,13 @@ import {
   captionSnippet,
   comparePosts,
   ENDED_BY_MEMBER,
+  mainIsBest,
   POST_STATE_LABEL,
   POSTS_MAX_SHOWN,
   POSTS_PAGE_SIZE,
   postDay,
   postLinkState,
+  postsHeader,
   postsHref,
   postsLimit,
   postsView,
@@ -88,6 +90,24 @@ test("Best: most Bottles Sold first, then earned, then newest; Newest: by post",
   assert.equal(bestPost([]), null);
   // A refund can take a post below zero; it never wins.
   assert.equal(bestPost([{ postNumber: 1, bottles: -1, cashCents: -513 }]), null);
+});
+
+test("the header adds up what is shown; bonuses count in All's Earned only, never as bottles", () => {
+  const parts = { live: { bottles: 23, cashCents: 14_200 }, all: { bottles: 65, cashCents: 37_400 }, main: { bottles: 6, cashCents: 3_078 }, bonusCents: 10_000 };
+  assert.deepEqual(postsHeader("live", parts), { bottles: 29, cashCents: 17_278 });
+  assert.deepEqual(postsHeader("all", parts), { bottles: 71, cashCents: 50_478 });
+  const none = { live: { bottles: 0, cashCents: 0 }, all: { bottles: 0, cashCents: 0 }, main: { bottles: 0, cashCents: 0 }, bonusCents: 0 };
+  assert.deepEqual(postsHeader("all", none), { bottles: 0, cashCents: 0 });
+});
+
+test("the Main link takes Best only when it truly sold the most", () => {
+  assert.equal(mainIsBest({ bottles: 31, cashCents: 16_587 }, { bottles: 12, cashCents: 6_156 }), true);
+  assert.equal(mainIsBest({ bottles: 12, cashCents: 6_156 }, { bottles: 12, cashCents: 6_156 }), false); // a full tie goes to the post
+  assert.equal(mainIsBest({ bottles: 12, cashCents: 7_000 }, { bottles: 12, cashCents: 6_156 }), true); // same bottles, earned more
+  assert.equal(mainIsBest({ bottles: 3, cashCents: 99_999 }, { bottles: 12, cashCents: 6_156 }), false);
+  assert.equal(mainIsBest({ bottles: 4, cashCents: 2_394 }, null), true); // no posts at all
+  assert.equal(mainIsBest({ bottles: 0, cashCents: 0 }, null), false); // nothing sold: nobody is Best
+  assert.equal(mainIsBest({ bottles: 0, cashCents: 0 }, { bottles: 0, cashCents: 0 }), false);
 });
 
 test("review steps follow the Submit tracker's rule", () => {

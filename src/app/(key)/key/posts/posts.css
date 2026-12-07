@@ -25,6 +25,13 @@
 .key-app .p-list { padding: 0 14px; border-radius: 20px; background: var(--k-greige-2); }
 .key-app .p-row + .p-row { border-top: 1px solid var(--k-line-2); }
 .key-app .p-row > summary { display: flex; align-items: center; gap: 10px; min-height: 70px; padding: 8px 0; -webkit-tap-highlight-color: transparent; }
+/* the Main link row: pinned first and set apart from the posts by a heavier rule and an "Always on" tag */
+.key-app .p-row.is-main { border-bottom: 2px solid #c9b88f; }
+.key-app .p-row.is-main:last-child { border-bottom: 0; }
+.key-app .p-row.is-main + .p-row { border-top: 0; }
+.key-app .p-row.is-main .p-label { display: flex; align-items: center; gap: 7px; }
+.key-app .p-always { flex-shrink: 0; height: 18px; padding: 0 7px; border: 1px solid #8a6420; border-radius: 9999px; color: #8a6420; font-size: 10px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.key-app .p-bonus .p-line:first-child { border-top: 0; }
 /* the top seller's row leaves room above its icons for the gold "Best" tag */
 .key-app .p-row.is-best > summary { padding-top: 24px; }
 .key-app .p-chev { flex-shrink: 0; transition: transform .15s ease; }
