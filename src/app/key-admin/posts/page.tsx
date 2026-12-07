@@ -44,7 +44,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                     <td className={p.status === "approved" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{p.status}</td>
                     <td className="a-num">
                       <form action={reviewPostAction} className="flex flex-wrap justify-end" style={{ gap: 8 }}>
-                        <input type="hidden" name="id" value={p.id} />
+                        <input type="hidden" name="rowId" value={p.id} />
                         <label className="k-sr" htmlFor={`ad-${p.id}`}>#ad disclosure</label>
                         <select id={`ad-${p.id}`} name="ad" className="a-input a-input-sm" style={{ width: 130 }} defaultValue={p.adFlag === true ? "yes" : p.adFlag === false ? "no" : ""}>
                           <option value="">#ad: leave</option>

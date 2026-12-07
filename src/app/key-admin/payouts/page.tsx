@@ -76,7 +76,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                 </span>
                 {b.providerBatchId && (
                   <form action={refreshBatchAction}>
-                    <input type="hidden" name="id" value={b.id} />
+                    <input type="hidden" name="rowId" value={b.id} />
                     <button type="submit" className="a-btn">Refresh PayPal status</button>
                   </form>
                 )}
@@ -98,7 +98,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                         <td className="a-num">
                           {p.status === "ready" || p.status === "failed" ? (
                             <form action={markPaidAction}>
-                              <input type="hidden" name="id" value={p.id} />
+                              <input type="hidden" name="rowId" value={p.id} />
                               <button type="submit" className="a-btn a-btn-gold">I paid this</button>
                             </form>
                           ) : null}

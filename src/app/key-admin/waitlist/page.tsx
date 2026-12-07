@@ -65,7 +65,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                   <td className={w.status === "new" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{w.status}</td>
                   <td className="a-num">
                     <form action={waitlistAction} className="flex justify-end" style={{ gap: 8 }}>
-                      <input type="hidden" name="id" value={w.id} />
+                      <input type="hidden" name="rowId" value={w.id} />
                       <input type="hidden" name="current" value={w.inviteId ?? ""} />
                       {!w.joined && <button type="submit" name="op" value="invite" className="a-btn a-btn-gold">{w.status === "invited" ? "Resend" : "Approve"}</button>}
                       {w.status === "new" && <button type="submit" name="op" value="decline" className="a-btn">Not now</button>}

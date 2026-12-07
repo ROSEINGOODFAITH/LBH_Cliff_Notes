@@ -49,7 +49,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                     <td className="a-mute" style={{ fontSize: 13 }}>{day(r.reviewedAt)}</td>
                     <td className="a-num">
                       <form action={miniShippedAction}>
-                        <input type="hidden" name="id" value={r.id} />
+                        <input type="hidden" name="rowId" value={r.id} />
                         <button className="a-btn a-btn-gold" type="submit">Mark shipped</button>
                       </form>
                     </td>
@@ -95,7 +95,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                 </div>
                 {tab === "pending" && (
                   <form action={reviewReceiptAction} className="flex flex-wrap items-center" style={{ gap: 8 }}>
-                    <input type="hidden" name="id" value={r.id} />
+                    <input type="hidden" name="rowId" value={r.id} />
                     <label className="flex items-center a-mute" style={{ gap: 6, fontSize: 12 }}>
                       Mini
                       <select name="mini" className="a-input a-input-sm" style={{ width: 130 }} defaultValue={r.miniStatus === "to_ship" ? "ship" : "none"}>

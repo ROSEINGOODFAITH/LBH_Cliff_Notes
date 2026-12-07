@@ -47,7 +47,7 @@ export default async function GiftBoxesPage({ searchParams }: { searchParams: Pr
                       <span className="a-mute" style={{ fontSize: 13 }}>{day(g.sentAt)}</span>
                     ) : (
                       <form action={giftBoxAction} className="flex justify-end" style={{ gap: 8 }}>
-                        <input type="hidden" name="id" value={g.id} />
+                        <input type="hidden" name="rowId" value={g.id} />
                         {!g.shopifyDraftOrderId && <button type="submit" name="op" value="draft" className="a-btn">Create draft order</button>}
                         <button type="submit" name="op" value="sent" className="a-btn a-btn-gold">Mark sent</button>
                       </form>
