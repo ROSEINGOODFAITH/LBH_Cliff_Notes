@@ -5,6 +5,7 @@ import { keyDay } from "@/lib/key/time";
 import { requireKeyMember } from "@/lib/key/session";
 import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
+import { memberPostByNumber } from "@/lib/key/posts-service";
 import type { AdCheck } from "@/lib/key/adapters";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
@@ -22,9 +23,9 @@ import { PostTracker } from "./tracker";
 export const dynamic = "force-dynamic";
 
 /** Submit: one link + code per post, paste the post URLs, watch that post's Bottles Sold. */
-export default async function SubmitPage() {
+export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string }> }) {
   const { member } = await requireKeyMember();
-  const post = (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
+  const post = (await memberPostByNumber(member.id, (await searchParams).post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
   const [link, stats, drop, lounge, inStore, origin] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id), appOrigin()]);
   const inStoreView: InStoreView = inStore.live
     ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
@@ -148,6 +149,7 @@ export default async function SubmitPage() {
             Submit another post
           </button>
         </form>
+        <Link href="/key/posts" id="s-posts" className="k-link" style={{ alignSelf: "center" }}>My posts</Link>
       </main>
     </KeyShell>
   );

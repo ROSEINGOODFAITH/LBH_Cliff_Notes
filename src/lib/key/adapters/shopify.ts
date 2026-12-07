@@ -3,7 +3,7 @@
  * REAL: when SHOPIFY_STORE_DOMAIN + SHOPIFY_ADMIN_TOKEN are set. MOCK otherwise.
  *
  *  - create the creator's discount code and per-post codes (10% off, per-post expiry)
- *  - deactivate a code (disable / rotate)
+ *  - deactivate a code (disable / rotate / a creator ending a post's link) and turn it back on
  *  - create the gift-box draft order
  *  - issue store credit
  *
@@ -76,6 +76,32 @@ export function discountDeactivateRequest(id: string): GqlRequest {
   };
 }
 
+/** Turn a deactivated code back on (a creator's "Turn back on" in My posts). */
+export function discountActivateRequest(id: string): GqlRequest {
+  return {
+    query: `mutation KeyDiscountActivate($id: ID!) {
+  discountCodeActivate(id: $id) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: { id },
+  };
+}
+
+/** Shopify clears a code's end date when it is activated again, so a per-post code's end date is put back. */
+export function discountEndsAtRequest(id: string, endsAt: Date): GqlRequest {
+  return {
+    query: `mutation KeyDiscountEndsAt($id: ID!, $basicCodeDiscount: DiscountCodeBasicInput!) {
+  discountCodeBasicUpdate(id: $id, basicCodeDiscount: $basicCodeDiscount) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: { id, basicCodeDiscount: { endsAt: endsAt.toISOString() } },
+  };
+}
+
 type UserError = { field?: string[] | null; code?: string | null; message: string };
 
 export interface ParsedMutation {
@@ -96,7 +122,7 @@ function payloadOf<T>(json: unknown, key: string): T | null {
   return ((json as { data?: Record<string, unknown> } | null)?.data?.[key] as T | undefined) ?? null;
 }
 
-export function parseDiscountMutation(json: unknown, key: "discountCodeBasicCreate" | "discountCodeDeactivate"): ParsedMutation {
+export function parseDiscountMutation(json: unknown, key: "discountCodeBasicCreate" | "discountCodeDeactivate" | "discountCodeActivate" | "discountCodeBasicUpdate"): ParsedMutation {
   const top = topErrors(json);
   if (top) return { ok: false, id: null, message: top };
   const p = payloadOf<{ codeDiscountNode?: { id?: string } | null; userErrors?: UserError[] }>(json, key);
@@ -250,6 +276,8 @@ export interface KeyShopifyAdapter {
   readonly live: boolean;
   createDiscountCode(d: DiscountInput): Promise<AdapterResult>;
   deactivateDiscountCode(discountId: string): Promise<AdapterResult>;
+  /** Undo a deactivate; `endsAt` is the code's own end date (null = none), restored after the activate. */
+  reactivateDiscountCode(discountId: string, endsAt: Date | null): Promise<AdapterResult>;
   createGiftBoxDraftOrder(g: GiftBoxInput): Promise<AdapterResult & { name: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
 }
@@ -266,6 +294,10 @@ export const mockShopify: KeyShopifyAdapter = {
   async deactivateDiscountCode(id) {
     mockShopifyLog.push({ op: "deactivateDiscountCode", detail: id });
     return { ok: true, ref: id, message: "Mock: code not deactivated in Shopify.", mock: true };
+  },
+  async reactivateDiscountCode(id) {
+    mockShopifyLog.push({ op: "reactivateDiscountCode", detail: id });
+    return { ok: true, ref: id, message: "Mock: code not reactivated in Shopify.", mock: true };
   },
   async createGiftBoxDraftOrder(g) {
     mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: g.item ? `${g.memberNo}:${g.item.title}` : String(g.memberNo) });
@@ -318,6 +350,20 @@ export const realShopify: KeyShopifyAdapter = {
       async () => {
         const r = parseDiscountMutation(await gql(discountDeactivateRequest(id)), "discountCodeDeactivate");
         return { ok: r.ok, ref: r.id, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, message, mock: false }),
+    ),
+  reactivateDiscountCode: (id, endsAt) =>
+    safely(
+      async () => {
+        const on = parseDiscountMutation(await gql(discountActivateRequest(id)), "discountCodeActivate");
+        if (!on.ok) return { ok: false, ref: null, message: on.message, mock: false };
+        if (!endsAt) return { ok: true, ref: on.id, message: on.message, mock: false };
+        const end = parseDiscountMutation(await gql(discountEndsAtRequest(id, endsAt)), "discountCodeBasicUpdate");
+        if (end.ok) return { ok: true, ref: end.id ?? on.id, message: "ok", mock: false };
+        // Never leave a code on with no end date: switch it back off and report the failure.
+        await gql(discountDeactivateRequest(id)).catch(() => null);
+        return { ok: false, ref: null, message: `The code's end date could not be put back, so it was left off: ${end.message}`, mock: false };
       },
       (message) => ({ ok: false, ref: null, message, mock: false }),
     ),

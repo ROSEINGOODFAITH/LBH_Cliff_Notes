@@ -388,6 +388,82 @@ export function LockGauge({ progress, label, size = 28, tone = "deep", id = "ki-
   );
 }
 
+/* ---- My posts (appended) ---- */
+
+/** The TikTok note: a post on TikTok. */
+export function IconTikTok(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M13.25 4v10.5a3.25 3.25 0 1 1-3.25-3.25" />
+      <path d="M13.25 4c.45 2.7 2.3 4.5 5 4.7" />
+    </Svg>
+  );
+}
+
+/** The Instagram camera: a post on Instagram. */
+export function IconInstagram(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="4.25" y="4.25" width="15.5" height="15.5" rx="4.5" />
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M16.6 7.4v.01" />
+    </Svg>
+  );
+}
+
+/** Stacked clips: my posts. */
+export function IconClips(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3.5" y="7" width="14" height="13" rx="2.5" />
+      <path d="M7 3.75h11a2.5 2.5 0 0 1 2.5 2.5V16.5" />
+      <path d="M9 11v5l4.25-2.5z" />
+    </Svg>
+  );
+}
+
+/** A power switch: end a link, or turn it back on. */
+export function IconPower(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 3.5v7.75" />
+      <path d="M7.4 6.6a7.25 7.25 0 1 0 9.2 0" />
+    </Svg>
+  );
+}
+
+/** A pencil: edit. */
+export function IconPencil(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4.5 19.5l.95-4L16.2 4.75a1.65 1.65 0 0 1 2.35 0l.7.7a1.65 1.65 0 0 1 0 2.35L8.5 18.55z" />
+      <path d="M14.6 6.4l3 3" />
+    </Svg>
+  );
+}
+
+/** A price tag: a discount code. */
+export function IconTag(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M3.5 11.9V5A1.5 1.5 0 0 1 5 3.5h6.9a1.5 1.5 0 0 1 1.06.44l7.1 7.1a1.5 1.5 0 0 1 0 2.12l-6.9 6.9a1.5 1.5 0 0 1-2.12 0l-7.1-7.1a1.5 1.5 0 0 1-.44-1.06z" />
+      <path d="M8 8v.01" />
+    </Svg>
+  );
+}
+
+/** An arrow leaving a box: opens somewhere else. */
+export function IconOpen(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M10 5.5H7a2.5 2.5 0 0 0-2.5 2.5v9A2.5 2.5 0 0 0 7 19.5h9a2.5 2.5 0 0 0 2.5-2.5v-3" />
+      <path d="M13.5 4.5h6v6M19.5 4.5l-8.25 8.25" />
+    </Svg>
+  );
+}
+
+/* ---- Your path (appended) ---- */
+
 /** A video camera: film a video (the in-store Ulta video on "Your path"). */
 export function IconVideo(p: IconProps) {
   return (
