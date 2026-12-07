@@ -25,7 +25,8 @@ function Row({ title, children, first }: { title: string; children: ReactNode; f
 
 /**
  * "The details" — the ONE creator screen that shows percentages and the
- * formula, all read from src/lib/key/config.ts (placeholders).
+ * formula, all read from src/lib/key/config.ts (placeholders). The pot is the
+ * exception: it is explained in words here, never with its rate.
  */
 export default async function DetailsPage() {
   const user = await getKeyUser();
@@ -57,10 +58,14 @@ export default async function DetailsPage() {
               Your audience gets <b>{pctLabel(c.shopperDiscountRate)} off</b> with your link.
             </span>
           </Row>
-          <Row title="Quarterly bonus pool">
+          <Row title={`The pot · ${c.terms.quarterlyBonus}`}>
             <span>
-              <b>Company funded.</b> Split among the <b>top {c.quarterlyBonus.topN}</b> sellers by {c.terms.metric}.
+              <b>Laurel Bath House adds to the pot</b> with every bottle the army sells.
             </span>
+            <span>
+              The <b>top {c.quarterlyBonus.topN} sellers</b> split it each quarter, by {c.terms.metric}.
+            </span>
+            <span>Sell at least {c.quarterlyBonus.minBottlesToShare === 1 ? "one bottle" : `${c.quarterlyBonus.minBottlesToShare} bottles`} to be in.</span>
             <span>Paid {c.quarterlyBonus.payDaysAfterQuarterEnd} days after the quarter ends.</span>
           </Row>
           <Row title="Payout">

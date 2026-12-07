@@ -900,13 +900,13 @@ export const keyAttributedOrders = pgTable(
   }),
 );
 
-/** LBH Funded Quarterly Bonus: one row per calendar quarter. The admin sets the amount; the top 10 split it. */
+/** LBH Funded Quarterly Bonus ("the pot"): one row per calendar quarter, created on a top-up or at approval. The pot itself is computed from the sales ledger; the top 10 sellers split it. */
 export const keyBonusPools = pgTable(
   "key_bonus_pools",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     period: text("period").notNull(), // 2026-Q4
-    amountCents: integer("amount_cents"), // admin-set; null until set
+    amountCents: integer("amount_cents"), // admin TOP-UP added on top of the slice of army sales; null = 0 (was the whole admin-set pool before Dec 2026)
     armyNetCents: integer("army_net_cents").notNull().default(0), // snapshot at approval (admin-only)
     status: text("status").notNull().default("open"), // open | approved
     allocations: jsonb("allocations").notNull().default([]), // BonusAllocation[] frozen at approval
