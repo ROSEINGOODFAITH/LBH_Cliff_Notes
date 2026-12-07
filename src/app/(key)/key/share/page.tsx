@@ -4,7 +4,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { shortDate } from "@/lib/key/bonus";
 import { inviteValidity } from "@/lib/key/invites";
 import { appOrigin, requireKeyMember } from "@/lib/key/session";
-import { getMemberByClerkId, lineage, listInvites, memberNoLabel, reclaimExpiredInvites } from "@/lib/key/service";
+import { getMemberByClerkId, lineage, listInvites, reclaimExpiredInvites } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { createInviteAction } from "../actions";
 
@@ -21,7 +21,7 @@ const Up = () => (
   </svg>
 );
 
-/** Share Key: 3 Keys per member, one-time links, the lineage (names only — never money). */
+/** Share Key: 3 Keys per member, one-time links. Who used each Key shows on its row (names only — never money). */
 export default async function SharePage({ searchParams }: { searchParams: Promise<{ new?: string; err?: string }> }) {
   const first = await requireKeyMember();
   await reclaimExpiredInvites(first.member.id);
@@ -98,7 +98,6 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               </li>
             </ul>
           </section>
-
           <section style={{ background: "#ece6dc", borderRadius: 20, padding: "4px 16px" }}>
             {slots.map((slot, i) => {
               const num = (
@@ -160,42 +159,6 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               );
             })}
             {!slots.length && <div style={{ padding: "16px 0", fontSize: 14, color: "#4f4840" }}>No Keys right now.</div>}
-          </section>
-
-          <section aria-label="Your lineage" className="flex flex-col items-center" style={{ paddingTop: 4 }}>
-            <div className="k-cap k-cap-b" style={{ alignSelf: "flex-start", marginBottom: 10 }}>
-              The lineage
-            </div>
-            <div style={{ padding: "6px 14px", borderRadius: 9999, border: "1px solid #1a1714", fontSize: 13 }}>{line.inviter ? `${line.inviter} · sent you` : "Laurel Bath House · sent you"}</div>
-            <div aria-hidden="true" style={{ width: 1, height: 14, background: "#1a1714" }} />
-            <div style={{ padding: "8px 18px", borderRadius: 9999, background: "#141210", color: "#e6c780", fontSize: 14, fontWeight: 600 }}>You · No. {memberNoLabel(member.memberNo)}</div>
-            <div aria-hidden="true" style={{ width: 1, height: 12, background: "#1a1714" }} />
-            <ul className="grid w-full grid-cols-3" style={{ margin: 0, padding: 0, listStyle: "none", gap: 8, borderTop: "1px solid #1a1714", paddingTop: 12 }}>
-              {line.picks.map((p) => (
-                <li key={p.id} className="flex flex-col items-center" style={{ minWidth: 0 }}>
-                  <div style={{ padding: "6px 4px", width: "100%", textAlign: "center", borderRadius: 9999, background: "#1a1714", color: "#f2e8d5", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.handle}</div>
-                  {p.picks.map((h) => (
-                    <div key={h} className="flex w-full flex-col items-center">
-                      <div aria-hidden="true" style={{ width: 1, height: 10, background: "#4f4840" }} />
-                      <div style={{ padding: "5px 4px", width: "100%", textAlign: "center", borderRadius: 9999, border: "1px dashed #4f4840", color: "#4f4840", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h}</div>
-                    </div>
-                  ))}
-                </li>
-              ))}
-              {sent.map((i) => (
-                <li key={i.id} style={{ padding: "6px 4px", height: 30, textAlign: "center", borderRadius: 9999, border: "1px solid #1a1714", fontSize: 12 }}>
-                  sent
-                </li>
-              ))}
-              {Array.from({ length: member.keysAvailable }, (_, i) => (
-                <li key={`open-${i}`} style={{ padding: "6px 4px", height: 30, textAlign: "center", borderRadius: 9999, border: "1px dashed #4f4840", color: "#4f4840", fontSize: 12 }}>
-                  open Key
-                </li>
-              ))}
-            </ul>
-            <div className="text-center" style={{ marginTop: 10, fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>
-              {line.picks.length ? "Your picks, and theirs." : "Your picks show up here once they present their Key."}
-            </div>
           </section>
         </div>
       </main>
