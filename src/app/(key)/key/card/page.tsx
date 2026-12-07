@@ -100,10 +100,16 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             <div style={{ fontSize: 12, color: "#4f4840" }}>
               Cash goes out after sign-off. Store credit: {formatMoney(10_000, { whole: true })} earned = {formatMoney(storeCreditValue(10_000), { whole: true })} in LBH store credit.
             </div>
+            {/* Nothing on file yet: the box starts with their login email as a suggestion. It is only a starting value; nothing is saved until they tap Save. (`member` is narrowed here so the box below reads the suggestion.) */}
+            {((member: { payoutHandle: string | null }, suggested: boolean) => (
+              <>
             <label className="flex flex-col" style={{ gap: 4, fontSize: 12, color: "#4f4840" }}>
               PayPal email, or Venmo phone / @handle
               <input name="payoutHandle" className="k-input" style={{ height: 46, borderRadius: 12, fontSize: 15, background: "#f5f1ea" }} defaultValue={member.payoutHandle ?? ""} placeholder="you@email.com" autoCapitalize="none" autoCorrect="off" />
             </label>
+                {suggested && <div style={{ fontSize: 12, color: "#8a6420" }}>Suggested from your login email. Change it if your PayPal is different, then tap Save.</div>}
+              </>
+            ))({ payoutHandle: member.payoutHandle ?? member.email ?? null }, !member.payoutHandle && Boolean(member.email))}
             <div className="flex items-center justify-between">
               {needsDest ? <Fix /> : <span style={{ fontSize: 12, color: "#4f4840" }}>{method === "store_credit" ? `Credit goes to ${member.email ?? "your account email"}` : "Looks good"}</span>}
               <button type="submit" className="k-pill k-pill-sm">

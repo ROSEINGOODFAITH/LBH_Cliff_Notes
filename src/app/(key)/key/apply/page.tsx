@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Cap, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
+import { HandleSniffer } from "./handle-sniffer";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,13 @@ const ERR: Record<string, string> = {
   expired: "That Key expired. Leave your handle and we'll take a look.",
   not_found: "We couldn't find that Key.",
   revoked: "That Key was taken back.",
+};
+
+/** What the "you're in line" screen says: first time, applying again, and applying after being approved. */
+const DONE: Record<string, string> = {
+  "1": "We've got your handle. We look at every audience by hand. If it's a fit, a Key lands in your inbox.",
+  again: "You were already in line with this email, so we updated your handle. No need to apply again. If it's a fit, a Key lands in your inbox.",
+  approved: "This email has already been approved. Your Key is in your inbox: look for an email from Laurel Bath House, and check spam.",
 };
 
 /** The waitlist: "No Key?" */
@@ -29,7 +37,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         <h1 className="k-ser text-center" style={{ fontSize: 48, lineHeight: "48px" }}>
           {sp.done ? (
             <>
-              You&apos;re <span className="k-it">in line.</span>
+              You&apos;re <span className="k-it">{sp.done === "approved" ? "already in." : "in line."}</span>
             </>
           ) : (
             "No Key?"
@@ -44,7 +52,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         {sp.done ? (
           <div className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
-              We&apos;ve got your handle. We look at every audience by hand. If it&apos;s a fit, a Key lands in your inbox.
+              {DONE[sp.done] ?? DONE["1"]}
             </p>
             <Link href="/key/details" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
               See the details
@@ -52,6 +60,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           </div>
         ) : (
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
+            <HandleSniffer />
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
               We are currently invite-only. Please leave your handle and we&apos;ll look at your audience.
             </p>

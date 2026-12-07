@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { isWellFormedToken } from "@/lib/key/invites";
+import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
 import { loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
@@ -65,12 +66,13 @@ export async function acceptInviteAction(fd: FormData) {
 /** Waitlist: "Submit for approval". */
 export async function applyAction(fd: FormData) {
   const email = s(fd, "email")?.toLowerCase() ?? null;
-  const h = handle(s(fd, "handle"));
+  // A pasted TikTok / Instagram profile link names its own platform and is cut down to the handle.
+  const { handle: h, platform } = parseHandleInput(s(fd, "handle"), s(fd, "platform"));
   if (!h) redirect("/key/apply?err=handle");
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
-  const platform = s(fd, "platform") === "instagram" ? "instagram" : "tiktok";
-  await addToWaitlist({ name: s(fd, "name"), email, tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, why: s(fd, "why") });
-  redirect("/key/apply?done=1");
+  const outcome = await addToWaitlist({ name: s(fd, "name"), email, tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, why: s(fd, "why") });
+  // Applying again with the same email is answered plainly, not silently dropped.
+  redirect(outcome === "added" ? "/key/apply?done=1" : outcome === "updated" ? "/key/apply?done=again" : "/key/apply?done=approved");
 }
 
 /* ------------------------------------------------------------ onboarding */
