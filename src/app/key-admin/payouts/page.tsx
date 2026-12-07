@@ -5,6 +5,8 @@ import { formatMoney } from "@/lib/key/money";
 import { payoutsLive } from "@/lib/key/adapters";
 import { listBatchItems, listBatches, payoutPreview } from "@/lib/key/payout-service";
 import { earningsBreakdown } from "@/lib/key/instore-service";
+import { membersWithOwnRates } from "@/lib/key/prebuilt-store";
+import { ratesSummary } from "@/lib/key/rates";
 import { approvePayAllAction, markPaidAction, refreshBatchAction } from "../actions";
 import { Card, Empty, H2, KeyAdminShell, day } from "../admin-shell";
 
@@ -18,12 +20,13 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const [rows, batches] = await Promise.all([payoutPreview(), listBatches()]);
-  const [items, split] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds))]);
+  const [items, split, ownRates] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds)), membersWithOwnRates(rows.map((r) => r.memberId))]);
   const cash = rows.reduce((s, r) => s + r.cashCents, 0);
   const quarterly = rows.reduce((s, r) => s + r.bonusCents, 0);
   // What the batch is made of: link/code sales at the link rate, Ulta receipts at the receipt rate, in-store video bonuses, quarterly bonus.
   const parts = [
-    `${pctLabel(KEY_CONFIG.commissionRate)} of ${formatMoney(split.linkNetCents)} in link sales`,
+    // Each sale is paid at the rate it was credited at. With a member on their own rate in the batch, show the real total, not "15% of".
+    ownRates.size ? `${formatMoney(split.linkCents)} on ${formatMoney(split.linkNetCents)} in link sales (${pctLabel(KEY_CONFIG.commissionRate)} standard · ${ownRates.size} on their own rate)` : `${pctLabel(KEY_CONFIG.commissionRate)} of ${formatMoney(split.linkNetCents)} in link sales`,
     ...(split.receiptCents ? [`${formatMoney(split.receiptCents)} on ${formatMoney(split.receiptNetCents)} in Ulta receipts (${pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} on receipts approved since the change)`] : []),
     ...(split.videoCents ? [`${formatMoney(split.videoCents)} in-store video ${split.videoByMember.size === 1 ? "bonus" : "bonuses"}`] : []),
     ...(quarterly ? [`${formatMoney(quarterly)} quarterly bonus`] : []),
@@ -57,7 +60,10 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.memberId}>
-                    <td>{r.handle}</td>
+                    <td>
+                      {r.handle}
+                      {ownRates.has(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</div> : null}
+                    </td>
                     <td>{METHOD[r.method] ?? r.method}</td>
                     <td className={r.method !== "store_credit" && !r.payoutHandle ? "a-warn" : "a-mute"} style={{ fontSize: 13 }}>{r.method === "store_credit" ? r.email ?? "no email" : r.payoutHandle ?? "nothing on file — will be pay by hand"}</td>
                     <td className="a-num">

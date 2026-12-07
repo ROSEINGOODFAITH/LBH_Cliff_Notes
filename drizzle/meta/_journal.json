@@ -106,6 +106,13 @@
       "when": 1796626800000,
       "tag": "0016_key_scent_path",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796640000000,
+      "tag": "0017_key_prebuilt_accounts",
+      "breakpoints": true
     }
   ]
 }

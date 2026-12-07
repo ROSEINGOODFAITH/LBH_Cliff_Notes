@@ -296,7 +296,8 @@ function MainRow({ word, link, stats, split, origin, best, now, open }: { word: 
   // No live row for the main link means Laurel Bath House switched the code off (or is replacing it).
   const state = link ? postLinkState(link, now) : "ended";
   const live = state === "live";
-  const code = link?.code ?? word.toUpperCase();
+  // Shown only while there is a live main code: a carried-over code is not the word in capitals, so there is nothing safe to guess once it is off.
+  const code = link?.code ?? null;
   const receiptUrl = `${origin}/r/${word}`;
   return (
     <details id="post-main" name="post-row" className={`p-row is-main ${best ? "is-best" : ""}`} open={open}>
@@ -320,7 +321,7 @@ function MainRow({ word, link, stats, split, origin, best, now, open }: { word: 
               <span aria-hidden="true" className={`p-dot ${live ? "" : "is-off"}`} />
               {POST_STATE_LABEL[state]}
             </span>
-            <span className="p-what">· {code}</span>
+            {code && <span className="p-what">· {code}</span>}
           </span>
         </span>
         <span className="p-nums">

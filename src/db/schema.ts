@@ -646,6 +646,8 @@ export const keyMembers = pgTable(
     shipTo: jsonb("ship_to"), // { name, address1, address2, city, province, zip, country }
     payoutMethod: text("payout_method").notNull().default("store_credit"), // paypal | venmo | store_credit
     payoutHandle: text("payout_handle"), // PayPal email | Venmo phone or @handle
+    commissionRateBps: integer("commission_rate_bps"), // this member's own link/code rate in basis points (3500 = 35%); null = KEY_CONFIG.commissionRate
+    ultaReceiptRateBps: integer("ulta_receipt_rate_bps"), // this member's own Ulta receipt rate in basis points; null = KEY_CONFIG.ultaReceiptCommissionRate
     status: text("status").notNull().default("onboarding"), // onboarding | active | paused | removed
     onboardingStep: integer("onboarding_step").notNull().default(1),
     invitedById: uuid("invited_by_id"),
@@ -730,6 +732,11 @@ export const keyLinks = pgTable(
     code: text("code").notNull(),
     postNumber: integer("post_number"),
     shopifyDiscountId: text("shopify_discount_id"),
+    // Carried-over code: one the creator already used before The Key (it already exists in Shopify).
+    // null = a code The Key made. The Key never creates, changes or switches off a carried-over code in Shopify.
+    carriedFrom: text("carried_from"), // simple_affiliate | existing
+    carriedDiscountId: text("carried_discount_id"), // the Shopify discount it lives in, if the admin entered it (reference only)
+    carriedPercentBps: integer("carried_percent_bps"), // what it gives shoppers, if known (2500 = 25% off)
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     disabledReason: text("disabled_reason"), // disabled | rotated
@@ -740,6 +747,41 @@ export const keyLinks = pgTable(
     codeUnique: uniqueIndex("key_links_code_unique").on(t.code),
     slugIdx: index("key_links_slug_idx").on(t.slug),
     memberIdx: index("key_links_member_idx").on(t.memberId),
+  }),
+);
+
+/**
+ * Pre-built accounts ("Add a creator" in the Back Room). One row per waitlist
+ * entry the admin added by hand: the code they already use, their link word,
+ * their own rates, and whether they are moving over from Simple Affiliate
+ * (with who confirmed they were switched off there, and when). `member_id` is
+ * filled in when they sign up.
+ */
+export const keyPrebuilds = pgTable(
+  "key_prebuilds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    waitlistId: uuid("waitlist_id")
+      .notNull()
+      .references(() => keyWaitlist.id, { onDelete: "cascade" }),
+    memberId: uuid("member_id").references(() => keyMembers.id, { onDelete: "set null" }),
+    presetCode: text("preset_code"), // the code they already use, uppercase (null = a new code is made at sign-up)
+    presetWord: text("preset_word"), // their link word, lowercase letters (null = picked at sign-up)
+    shopifyDiscountId: text("shopify_discount_id"), // the Shopify discount the code lives in, if entered
+    discountNote: text("discount_note"), // what the code gives shoppers, in the admin's words
+    discountPercentBps: integer("discount_percent_bps"), // the same as a number, when the note is a plain percent
+    commissionRateBps: integer("commission_rate_bps"), // their own link/code rate (copied to the member at sign-up)
+    ultaReceiptRateBps: integer("ulta_receipt_rate_bps"), // their own Ulta receipt rate (copied to the member at sign-up)
+    movedFrom: text("moved_from"), // simple_affiliate | null
+    movedConfirmedBy: text("moved_confirmed_by"), // who ticked "Done in Simple Affiliate"
+    movedConfirmedAt: timestamp("moved_confirmed_at", { withTimezone: true }),
+    claimNote: text("claim_note"), // set only if the code or word could not be given at sign-up, in plain words
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    waitlistUnique: uniqueIndex("key_prebuilds_waitlist_unique").on(t.waitlistId),
+    memberIdx: index("key_prebuilds_member_idx").on(t.memberId),
   }),
 );
 

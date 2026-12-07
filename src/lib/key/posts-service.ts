@@ -312,7 +312,8 @@ export async function endPostLink(memberId: string, postId: unknown, now: Date =
   if (!own) return { ok: false, reason: "not_found" };
   const { post, link } = own;
   if (!link) return { ok: false, reason: "no_link" };
-  if (!link.postNumber) return { ok: false, reason: "main" };
+  // The main code is never ended or turned back on from My posts. Neither is a carried-over code (one the creator already used before The Key).
+  if (!link.postNumber || link.carriedFrom) return { ok: false, reason: "main" };
   if (link.disabledAt && link.disabledReason === ENDED_BY_MEMBER) return { ok: true, postNumber: post.postNumber, code: link.code, changed: false };
   if (!canEndLink(link, now)) return { ok: false, reason: "not_live" };
   const changed = await switchOffLink(link, ENDED_BY_MEMBER);
@@ -339,7 +340,8 @@ export async function resumePostLink(memberId: string, postId: unknown, now: Dat
   if (!own) return { ok: false, reason: "not_found" };
   const { post, link } = own;
   if (!link) return { ok: false, reason: "no_link" };
-  if (!link.postNumber) return { ok: false, reason: "main" };
+  // The main code is never ended or turned back on from My posts. Neither is a carried-over code (one the creator already used before The Key).
+  if (!link.postNumber || link.carriedFrom) return { ok: false, reason: "main" };
   const done = (changed: boolean): ResumeLinkResult => ({ ok: true, postNumber: post.postNumber, code: link.code, changed });
   const state = postLinkState(link, now);
   if (state === "live") return done(false);

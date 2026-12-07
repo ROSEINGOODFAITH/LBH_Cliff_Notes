@@ -195,6 +195,10 @@ test("new people only: a member who signs up after the cutoff is offered it, whi
   assert.equal(scentOffered({ joinedAt: after, status: "onboarding", onboardingStep: 1 }), true);
   assert.equal(scentOffered({ joinedAt: after, status: "active", onboardingStep: 5 }), true);
   assert.equal(scentOffered({ joinedAt: after.toISOString(), status: "active" }), true, "a date as text works too");
+  // A pre-built creator (Back Room → Add a creator) gets her member row when she claims her invite, so she is new too.
+  const claimSrc = fs.readFileSync(path.join(ROOT, "src/lib/key/service.ts"), "utf8");
+  assert.match(claimSrc, /applyPrebuildToMember\(invite\.id, member\.id\)/);
+  assert.equal(scentOffered({ joinedAt: new Date(), status: "onboarding", onboardingStep: 2 }), true);
   const m = memoryStore();
   assert.deepEqual(await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Pulse", menu: MENU, shipTo: ADDRESS, from: "onboarding" }), { ok: true, created: true, scent: "Pulse" });
   // Her path: three stops.
@@ -585,8 +589,9 @@ test("migration 0016 only touches key_* tables, adds, is safe twice, and runs af
   const mine = journal.entries.find((e) => e.tag === "0016_key_scent_path");
   assert.ok(mine, "0016 is in the journal");
   assert.equal(mine.idx, 16);
-  // drizzle skips a migration whose `when` is older than the last one applied, so this one must be the newest.
-  for (const e of journal.entries) if (e !== mine) assert.ok(mine.when > e.when, `0016 runs after ${e.tag}`);
+  // drizzle skips a migration whose `when` is older than the last one applied, so this one must be newer than
+  // everything before it. Later migrations may follow it (0017): they must be newer still.
+  for (const e of journal.entries) if (e !== mine) assert.ok(e.idx < mine.idx ? mine.when > e.when : e.when > mine.when, `0016 runs after ${e.tag}`);
   assert.ok(mine.when > 1796624000000, "after 0013 (1796620400000) and 0014 (1796624000000)");
 });
 

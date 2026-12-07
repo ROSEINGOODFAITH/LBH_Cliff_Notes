@@ -18,6 +18,7 @@ import { memberInStore } from "@/lib/key/instore-service";
 import Link from "next/link";
 import { KeyIconDefs } from "@/components/key/key-icons";
 import { appOrigin } from "@/lib/key/session";
+import { memberRates } from "@/lib/key/rates";
 import { PostTracker } from "./tracker";
 
 export const dynamic = "force-dynamic";
@@ -142,7 +143,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           })}
         </ol>
 
-        <PostTracker stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} />
+        <PostTracker stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
         <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
         <form action={newPostLinkAction} style={{ marginTop: "auto" }}>
           <button type="submit" className="k-pill" disabled={post.status === "draft" && !anyLocked}>

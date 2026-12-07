@@ -52,6 +52,16 @@ export const KEY_CONFIG = {
    */
   ultaReceiptCommissionRate: 0.25,
 
+  /**
+   * DAVID'S DECISION (Dec 2026): a member can have their own rate, set in the
+   * Back Room (Members & Keys, or "Add a creator"). It replaces commissionRate
+   * and/or ultaReceiptCommissionRate for that member's NEW sales only; a sale
+   * keeps the rate it was credited at. A member's rate can never go above
+   * maxRate. It is shown to that member and the team, never to other creators.
+   * The pot and everything else are unaffected (see rates.ts).
+   */
+  memberRates: { maxRate: 0.5 },
+
   /** The creator's audience gets this much off with their link/code. */
   shopperDiscountRate: 0.1, // PLACEHOLDER
 

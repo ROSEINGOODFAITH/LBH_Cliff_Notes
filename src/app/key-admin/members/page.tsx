@@ -1,7 +1,12 @@
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { listMembers, vipBoxByMember } from "@/lib/key/service";
+import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } from "@/lib/key/prebuilt";
+import { prebuildMaps } from "@/lib/key/prebuilt-store";
+import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
 import { grantKeysAction, memberStatusAction } from "../actions";
+import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-actions";
+import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +15,8 @@ export const dynamic = "force-dynamic";
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, boxes] = await Promise.all([listMembers(), vipBoxByMember()]);
+  const [rows, boxes, pre] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps()]);
+  const std = { link: rateLabel(KEY_CONFIG.commissionRate), ulta: rateLabel(KEY_CONFIG.ultaReceiptCommissionRate) };
   const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
   /** How close a member is to the VIP Ulta box: "3 of 5", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
   const vip = (id: string, bottles: number) => {
@@ -24,23 +30,64 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
         Every member starts with {KEY_CONFIG.invites.keysPerMember} Keys. Grant more here (use a minus number to take Keys back). Invite links work once and expire after {KEY_CONFIG.invites.expiryDays} days.
       </p>
+      <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
+        <b style={{ color: "#f2e8d5" }}>Their rate:</b> everyone earns {std.link} on link and code sales and {std.ulta} on Ulta receipts. Type a different percent to give one member their own rate (up to {rateLabel(KEY_CONFIG.memberRates.maxRate)}); clear the box to go back to the standard rate. It applies to new sales only. Sales already credited keep the rate they were credited at, and only that member and you ever see it.
+      </p>
+      <AddCreatorLink />
       {!rows.length ? (
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 980 }}>
-            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
+          <table style={{ minWidth: 1260 }}>
+            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th>Their rate</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
             <tbody>
-              {rows.map((m) => (
+              {rows.map((m) => {
+                const built = pre.byMember.get(m.id);
+                const moved = movedState(built);
+                const r = memberRates(m);
+                return (
                 <tr key={m.id}>
-                  <td>
+                  <td style={{ maxWidth: 330 }}>
                     {no4(m.memberNo)} · {m.handle}
                     <div className="a-dim" style={{ fontSize: 12 }}>{m.email}</div>
+                    <PrebuiltTags pre={built} />
+                    {built?.claimNote && <div className="a-warn" style={{ fontSize: 12, paddingTop: 6 }}>{built.claimNote}</div>}
+                    {moved === "open" && built && (
+                      <form action={simpleAffiliateDoneAction} role="note" className="flex flex-col" style={{ gap: 8, marginTop: 8, padding: "10px 12px", border: "1px solid #6b3a2e", borderRadius: 12 }}>
+                        <input type="hidden" name="rowId" value={built.id} />
+                        <input type="hidden" name="back" value="/key-admin/members" />
+                        <span className="a-warn" style={{ fontSize: 13, lineHeight: "18px" }}>{SIMPLE_AFFILIATE_REMINDER}</span>
+                        <button type="submit" className="a-btn a-btn-gold a-btn-lg" style={{ alignSelf: "flex-start" }} aria-label={`${SIMPLE_AFFILIATE_DONE_LABEL} for ${m.handle}`}>{SIMPLE_AFFILIATE_DONE_LABEL}</button>
+                      </form>
+                    )}
+                    {moved === "done" && built && (
+                      <div className="a-mute" style={{ fontSize: 12, paddingTop: 6 }}>
+                        ✓ {SIMPLE_AFFILIATE_DONE_LABEL} · {built.movedConfirmedBy} · {day(built.movedConfirmedAt)}
+                      </div>
+                    )}
                   </td>
                   <td className="a-mute k-mono" style={{ fontSize: 12 }}>{m.vanity ? `/${m.vanity}` : "—"}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(m.joinedAt)}</td>
                   <td className="a-num">{m.lifetimeBottles.toLocaleString("en-US")}</td>
                   <td className="a-mute" style={{ fontSize: 13, whiteSpace: "nowrap" }}>{vip(m.id, m.lifetimeBottles)}</td>
+                  <td>
+                    {/* The key puts the saved rates back in the boxes after a save or a refused one (the message changes). */}
+                    <form key={sp.msg ?? ""} action={memberRatesAction} className="flex items-end" style={{ gap: 8 }}>
+                      <input type="hidden" name="rowId" value={m.id} />
+                      <label className="flex flex-col a-dim" style={{ gap: 3, fontSize: 11 }}>
+                        Link %
+                        <input className="a-input a-input-sm" style={{ width: 72 }} name="linkRate" inputMode="decimal" defaultValue={rateInputValue(m.commissionRateBps)} placeholder={std.link.replace("%", "")} aria-label={`Link and code rate for ${m.handle}, percent`} />
+                      </label>
+                      <label className="flex flex-col a-dim" style={{ gap: 3, fontSize: 11 }}>
+                        Ulta %
+                        <input className="a-input a-input-sm" style={{ width: 72 }} name="ultaRate" inputMode="decimal" defaultValue={rateInputValue(m.ultaReceiptRateBps)} placeholder={std.ulta.replace("%", "")} aria-label={`Ulta receipt rate for ${m.handle}, percent`} />
+                      </label>
+                      <button type="submit" className="a-btn" style={{ height: 40 }} aria-label={`Save rates for ${m.handle}`}>Save</button>
+                    </form>
+                    <div className={r.linkIsOwn || r.ultaIsOwn ? "a-gold" : "a-dim"} style={{ fontSize: 12, paddingTop: 4 }}>
+                      {r.linkIsOwn || r.ultaIsOwn ? `Own rate: ${rateLabel(r.link)} link · ${rateLabel(r.ulta)} Ulta` : "Standard"}
+                    </div>
+                  </td>
                   <td className="a-num a-gold">{m.keysAvailable}</td>
                   <td>
                     <form action={grantKeysAction} className="flex" style={{ gap: 8 }}>
@@ -64,7 +111,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     </form>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
