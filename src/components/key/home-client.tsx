@@ -106,6 +106,7 @@ export function HomeTiles({
       </button>
       <div id="h-panel-bottles" role="region" aria-label={`${metric} this quarter`} hidden={open !== "bottles"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
         <Rows rows={bottleRows} />
+        <Link href="/key/posts" id="h-posts" className="h-go" style={{ borderTop: "1px solid #2a2622", color: "#e6c780" }}>See my posts<IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)" }} /></Link>
       </div>
       <div id="h-panel-earned" role="region" aria-label="Earned" hidden={open !== "earned"} className="h-panel" style={{ gridColumn: "1 / -1" }}>
         <Rows rows={earnedRows} />

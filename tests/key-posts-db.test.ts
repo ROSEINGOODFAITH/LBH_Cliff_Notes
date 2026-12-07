@@ -1,0 +1,280 @@
+/**
+ * My posts against a real (in-memory) Postgres: the per-post numbers match the
+ * Submit tracker's own query for the same post, the SQL order and Live filter
+ * match the pure rules, and End link / Turn back on are owner-only, refuse the
+ * main code, and are safe to tap twice.
+ *
+ * Uses PGlite when it is installed (`npm install --no-save @electric-sql/pglite`);
+ * without it these tests are skipped, never failed. Shopify is always the mock
+ * here (NODE_ENV=test), so nothing leaves the machine.
+ */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { bestPost, comparePosts, postLinkState } from "../src/lib/key/posts";
+
+type Svc = typeof import("../src/lib/key/service");
+type Posts = typeof import("../src/lib/key/posts-service");
+type Schema = typeof import("../src/db/schema");
+
+let pglite: { PGlite: new () => { exec(sql: string): Promise<unknown>; close(): Promise<void> } } | null = null;
+try {
+  pglite = require("@electric-sql/pglite");
+} catch {
+  pglite = null;
+}
+const skip = pglite ? false : "PGlite is not installed (npm install --no-save @electric-sql/pglite)";
+
+const NOW = new Date("2026-12-06T20:00:00Z");
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
+const BOTTLE = 3_420;
+
+let pg: { exec(sql: string): Promise<unknown>; close(): Promise<void> };
+let db: any;
+let s: Schema;
+let svc: Svc;
+let posts: Posts;
+let shopifyLog: Array<{ op: string; detail: string }>;
+
+const ids: Record<string, string> = {};
+const links: Record<string, string> = {};
+
+before(async () => {
+  if (!pglite) return;
+  const { drizzle } = require("drizzle-orm/pglite");
+  s = require("../src/db/schema");
+  pg = new pglite.PGlite();
+  db = drizzle(pg, { schema: s });
+  const dir = path.join(__dirname, "..", "drizzle");
+  for (const f of fs.readdirSync(dir).filter((x) => /^\d{4}_.*\.sql$/.test(x)).sort()) {
+    for (const stmt of fs.readFileSync(path.join(dir, f), "utf8").split("--> statement-breakpoint")) if (stmt.trim()) await pg.exec(stmt);
+  }
+  // The services import { db } from "@/db" (Neon). Hand them this database instead, before they load.
+  const dbModule = require.resolve("../src/db/index.ts");
+  require.cache[dbModule] = { id: dbModule, filename: dbModule, loaded: true, exports: { db, schema: s, ...s }, children: [], paths: [] } as unknown as NodeJS.Module;
+  svc = require("../src/lib/key/service");
+  posts = require("../src/lib/key/posts-service");
+  shopifyLog = require("../src/lib/key/adapters").mockShopifyLog;
+
+  const member = async (no: number, vanity: string) => {
+    const [m] = await db.insert(s.keyMembers).values({ clerkUserId: `t_${vanity}`, memberNo: no, vanity, status: "active", tiktokHandle: vanity }).returning();
+    const [main] = await db.insert(s.keyLinks).values({ memberId: m.id, slug: vanity, code: vanity.toUpperCase(), shopifyDiscountId: `mock-discount-${vanity.toUpperCase()}` }).returning();
+    ids[vanity] = m.id;
+    links[vanity] = main.id;
+    return m;
+  };
+  const post = async (vanity: string, num: number, v: { made: Date; status?: string; expired?: boolean; disabled?: string; locked?: boolean }) => {
+    const code = `${vanity.toUpperCase()}${num}`;
+    const [l] = await db
+      .insert(s.keyLinks)
+      .values({ memberId: ids[vanity], slug: `${vanity}/${num}`, code, postNumber: num, shopifyDiscountId: `mock-discount-${code}`, createdAt: v.made, expiresAt: v.expired ? ago(1) : new Date(NOW.getTime() + 20 * DAY), disabledAt: v.disabled ? ago(2) : null, disabledReason: v.disabled ?? null })
+      .returning();
+    const locked = v.locked ?? true;
+    const [p] = await db
+      .insert(s.keyPosts)
+      .values({ memberId: ids[vanity], linkId: l.id, postNumber: num, status: v.status ?? "submitted", tiktokUrl: locked ? `https://www.tiktok.com/@${vanity}/video/${num}` : null, tiktokLocked: locked, submittedAt: locked ? v.made : null, createdAt: v.made })
+      .returning();
+    ids[`${vanity}/${num}`] = p.id;
+    links[`${vanity}/${num}`] = l.id;
+  };
+  let ext = 0;
+  const sale = async (slug: string | null, vanity: string, bottles: number, v: Record<string, unknown> = {}) => {
+    ext++;
+    const source = (v.source as string) ?? "shopify";
+    await db.insert(s.keyAttributedOrders).values({
+      source,
+      externalId: `t-${ext}`,
+      shopifyOrderId: source === "ulta_receipt" ? null : `59${ext}`,
+      memberId: ids[vanity],
+      postId: slug ? ids[slug] : null,
+      linkId: slug ? links[slug] : links[vanity],
+      matchedBy: source === "ulta_receipt" ? "receipt" : source === "adjustment" ? "refund" : "link",
+      netCents: bottles * BOTTLE,
+      bottles,
+      commissionCents: Math.round(bottles * BOTTLE * 0.15),
+      orderedAt: ago(3),
+      ...v,
+    });
+  };
+
+  await member(1, "jules");
+  await member(2, "dani");
+  const [payout] = await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "earnings", method: "paypal", cashCents: 100, status: "paid" }).returning();
+
+  await post("jules", 1, { made: ago(12) });
+  await post("jules", 2, { made: ago(10) });
+  await post("jules", 3, { made: ago(40), expired: true, status: "approved" });
+  await post("jules", 4, { made: ago(9), disabled: "disabled" });
+  await post("jules", 5, { made: ago(1), status: "draft", locked: false }); // untouched draft: not a post yet
+  await post("jules", 6, { made: ago(1), status: "draft", locked: false }); // draft that already sold
+  await post("jules", 7, { made: ago(6) });
+  await post("jules", 8, { made: ago(5) });
+  await post("dani", 1, { made: ago(4) });
+
+  // jules/1: two orders (one already paid), a receipt, a refund, plus a held and a rejected order that count nowhere.
+  await sale("jules/1", "jules", 3, { payoutId: payout.id });
+  await sale("jules/1", "jules", 2);
+  await sale("jules/1", "jules", 1, { source: "ulta_receipt" });
+  await sale("jules/1", "jules", -1, { source: "adjustment", netCents: -BOTTLE, commissionCents: -513 });
+  await sale("jules/1", "jules", 9, { status: "held" });
+  await sale("jules/1", "jules", 9, { status: "rejected" });
+  // jules/2: nothing. jules/3 (expired): one order. jules/4 (switched off by LBH): two receipts.
+  await sale("jules/3", "jules", 2);
+  await sale("jules/4", "jules", 1, { source: "ulta_receipt" });
+  await sale("jules/4", "jules", 1, { source: "ulta_receipt" });
+  await sale("jules/6", "jules", 1);
+  // jules/7: the clear best. jules/8: ties jules/1 on bottles (5) but earned less, so it sorts under it.
+  await sale("jules/7", "jules", 12);
+  await sale("jules/8", "jules", 5, { commissionCents: 100 });
+  // Main-link sales and another member's sales never land on these posts.
+  await sale(null, "jules", 30);
+  await sale("dani/1", "dani", 4);
+});
+
+after(async () => {
+  if (pg) await pg.close();
+});
+
+const numbers = (rows: Array<{ post: { postNumber: number } }>) => rows.map((r) => r.post.postNumber);
+
+test("per-post numbers are the Submit tracker's numbers for the same post", { skip }, async () => {
+  const { rows } = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 50, now: NOW });
+  assert.deepEqual(numbers(rows), [8, 7, 6, 4, 3, 2, 1]); // the untouched draft (5) is not a post yet
+  for (const r of rows) assert.deepEqual(r.stats, await svc.postStats(r.post.id), `post ${r.post.postNumber}`);
+  const one = rows.find((r) => r.post.postNumber === 1)!;
+  // 3 + 2 + 1 receipt − 1 refunded; held and rejected orders count nowhere.
+  assert.deepEqual(one.stats, { ordered: 2, receipts: 1, bottles: 5, cashCents: 1_539 + 1_026 + 513 - 513, anyPaid: true });
+  assert.deepEqual(one.split, { linkBottles: 4, receiptBottles: 1, linkCashCents: 2_052, receiptCashCents: 513 });
+  const zero = rows.find((r) => r.post.postNumber === 2)!;
+  assert.deepEqual(zero.stats, { ordered: 0, receipts: 0, bottles: 0, cashCents: 0, anyPaid: false });
+  const four = rows.find((r) => r.post.postNumber === 4)!;
+  assert.deepEqual(four.split, { linkBottles: 0, receiptBottles: 2, linkCashCents: 0, receiptCashCents: 1_026 });
+  for (const r of rows) {
+    assert.equal(r.split.linkBottles + r.split.receiptBottles, r.stats.bottles);
+    assert.equal(r.split.linkCashCents + r.split.receiptCashCents, r.stats.cashCents);
+  }
+});
+
+test("another member's posts and numbers never show", { skip }, async () => {
+  const { rows } = await posts.listMemberPostRows(ids.dani, { tab: "all", sort: "best", limit: 50, now: NOW });
+  assert.deepEqual(numbers(rows), [1]);
+  assert.equal(rows[0].stats.bottles, 4);
+  const none = await posts.listMemberPostRows("00000000-0000-4000-8000-000000000000", { tab: "all", sort: "best", now: NOW });
+  assert.deepEqual(none, { rows: [], more: false });
+});
+
+test("Best sorts by Bottles Sold and marks one top post; Newest sorts by post", { skip }, async () => {
+  const best = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "best", limit: 50, now: NOW });
+  assert.deepEqual(numbers(best.rows), [7, 1, 8, 4, 3, 6, 2]); // 1 and 8 tie on 5 bottles: 1 earned more. 4 and 3 tie on both: the newer post first
+  const flat = best.rows.map((r) => ({ postNumber: r.post.postNumber, bottles: r.stats.bottles, cashCents: r.stats.cashCents }));
+  assert.deepEqual(flat, [...flat].sort(comparePosts("best")));
+  assert.deepEqual(numbers(best.rows.filter((r) => r.best)), [7]);
+  assert.equal(bestPost(flat)?.postNumber, 7);
+  const newest = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 50, now: NOW });
+  assert.deepEqual(numbers(newest.rows.filter((r) => r.best)), [7]); // the marker does not move with the sort
+  // The marker is worked out before paging, so it is right even when only part of the list is loaded.
+  const page = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 2, now: NOW });
+  assert.deepEqual(numbers(page.rows), [8, 7]);
+  assert.equal(page.more, true);
+  assert.deepEqual(numbers(page.rows.filter((r) => r.best)), [7]);
+  const all = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 7, now: NOW });
+  assert.equal(all.more, false);
+});
+
+test("Live holds only links that still work; the rest are ended or expired", { skip }, async () => {
+  const all = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "new", limit: 50, now: NOW });
+  const state = Object.fromEntries(all.rows.map((r) => [r.post.postNumber, postLinkState(r.link, NOW)]));
+  assert.deepEqual(state, { 1: "live", 2: "live", 3: "expired", 4: "ended", 6: "live", 7: "live", 8: "live" });
+  const live = await posts.listMemberPostRows(ids.jules, { tab: "live", sort: "new", limit: 50, now: NOW });
+  assert.deepEqual(numbers(live.rows), numbers(all.rows.filter((r) => postLinkState(r.link, NOW) === "live")));
+  const sum = await posts.memberPostsSummary(ids.jules, NOW);
+  const add = (rows: typeof all.rows) => ({ count: rows.length, bottles: rows.reduce((t, r) => t + r.stats.bottles, 0), cashCents: rows.reduce((t, r) => t + r.stats.cashCents, 0) });
+  assert.deepEqual(sum, { live: add(live.rows), all: add(all.rows) });
+  assert.equal(sum.all.bottles, 5 + 2 + 2 + 1 + 12 + 5); // the 30 main-link bottles are not on a post
+});
+
+test("End link: only the owner, never the main code, safe to tap twice, sales stay", { skip }, async () => {
+  const linkRow = async (key: string) => (await db.select().from(s.keyLinks).where(require("drizzle-orm").eq(s.keyLinks.id, links[key])))[0];
+  const offCalls = (code: string) => shopifyLog.filter((l) => l.op === "deactivateDiscountCode" && l.detail === `mock-discount-${code}`).length;
+
+  // Someone else's post, a made-up id, and junk: nothing happens.
+  assert.deepEqual(await posts.endPostLink(ids.dani, ids["jules/7"], NOW), { ok: false, reason: "not_found" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, "00000000-0000-4000-8000-000000000000", NOW), { ok: false, reason: "not_found" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, "'; drop table key_links; --", NOW), { ok: false, reason: "not_found" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, undefined, NOW), { ok: false, reason: "not_found" });
+  assert.equal((await linkRow("jules/7")).disabledAt, null);
+
+  // Not live: expired, or switched off by Laurel Bath House.
+  assert.deepEqual(await posts.endPostLink(ids.jules, ids["jules/3"], NOW), { ok: false, reason: "not_live" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, ids["jules/4"], NOW), { ok: false, reason: "not_live" });
+
+  const before = await svc.postStats(ids["jules/7"]);
+  assert.deepEqual(await svc.resolveSlug("jules/7", NOW), { slug: "jules/7", code: "JULES7", active: true, expiresAt: (await linkRow("jules/7")).expiresAt });
+
+  // Two taps at once, then a third: one switch-off, every answer is "ended".
+  const [a, b] = await Promise.all([posts.endPostLink(ids.jules, ids["jules/7"], NOW), posts.endPostLink(ids.jules, ids["jules/7"], NOW)]);
+  const c = await posts.endPostLink(ids.jules, ids["jules/7"], NOW);
+  for (const r of [a, b, c]) assert.equal(r.ok && r.postNumber === 7 && r.code === "JULES7", true);
+  assert.equal([a, b, c].filter((r) => r.ok && r.changed).length, 1);
+  assert.equal(offCalls("JULES7"), 1);
+  const ended = await linkRow("jules/7");
+  assert.ok(ended.disabledAt);
+  assert.equal(ended.disabledReason, "member");
+  assert.equal(postLinkState(ended, NOW), "ended_by_you");
+  assert.equal(await svc.resolveSlug("jules/7", NOW), null); // the link stops resolving, like an admin disable
+  assert.deepEqual(await svc.postStats(ids["jules/7"]), before); // sales already made stay
+  assert.deepEqual(numbers((await posts.listMemberPostRows(ids.jules, { tab: "live", sort: "new", now: NOW })).rows), [8, 6, 2, 1]);
+
+  // The main link is untouched, and can never be ended here — even if a post row were pointed at it.
+  assert.equal((await linkRow("jules")).disabledAt, null);
+  await db.insert(s.keyPosts).values({ id: "00000000-0000-4000-8000-0000000000aa", memberId: ids.jules, linkId: links.jules, postNumber: 90, status: "submitted" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, "00000000-0000-4000-8000-0000000000aa", NOW), { ok: false, reason: "main" });
+  assert.deepEqual(await posts.resumePostLink(ids.jules, "00000000-0000-4000-8000-0000000000aa", NOW), { ok: false, reason: "main" });
+  // …and a post row pointed at another member's link reaches nothing.
+  await db.insert(s.keyPosts).values({ id: "00000000-0000-4000-8000-0000000000bb", memberId: ids.jules, linkId: links["dani/1"], postNumber: 91, status: "submitted" });
+  assert.deepEqual(await posts.endPostLink(ids.jules, "00000000-0000-4000-8000-0000000000bb", NOW), { ok: false, reason: "no_link" });
+  assert.equal((await linkRow("jules")).disabledAt, null);
+  assert.equal((await linkRow("dani/1")).disabledAt, null);
+  assert.equal(offCalls("JULES") + offCalls("DANI1"), 0);
+  await db.delete(s.keyPosts).where(require("drizzle-orm").inArray(s.keyPosts.postNumber, [90, 91]));
+});
+
+test("Turn back on: only your own End link, only before the code's end date, safe to tap twice", { skip }, async () => {
+  const { eq } = require("drizzle-orm");
+  const linkRow = async (key: string) => (await db.select().from(s.keyLinks).where(eq(s.keyLinks.id, links[key])))[0];
+  const onCalls = (code: string) => shopifyLog.filter((l) => l.op === "reactivateDiscountCode" && l.detail === `mock-discount-${code}`).length;
+
+  // jules/7 was ended by Jules in the test above.
+  assert.deepEqual(await posts.resumePostLink(ids.dani, ids["jules/7"], NOW), { ok: false, reason: "not_found" });
+  assert.deepEqual(await posts.resumePostLink(ids.jules, ids["jules/4"], NOW), { ok: false, reason: "not_yours" }); // switched off by LBH
+  assert.deepEqual(await posts.resumePostLink(ids.jules, ids["jules/3"], NOW), { ok: false, reason: "expired" });
+  assert.ok((await linkRow("jules/4")).disabledAt);
+  // Past the code's own end date there is nothing to turn back on.
+  const late = new Date(NOW.getTime() + 21 * DAY);
+  assert.deepEqual(await posts.resumePostLink(ids.jules, ids["jules/7"], late), { ok: false, reason: "expired" });
+  assert.ok((await linkRow("jules/7")).disabledAt);
+  assert.equal(onCalls("JULES7"), 0);
+
+  const [a, b] = await Promise.all([posts.resumePostLink(ids.jules, ids["jules/7"], NOW), posts.resumePostLink(ids.jules, ids["jules/7"], NOW)]);
+  const c = await posts.resumePostLink(ids.jules, ids["jules/7"], NOW);
+  for (const r of [a, b, c]) assert.equal(r.ok && r.postNumber === 7, true);
+  assert.equal([a, b, c].filter((r) => r.ok && r.changed).length, 1);
+  const on = await linkRow("jules/7");
+  assert.equal(on.disabledAt, null);
+  assert.equal(on.disabledReason, null);
+  assert.equal(postLinkState(on, NOW), "live");
+  assert.equal((await svc.resolveSlug("jules/7", NOW))?.code, "JULES7");
+  assert.deepEqual(numbers((await posts.listMemberPostRows(ids.jules, { tab: "live", sort: "new", now: NOW })).rows), [8, 7, 6, 2, 1]);
+  // It can be ended again afterwards.
+  const again = await posts.endPostLink(ids.jules, ids["jules/7"], NOW);
+  assert.equal(again.ok && again.changed, true);
+});
+
+test("a post by its number is only ever the member's own", { skip }, async () => {
+  assert.equal((await posts.memberPostByNumber(ids.jules, "3"))?.id, ids["jules/3"]);
+  assert.equal((await posts.memberPostByNumber(ids.dani, "3")), null);
+  assert.equal((await posts.memberPostByNumber(ids.dani, "1"))?.id, ids["dani/1"]);
+  for (const bad of ["", "abc", "3; drop", "-1", "1.5", undefined, null, "999999"]) assert.equal(await posts.memberPostByNumber(ids.jules, bad), null);
+});
