@@ -17,11 +17,11 @@ import {
   quarterOf,
   rankSellers,
   risingMembers,
-  shortDate,
   splitTopSellers,
   suggestedPoolCents,
   type LedgerGroup,
 } from "../src/lib/key/bonus";
+import { ruleDay } from "../src/lib/key/time";
 import { KEY_CONFIG } from "../src/lib/key/config";
 
 test("quarter boundaries; the bonus pays 3 days after the quarter ends", () => {
@@ -31,7 +31,7 @@ test("quarter boundaries; the bonus pays 3 days after the quarter ends", () => {
   assert.equal(q.end.toISOString(), "2027-01-01T00:00:00.000Z");
   assert.equal(KEY_CONFIG.quarterlyBonus.payDaysAfterQuarterEnd, 3);
   assert.equal(q.paysOn.toISOString().slice(0, 10), "2027-01-03"); // Dec 31 + 3 days
-  assert.equal(shortDate(q.paysOn), "Jan 3");
+  assert.equal(ruleDay(q.paysOn), "Jan 3");
   assert.equal(quarterOf(new Date("2026-02-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-04-03");
   assert.equal(quarterOf(new Date("2026-05-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-07-03");
   assert.equal(quarterOf(new Date("2026-08-10T00:00:00Z")).paysOn.toISOString().slice(0, 10), "2026-10-03");
@@ -212,7 +212,7 @@ test("eligibility: only members with a Bottle Sold in the quarter can share; a z
   assert.equal(KEY_CONFIG.quarterlyBonus.minBottlesToShare, 1);
   const { sellers } = creditedSellers(ledger);
   assert.deepEqual(eligibleSellers(sellers).map((x) => x.memberId), ["ana", "ben"]); // eve's only bottle was refunded
-  // Three members, one seller: the two who sold nothing get nothing even though the top 10 is far from full.
+  // Three members, one seller: the two who sold nothing get nothing even though the top group is far from full.
   const lonely = splitTopSellers(142_000, [
     { memberId: "seller", bottles: 1 },
     { memberId: "zero-a", bottles: 0 },

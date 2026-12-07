@@ -58,7 +58,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             {sp.err && <Notice tone="warn">{ERR[sp.err] ?? "Something went wrong. Try again."}</Notice>}
             <label className="k-cap k-label">
               TikTok or IG handle
-              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 15 }} type="text" name="handle" placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" required />
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="text" name="handle" placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" required />
             </label>
             <div className="grid grid-cols-2" role="radiogroup" aria-label="Where is that handle" style={{ gap: 8 }}>
               {[
@@ -75,7 +75,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             </div>
             <label className="k-cap k-label">
               Email
-              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 15 }} type="email" name="email" placeholder="you@email.com" autoComplete="email" required />
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="email" name="email" placeholder="you@email.com" autoComplete="email" required />
             </label>
             <div className="grid grid-cols-3" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>
               {[

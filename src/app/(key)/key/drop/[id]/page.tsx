@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BackLink, Cap, InfoDot, KeyShell, heroGradient } from "@/components/key/key-ui";
 import { scentImage } from "@/lib/key/config";
-import { shortDate } from "@/lib/key/bonus";
+import { keyDay } from "@/lib/key/time";
 import { requireKeyMember } from "@/lib/key/session";
 import { getDrop } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -60,7 +60,7 @@ export default async function DropPage({ params }: { params: Promise<{ id: strin
           <div className="grid grid-cols-2" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>
             <div className="flex flex-col" style={{ gap: 3 }}>
               <span className="k-cap k-cap-b">Closes</span>
-              <span style={{ fontSize: 13 }}>{drop.closesAt ? shortDate(drop.closesAt) : "Open"}</span>
+              <span style={{ fontSize: 13 }}>{drop.closesAt ? keyDay(drop.closesAt) : "Open"}</span>
             </div>
             <div className="flex flex-col" style={{ gap: 3 }}>
               <span className="k-cap k-cap-b">Where</span>

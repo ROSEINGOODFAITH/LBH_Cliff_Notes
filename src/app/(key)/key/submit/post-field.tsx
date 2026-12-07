@@ -8,7 +8,7 @@ const IG = /^(https?:\/\/)?(www\.|m\.)?(instagram\.com|facebook\.com|fb\.watch)\
 
 const bar: CSSProperties = { display: "flex", alignItems: "center", gap: 10, height: 52, boxSizing: "border-box", padding: "0 6px 0 14px", borderRadius: 14, transition: "all .25s ease" };
 const btn: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 40, border: 0, borderRadius: 10, fontSize: 13, fontWeight: 600, cursor: "pointer", flexShrink: 0, transition: "all .25s ease" };
-const field: CSSProperties = { flex: 1, minWidth: 0, height: 40, border: 0, background: "transparent", outline: "none", fontFamily: "inherit", fontSize: 15, textOverflow: "ellipsis" };
+const field: CSSProperties = { flex: 1, minWidth: 0, height: 40, border: 0, background: "transparent", outline: "none", fontFamily: "inherit", fontSize: 16, textOverflow: "ellipsis" };
 
 /**
  * One post-link bar: empty ("Paste") → pasted & valid (green, "Submit →") →

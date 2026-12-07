@@ -25,14 +25,14 @@ async function CodeUsage({ code }: { code: string }) {
       </div>
       <div className="flex justify-between a-dim" style={{ fontSize: 11 }}>
         <span>{u.days[0]?.day}</span>
-        <span>dashed line = normal ceiling ({KEY_CONFIG.leakProtection.spikeMultiplier}× the {KEY_CONFIG.leakProtection.trailingDays}-day average, never under {KEY_CONFIG.leakProtection.spikeMinDailyUses}/day)</span>
+        <span>days are UTC days, as the spike check counts them · dashed line = normal ceiling ({KEY_CONFIG.leakProtection.spikeMultiplier}× the {KEY_CONFIG.leakProtection.trailingDays}-day average, never under {KEY_CONFIG.leakProtection.spikeMinDailyUses}/day)</span>
         <span>{u.days[u.days.length - 1]?.day}</span>
       </div>
       <div style={{ overflowX: "auto" }}>
         <table>
           <thead>
             <tr>
-              <th>Day</th>
+              <th>Day (UTC)</th>
               <th className="a-num">Code only</th>
               <th className="a-num">With link</th>
               <th className="a-num">Normal up to</th>
