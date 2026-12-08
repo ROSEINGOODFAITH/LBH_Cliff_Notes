@@ -1,4 +1,5 @@
-import { getEnv, integrations } from "@/lib/env";
+import { getEnv } from "@/lib/env";
+import { shopifyConfigured as authConfigured, shopifyStoreDomain, withShopifyToken } from "@/lib/shopify-auth";
 
 /**
  * Shopify Admin API client with retry + exponential backoff and 429 Retry-After
@@ -19,7 +20,7 @@ export class ShopifyError extends Error {
 
 export class ShopifyNotConfiguredError extends ShopifyError {
   constructor() {
-    super("Shopify is not configured. Set SHOPIFY_STORE_DOMAIN and SHOPIFY_ADMIN_TOKEN.");
+    super("Shopify is not configured. Set SHOPIFY_STORE_DOMAIN plus either SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, or SHOPIFY_ADMIN_TOKEN.");
     this.name = "ShopifyNotConfiguredError";
   }
 }
@@ -49,11 +50,11 @@ async function withRetry<T>(fn: () => Promise<Response>, { retries = 4, baseDela
 
 function adminBase() {
   const env = getEnv();
-  if (!env.SHOPIFY_STORE_DOMAIN || !env.SHOPIFY_ADMIN_TOKEN) throw new ShopifyNotConfiguredError();
+  const domain = shopifyStoreDomain(env);
+  if (!domain || !authConfigured(env)) throw new ShopifyNotConfiguredError();
   return {
-    token: env.SHOPIFY_ADMIN_TOKEN,
-    rest: `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}`,
-    graphql: `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}/graphql.json`,
+    rest: `https://${domain}/admin/api/${env.SHOPIFY_API_VERSION}`,
+    graphql: `https://${domain}/admin/api/${env.SHOPIFY_API_VERSION}/graphql.json`,
   };
 }
 
@@ -63,20 +64,23 @@ export async function shopifyRest<T = unknown>(
   init: RequestInit = {},
   retry?: RetryOpts,
 ): Promise<T> {
-  const { token, rest } = adminBase();
-  const res = await withRetry(
-    () =>
-      fetch(`${rest}${path}`, {
-        ...init,
-        headers: {
-          "X-Shopify-Access-Token": token,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...(init.headers ?? {}),
-        },
-        cache: "no-store",
-      }),
-    retry,
+  const { rest } = adminBase();
+  // The token comes from shopify-auth (admin token or Dev Dashboard app); a 401 on the app's token refreshes it once.
+  const res = await withShopifyToken((token) =>
+    withRetry(
+      () =>
+        fetch(`${rest}${path}`, {
+          ...init,
+          headers: {
+            "X-Shopify-Access-Token": token,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            ...(init.headers ?? {}),
+          },
+          cache: "no-store",
+        }),
+      retry,
+    ),
   );
   const text = await res.text();
   if (!res.ok) throw new ShopifyError(`Shopify REST ${res.status}`, res.status, text.slice(0, 500));
@@ -89,20 +93,22 @@ export async function shopifyGraphQL<T = unknown>(
   variables?: Record<string, unknown>,
   retry?: RetryOpts,
 ): Promise<T> {
-  const { token, graphql } = adminBase();
-  const res = await withRetry(
-    () =>
-      fetch(graphql, {
-        method: "POST",
-        headers: {
-          "X-Shopify-Access-Token": token,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ query, variables }),
-        cache: "no-store",
-      }),
-    retry,
+  const { graphql } = adminBase();
+  const res = await withShopifyToken((token) =>
+    withRetry(
+      () =>
+        fetch(graphql, {
+          method: "POST",
+          headers: {
+            "X-Shopify-Access-Token": token,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ query, variables }),
+          cache: "no-store",
+        }),
+      retry,
+    ),
   );
   const text = await res.text();
   if (!res.ok) throw new ShopifyError(`Shopify GraphQL ${res.status}`, res.status, text.slice(0, 500));
@@ -144,12 +150,9 @@ interface ShopifyRawOrder {
   discount_codes?: { code: string }[];
 }
 
+/** Domain + (admin token or Dev Dashboard client ID/secret) set. Never throws. */
 export function shopifyConfigured(): boolean {
-  try {
-    return integrations.shopify();
-  } catch {
-    return false;
-  }
+  return authConfigured();
 }
 
 /** Local/test guard — when set, every Shopify write returns a mock, no network. */

@@ -61,10 +61,15 @@ test("parseShopCheck: shop + scopes, GraphQL errors, empty answer", () => {
 
 test("missingEnvReason / httpReason / networkReason: one plain line, never the token", () => {
   assert.equal(missingEnvReason({ domain: "x.myshopify.com", token: "shpat_secret" }), null);
-  assert.match(missingEnvReason({ domain: "", token: "" })!, /SHOPIFY_STORE_DOMAIN and SHOPIFY_ADMIN_TOKEN are not set/);
-  assert.match(missingEnvReason({ domain: "x.myshopify.com", token: " " })!, /^SHOPIFY_ADMIN_TOKEN is not set/);
-  assert.match(missingEnvReason({ domain: "https://x.myshopify.com/", token: "t" })!, /no https/);
+  assert.equal(missingEnvReason({ domain: "x.myshopify.com", clientId: "id", clientSecret: "sec" }), null);
+  assert.equal(missingEnvReason({ domain: "https://x.myshopify.com/", token: "t" }), null); // normalized, not refused
+  assert.equal(missingEnvReason({ domain: "", token: "" }), "Shopify isn't set up in Vercel: add SHOPIFY_STORE_DOMAIN plus either SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (new Dev Dashboard app) or SHOPIFY_ADMIN_TOKEN (old custom app).");
+  assert.match(missingEnvReason({ domain: "x.myshopify.com", token: " " })!, /^Shopify isn't set up in Vercel/);
+  assert.match(missingEnvReason({ domain: "x.myshopify.com", clientId: "id" })!, /^SHOPIFY_CLIENT_SECRET is not set in Vercel \(it goes with SHOPIFY_CLIENT_ID\)\.$/);
+  assert.match(missingEnvReason({ domain: "", clientSecret: "sec" })!, /^SHOPIFY_CLIENT_ID is not set.*SHOPIFY_STORE_DOMAIN/);
+  assert.match(missingEnvReason({ domain: "", clientId: "id", clientSecret: "sec" })!, /^SHOPIFY_STORE_DOMAIN is not set/);
   assert.ok(!String(missingEnvReason({ domain: "", token: "shpat_secret" })).includes("shpat_secret"));
+  assert.ok(!String(missingEnvReason({ domain: "", clientId: "the-id", clientSecret: "the-secret" })).includes("the-secret"));
   assert.match(httpReason(401), /401/);
   assert.match(httpReason(404), /SHOPIFY_STORE_DOMAIN/);
   assert.match(httpReason(503), /503/);

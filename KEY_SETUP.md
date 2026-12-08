@@ -60,7 +60,7 @@ Home strip, My Card) show counts and dollars only: "2 of 5" and the $200 in-stor
    `key_*` tables (adds tables and columns, drops the old 2×/kicker columns and the old pool
    table). Nothing outside `key_*` changes.
 2. **Shopify and the receipt reader go live on deploy if their keys are already set.**
-   CLIFF NOTES already uses `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN` and
+   CLIFF NOTES already uses `SHOPIFY_STORE_DOMAIN` + the Shopify sign-in (see "Connecting Shopify") and
    `ANTHROPIC_API_KEY`. With those present, The Key will create real discount codes when a
    member gets their code or a post link, and will read receipt photos with Claude.
    To keep everything on mocks until you're ready, set **`KEY_MOCK=1`**.
@@ -83,7 +83,7 @@ default, and always in tests). The Command Center shows which is which at the bo
 | Integration | Live when | Until then (mock) |
 |---|---|---|
 | Shopify order + refund webhooks | `SHOPIFY_WEBHOOK_SECRET` | Webhook returns 503, so no sales are attributed |
-| Shopify discount codes (creator + per-post, 10% off; disable / rotate) | `SHOPIFY_STORE_DOMAIN` + `SHOPIFY_ADMIN_TOKEN` | Code is saved in the app only. Codes list says "mock" / "not yet" |
+| Shopify discount codes (creator + per-post, 10% off; disable / rotate) | `SHOPIFY_STORE_DOMAIN` + either `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`, or `SHOPIFY_ADMIN_TOKEN` | Code is saved in the app only. Codes list says "mock" / "not yet" |
 | Draft order for a scent or a VIP box | same Shopify vars (+ optional `KEY_GIFT_BOX_VARIANT_ID` for the box; a scent uses the variant ID saved with it in "This month's scents") | No draft order, nothing created in Shopify. Ship from the Ship list and mark sent |
 | Store credit payouts | same Shopify vars **and** live payouts on | Item is "ready — pay by hand" |
 | PayPal + Venmo payouts | `KEY_PAYOUTS_LIVE=true` + `PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET` | Every item is "ready — pay by hand" |
@@ -112,7 +112,9 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
 | `KEY_CLERK_INVITE` | `off` = approval links use the normal sign-up (Clerk asks for a code). Anything else (or unset) = the emailed link carries a Clerk invitation, so no code is asked |
 | `KEY_ALERT_EMAIL` | Where the quarter-end alert goes. Owner only: it shows the 5% and every share. Optional: if empty it goes to the first email in `teamEmails` in `brand.config.ts`. Several addresses can be separated by commas |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
-| `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_TOKEN` | Already set. The token also needs: `write_discounts`, `write_draft_orders`, `read_customers`, `write_customers`, `write_store_credit_account_transactions` |
+| `SHOPIFY_STORE_DOMAIN` | `laurelbathhouse.myshopify.com` (just `laurelbathhouse` works too) |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | The new way to sign in: a Shopify Dev Dashboard app. See "Connecting Shopify" below |
+| `SHOPIFY_ADMIN_TOKEN` | The old way: a `shpat_` token from an admin-created custom app. If set, it wins over the client ID/secret. Needs the same scopes |
 | `KEY_GIFT_BOX_VARIANT_ID` | Shopify variant id of the LBH TRAVELER GIFT BOX (the VIP Ulta box). Optional |
 | `KEY_PAYOUTS_LIVE` | Must be exactly `true` for money to move |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | PayPal app with **Payouts** enabled (covers PayPal and Venmo) |
@@ -122,6 +124,27 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
 | `KEY_INSTAGRAM_OEMBED_TOKEN` | Meta app token with oEmbed Read. Optional |
 | `KEY_AD_CHECK` | `off` to disable the automatic #ad check |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob, for receipt and Lounge photos |
+
+### Connecting Shopify (new Dev Dashboard app)
+
+Shopify no longer lets you make the old admin custom apps (the `shpat_` token). The new way:
+
+1. Go to the Shopify **Dev Dashboard** → **Create app**.
+2. Pick the scopes: `write_discounts`, `write_draft_orders`, `write_customers`,
+   `write_store_credit_account_transactions`, `read_orders`.
+3. **Release** that version.
+4. **Install** the app on the laurelbathhouse store.
+5. Open the app's **Settings** and copy the **Client ID** and **Client secret**.
+6. In Vercel → Settings → Environment Variables, add `SHOPIFY_CLIENT_ID` and
+   `SHOPIFY_CLIENT_SECRET` (keep `SHOPIFY_STORE_DOMAIN`). If an old `SHOPIFY_ADMIN_TOKEN` is
+   still there it wins, so remove it to use the new app.
+7. **Redeploy**, then open Back Room → **Check Shopify**. It should say "Signed in with the
+   Dev Dashboard app" and show a ✓ for each scope.
+
+The app gets its own token from Shopify (good for about a day) and renews it by itself.
+If the check says Shopify turned down the client ID/secret, re-copy both values and make sure
+the app is installed on the store. `shop_not_permitted` means the app and the store are not in
+the same Dev Dashboard organization.
 
 ## 3. Migrations
 

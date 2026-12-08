@@ -4,7 +4,7 @@
  * when KEY_MOCK=1). See KEY_SETUP.md for the env vars per adapter.
  *
  *  storage  → Vercel Blob (BLOB_READ_WRITE_TOKEN)                    | in-memory mock
- *  shopify  → Admin GraphQL (SHOPIFY_STORE_DOMAIN + _ADMIN_TOKEN)    | mock
+ *  shopify  → Admin GraphQL (SHOPIFY_STORE_DOMAIN + _CLIENT_ID/_SECRET or _ADMIN_TOKEN) | mock
  *  payouts  → PayPal Payouts (KEY_PAYOUTS_LIVE=true + PAYPAL_CLIENT_*) | "ready — pay by hand"
  *  ocr      → Claude vision (ANTHROPIC_API_KEY)                      | manual fields
  *  adcheck  → TikTok oEmbed (public) / Instagram (token)             | manual
@@ -28,6 +28,7 @@ import { payoutsLive } from "./adapters/payouts";
 import { instagramCheckConfigured } from "./adapters/adcheck";
 import { keyEmailLive } from "./adapters/email";
 import { clerkInviteLive } from "./adapters/clerk-invite";
+import { shopifyConfigured } from "../shopify-auth";
 
 /** What is live right now — shown on the admin Command Center. */
 export function adapterStatus() {
@@ -35,7 +36,7 @@ export function adapterStatus() {
   return {
     mock,
     storage: !mock && envSet("BLOB_READ_WRITE_TOKEN"),
-    shopify: !mock && envSet("SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"),
+    shopify: !mock && shopifyConfigured(),
     payouts: payoutsLive(),
     ocr: !mock && envSet("ANTHROPIC_API_KEY"),
     tiktokAdCheck: !mock && process.env.KEY_AD_CHECK !== "off",

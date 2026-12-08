@@ -45,6 +45,8 @@ export function evaluateScopes(granted: readonly string[]): ScopeResult[] {
 export interface ShopifyCheck {
   /** The token reached the store and Shopify answered. */
   connected: boolean;
+  /** Which sign-in is set: the Dev Dashboard app (client ID/secret) or an old admin token. Never a value. */
+  authMethod: "client_credentials" | "admin_token" | null;
   shopName: string | null;
   shopDomain: string | null;
   /** One line, why it did not connect (null when connected). Never contains the token. */
@@ -62,15 +64,25 @@ export interface ShopifyCheck {
 
 export const SHOP_CHECK_QUERY = `query KeyShopifyCheck { shop { name myshopifyDomain } currentAppInstallation { accessScopes { handle } } }`;
 
-/** The env vars the check needs, missing ones named in plain English (or null when all are set). */
-export function missingEnvReason(env: { domain?: string | null; token?: string | null }): string | null {
-  const missing = [!env.domain?.trim() && "SHOPIFY_STORE_DOMAIN", !env.token?.trim() && "SHOPIFY_ADMIN_TOKEN"].filter(Boolean) as string[];
-  if (!missing.length) {
-    const d = env.domain!.trim();
-    if (/^https?:\/\//i.test(d) || d.includes("/")) return "SHOPIFY_STORE_DOMAIN should be just the store address, like your-store.myshopify.com (no https:// and no slashes).";
-    return null;
+export const SHOPIFY_NOT_SET_UP = "Shopify isn't set up in Vercel: add SHOPIFY_STORE_DOMAIN plus either SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (new Dev Dashboard app) or SHOPIFY_ADMIN_TOKEN (old custom app).";
+
+/**
+ * The env vars the check needs, in plain English (null when Shopify can sign in).
+ * Needs the store domain plus either an admin token or a client ID + secret.
+ * Values are only tested for being there: never put in the message.
+ */
+export function missingEnvReason(env: { domain?: string | null; token?: string | null; clientId?: string | null; clientSecret?: string | null }): string | null {
+  const has = (v?: string | null) => Boolean(v?.trim());
+  const creds = has(env.token) || (has(env.clientId) && has(env.clientSecret));
+  if (has(env.domain) && creds) return null;
+  // Half of the Dev Dashboard pair: name the missing half.
+  if (!has(env.token) && has(env.clientId) !== has(env.clientSecret)) {
+    const half = has(env.clientId) ? "SHOPIFY_CLIENT_SECRET" : "SHOPIFY_CLIENT_ID";
+    const other = has(env.clientId) ? "SHOPIFY_CLIENT_ID" : "SHOPIFY_CLIENT_SECRET";
+    return `${half} is not set in Vercel (it goes with ${other})${has(env.domain) ? "" : ", and neither is SHOPIFY_STORE_DOMAIN"}.`;
   }
-  return `${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} not set in Vercel.`;
+  if (creds) return "SHOPIFY_STORE_DOMAIN is not set in Vercel (like laurelbathhouse.myshopify.com).";
+  return SHOPIFY_NOT_SET_UP;
 }
 
 /** An HTTP status that is not 200 → one line. */
@@ -110,11 +122,12 @@ export function networkReason(e: unknown, timeoutMs: number): string {
 }
 
 /** Put the pieces together into what the card shows. */
-export function buildCheck(p: { connected: boolean; shopName: string | null; shopDomain: string | null; scopes: string[]; reason: string | null; testMode: boolean; webhookSecretSet: boolean; apiVersion: string }): ShopifyCheck {
+export function buildCheck(p: { connected: boolean; shopName: string | null; shopDomain: string | null; scopes: string[]; reason: string | null; testMode: boolean; webhookSecretSet: boolean; apiVersion: string; authMethod?: ShopifyCheck["authMethod"] }): ShopifyCheck {
   const scopes = evaluateScopes(p.connected ? p.scopes : []);
   const ok = (s: NeededScope) => scopes.some((r) => r.scope === s && r.ok);
   return {
     connected: p.connected,
+    authMethod: p.authMethod ?? null,
     shopName: p.shopName,
     shopDomain: p.shopDomain,
     reason: p.connected ? null : (p.reason ?? "Not connected."),

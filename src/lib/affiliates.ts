@@ -86,7 +86,7 @@ export async function activateAffiliate(affiliateId: string): Promise<{ ok: bool
   if (!aff) return { ok: false, message: "Affiliate not found." };
   if (aff.status === "active" && aff.shopifyDiscountId) return { ok: true, message: `Already active (${aff.discountCode}).` };
   if (!shopifyConfigured())
-    return { ok: false, message: "Shopify isn't configured — add SHOPIFY_ADMIN_TOKEN + SHOPIFY_STORE_DOMAIN." };
+    return { ok: false, message: "Shopify isn't configured — add SHOPIFY_STORE_DOMAIN plus SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (or SHOPIFY_ADMIN_TOKEN)." };
 
   const pct = Number(aff.commissionPct ?? DEFAULT_COMMISSION);
   try {

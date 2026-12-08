@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shopifyConfigured } from "./shopify-auth";
 
 /**
  * Server-only environment schema. NEVER import this into a client component.
@@ -21,7 +22,9 @@ const envSchema = z.object({
 
   // ---- Shopify Admin ----
   SHOPIFY_STORE_DOMAIN: z.string().min(1).optional(),
-  SHOPIFY_ADMIN_TOKEN: z.string().min(1).optional(),
+  SHOPIFY_ADMIN_TOKEN: z.string().min(1).optional(), // old admin-created custom app (shpat_)
+  SHOPIFY_CLIENT_ID: z.string().min(1).optional(), // Dev Dashboard app (client credentials grant)
+  SHOPIFY_CLIENT_SECRET: z.string().min(1).optional(),
   SHOPIFY_API_VERSION: z.string().default("2025-10"),
 
   // ---- Email: Gmail API for send + receive (P2) ----
@@ -88,8 +91,7 @@ export function getEnv(): Env {
 /** Is a given external integration fully configured? Drives empty states. */
 export const integrations = {
   shopify(): boolean {
-    const e = getEnv();
-    return Boolean(e.SHOPIFY_STORE_DOMAIN && e.SHOPIFY_ADMIN_TOKEN);
+    return shopifyConfigured(getEnv());
   },
   modash(): boolean {
     return Boolean(getEnv().MODASH_API_KEY);

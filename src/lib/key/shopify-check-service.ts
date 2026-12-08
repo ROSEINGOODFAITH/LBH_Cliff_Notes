@@ -2,8 +2,10 @@
  * The Back Room's Shopify check and "Make codes real" (server only).
  *
  * The check is read-only and runs even in test mode (KEY_MOCK=1): it asks
- * Shopify who the token belongs to and which scopes it has. The token is only
- * ever sent to Shopify in the request header — never logged, returned or shown.
+ * Shopify who the token belongs to and which scopes it has. The token (an admin
+ * token, or one traded for the Dev Dashboard app's client ID/secret — see
+ * src/lib/shopify-auth.ts) is only ever sent to Shopify in the request header —
+ * never logged, returned or shown.
  *
  * "Make codes real" creates the real Shopify discount for every live link that
  * still holds a pretend (mock) id or none, through the real adapter with the
@@ -16,34 +18,51 @@ import { db } from "@/db";
 import { keyLinks } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { adminGraphqlUrl, envSet, findDiscountByCode, keyMockMode, keyShopify, shopifyApiVersion } from "./adapters";
-import { buildCheck, httpReason, madeByTheKey, missingEnvReason, networkReason, parseShopCheck, pickLinksNeedingRealCodes, SHOP_CHECK_QUERY, type RealCodeNeed, type ShopifyCheck } from "./shopify-check";
+import { buildCheck, httpReason, madeByTheKey, missingEnvReason, networkReason, parseShopCheck, pickLinksNeedingRealCodes, SHOP_CHECK_QUERY, SHOPIFY_NOT_SET_UP, type RealCodeNeed, type ShopifyCheck } from "./shopify-check";
+import { ShopifyAuthError, shopifyAuthMethod, shopifyStoreDomain, withShopifyToken } from "../shopify-auth";
 
 const CHECK_TIMEOUT_MS = 8_000;
 
 export async function runShopifyCheck(): Promise<ShopifyCheck> {
-  const base = { testMode: keyMockMode(), webhookSecretSet: envSet("SHOPIFY_WEBHOOK_SECRET"), apiVersion: shopifyApiVersion() };
-  const domain = process.env.SHOPIFY_STORE_DOMAIN ?? "";
-  const token = process.env.SHOPIFY_ADMIN_TOKEN ?? "";
-  const missing = missingEnvReason({ domain, token });
-  if (missing) return buildCheck({ ...base, connected: false, shopName: null, shopDomain: null, scopes: [], reason: missing });
+  const authMethod = shopifyAuthMethod();
+  const base = { testMode: keyMockMode(), webhookSecretSet: envSet("SHOPIFY_WEBHOOK_SECRET"), apiVersion: shopifyApiVersion(), authMethod };
+  const fail = (reason: string) => buildCheck({ ...base, connected: false, shopName: null, shopDomain: null, scopes: [], reason });
+  const missing = missingEnvReason({
+    domain: process.env.SHOPIFY_STORE_DOMAIN,
+    token: process.env.SHOPIFY_ADMIN_TOKEN,
+    clientId: process.env.SHOPIFY_CLIENT_ID,
+    clientSecret: process.env.SHOPIFY_CLIENT_SECRET,
+  });
+  const domain = shopifyStoreDomain();
+  if (missing || !domain) return fail(missing ?? SHOPIFY_NOT_SET_UP);
 
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), CHECK_TIMEOUT_MS);
   try {
-    const res = await fetch(adminGraphqlUrl(domain), {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-shopify-access-token": token.trim() },
-      body: JSON.stringify({ query: SHOP_CHECK_QUERY }),
-      cache: "no-store",
-      signal: ctl.signal,
-    });
-    if (!res.ok) return buildCheck({ ...base, connected: false, shopName: null, shopDomain: null, scopes: [], reason: httpReason(res.status) });
+    // Fresh token each check, so scopes changed in Shopify show up right away.
+    const res = await withShopifyToken(
+      async (token) => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), CHECK_TIMEOUT_MS);
+        try {
+          return await fetch(adminGraphqlUrl(domain), {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-shopify-access-token": token },
+            body: JSON.stringify({ query: SHOP_CHECK_QUERY }),
+            cache: "no-store",
+            signal: ctl.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      { forceRefresh: authMethod === "client_credentials" },
+    );
+    if (!res.ok) return fail(httpReason(res.status));
     const json: unknown = await res.json().catch(() => null);
     return buildCheck({ ...base, ...parseShopCheck(json) });
   } catch (e) {
-    return buildCheck({ ...base, connected: false, shopName: null, shopDomain: null, scopes: [], reason: networkReason(e, CHECK_TIMEOUT_MS) });
-  } finally {
-    clearTimeout(timer);
+    // Token-request failures already read as one plain line, without the secret.
+    if (e instanceof ShopifyAuthError) return fail(e.message);
+    return fail(networkReason(e, CHECK_TIMEOUT_MS));
   }
 }
 
@@ -88,9 +107,9 @@ export async function makeCodesReal(now = new Date()): Promise<MakeRealResult> {
   const refuse = (refused: string): MakeRealResult => ({ ok: false, refused, outcomes: [], left: 0 });
   if (keyMockMode()) return refuse("Test mode is on, so codes stay pretend. Turn KEY_MOCK off in Vercel first.");
   const shopify = keyShopify();
-  if (!shopify.live) return refuse("Shopify is not connected (SHOPIFY_STORE_DOMAIN / SHOPIFY_ADMIN_TOKEN).");
+  if (!shopify.live) return refuse(SHOPIFY_NOT_SET_UP);
   const check = await runShopifyCheck();
-  if (!check.canMakeCodes) return refuse(check.connected ? "The Shopify token is missing write_discounts." : `Shopify check failed: ${check.reason}`);
+  if (!check.canMakeCodes) return refuse(check.connected ? "The Shopify app is missing write_discounts." : `Shopify check failed: ${check.reason}`);
 
   const list = await linksNeedingRealCodes(now);
   const started = Date.now();

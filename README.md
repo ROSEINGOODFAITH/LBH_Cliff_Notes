@@ -34,10 +34,10 @@ Every secret is server-side (env vars). Nothing is committed. Fill `.env.local` 
    `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Add your team emails to
    `brand.config.ts → teamEmails`. For extra safety set Clerk → **Restrictions → Allowlist**
    so only your team can create accounts.
-3. **Shopify Admin token** — in Shopify admin → Settings → Apps → *Develop apps* → create a
-   custom app with `read_orders` (and later `write_price_rules`, `write_discounts` for P3).
-   Put the Admin API access token in `SHOPIFY_ADMIN_TOKEN` and your `*.myshopify.com` handle
-   in `SHOPIFY_STORE_DOMAIN`.
+3. **Shopify** — make an app in the Shopify Dev Dashboard, install it on the store, and put its
+   Client ID / Client secret in `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`, with your
+   `*.myshopify.com` handle in `SHOPIFY_STORE_DOMAIN` (steps and scopes: KEY_SETUP.md →
+   "Connecting Shopify"). An old custom-app token in `SHOPIFY_ADMIN_TOKEN` still works.
 
 ### Added in later phases
 - **Modash** (`MODASH_API_KEY`) — P1 creator data. Discovery shows an empty state until set.

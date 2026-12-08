@@ -42,7 +42,8 @@ export default async function AffiliatesPage() {
         {!shopifyOn && (
           <div className="rounded-md border border-border bg-secondary/40 px-4 py-2 text-xs text-muted-foreground">
             Shopify isn&apos;t configured — code activation &amp; order sync are disabled. Add{" "}
-            <code>SHOPIFY_ADMIN_TOKEN</code> + <code>SHOPIFY_STORE_DOMAIN</code>.
+            <code>SHOPIFY_STORE_DOMAIN</code> plus <code>SHOPIFY_CLIENT_ID</code> + <code>SHOPIFY_CLIENT_SECRET</code>{" "}
+            (or <code>SHOPIFY_ADMIN_TOKEN</code>).
           </div>
         )}
 

@@ -3,6 +3,7 @@ import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { linksNeedingRealCodes, runShopifyCheck } from "@/lib/key/shopify-check-service";
 import type { ShopifyCheck } from "@/lib/key/shopify-check";
+import { shopifyAuthLabel } from "@/lib/shopify-auth";
 import { makeCodesRealAction } from "../actions";
 import { Card, KeyAdminShell, day } from "../admin-shell";
 
@@ -27,7 +28,10 @@ const Row = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
 /** What to do next, in one line. */
 function nextStep(c: ShopifyCheck, pending: number): string {
   if (!c.connected) return "Fix the line above in Vercel (Settings → Environment Variables), redeploy, then check again.";
-  if (!c.allScopes) return "Add the missing scopes to the app in Shopify (Settings → Apps → Develop apps → your app → Admin API scopes), reinstall it, put the new token in SHOPIFY_ADMIN_TOKEN, then check again.";
+  if (!c.allScopes)
+    return c.authMethod === "client_credentials"
+      ? "Add the missing scopes to the app in the Shopify Dev Dashboard (your app → Versions → new version), release it, approve the update on the store if Shopify asks, then check again."
+      : "Add the missing scopes to the app in Shopify (Settings → Apps → Develop apps → your app → Admin API scopes), reinstall it, put the new token in SHOPIFY_ADMIN_TOKEN, then check again.";
   if (c.testMode) return `All good. When you are ready for real codes, set KEY_MOCK to 0 (or remove it) in Vercel and redeploy${pending ? `, then come back here and press “Make codes real”` : ""}.`;
   return pending ? "Live. Press “Make codes real” below so the pretend codes work at checkout." : "Live. Every live code is real.";
 }
@@ -40,7 +44,7 @@ export default async function ShopifyPage({ searchParams }: { searchParams: Prom
   const pretend = pending.filter((l) => l.need === "pretend").length;
   const missing = pending.length - pretend;
   const canRun = !check.testMode && check.canMakeCodes && pending.length > 0;
-  const why = check.testMode ? "Test mode is on: turn KEY_MOCK off first" : !check.connected ? "Shopify is not connected" : !check.canMakeCodes ? "The token is missing write_discounts" : !pending.length ? "Nothing to do" : "Makes each code in Shopify";
+  const why = check.testMode ? "Test mode is on: turn KEY_MOCK off first" : !check.connected ? "Shopify is not connected" : !check.canMakeCodes ? "The Shopify app is missing write_discounts" : !pending.length ? "Nothing to do" : "Makes each code in Shopify";
 
   return (
     <KeyAdminShell active="/key-admin/shopify" eyebrow="Shopify" msg={sp.msg} title={<>Shopify <span className="k-it">check.</span></>}>
@@ -59,6 +63,13 @@ export default async function ShopifyPage({ searchParams }: { searchParams: Prom
                 </>
               )}
             </Row>
+            {check.authMethod ? (
+              <Row ok={check.connected}>
+                {check.connected
+                  ? shopifyAuthLabel(check.authMethod)
+                  : `Trying to sign in with ${check.authMethod === "client_credentials" ? "the Dev Dashboard app (client ID + secret)" : "an admin token"}`}
+              </Row>
+            ) : null}
           </ul>
 
           <div className="a-line flex flex-col" style={{ gap: 8, paddingTop: 12 }}>

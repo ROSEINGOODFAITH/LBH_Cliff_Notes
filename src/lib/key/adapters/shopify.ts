@@ -1,6 +1,7 @@
 /**
  * Shopify Admin GraphQL adapter for The Key.
- * REAL: when SHOPIFY_STORE_DOMAIN + SHOPIFY_ADMIN_TOKEN are set. MOCK otherwise.
+ * REAL: when SHOPIFY_STORE_DOMAIN + (SHOPIFY_CLIENT_ID/_SECRET or SHOPIFY_ADMIN_TOKEN) are set
+ * (see src/lib/shopify-auth.ts). MOCK otherwise.
  *
  *  - create the creator's discount code and per-post codes (10% off, per-post expiry)
  *  - deactivate a code (disable / rotate / a creator ending a post's link) and turn it back on
@@ -12,7 +13,8 @@
  */
 import { KEY_CONFIG } from "../config";
 import { centsToDecimal } from "../money";
-import { envSet, keyMockMode, timedFetch } from "./mode";
+import { normalizeShopDomain, shopifyConfigured, shopifyStoreDomain, withShopifyToken } from "../../shopify-auth";
+import { keyMockMode, timedFetch } from "./mode";
 
 export interface GqlRequest {
   query: string;
@@ -361,24 +363,29 @@ export function shopifyApiVersion(): string {
   return process.env.SHOPIFY_API_VERSION?.trim() || "2025-10";
 }
 
-/** The Admin GraphQL endpoint for a store domain (as SHOPIFY_STORE_DOMAIN holds it: your-store.myshopify.com). */
+/** The Admin GraphQL endpoint for a store domain (your-store.myshopify.com; a bare handle or https:// is forgiven). */
 export function adminGraphqlUrl(domain: string, version: string = shopifyApiVersion()): string {
-  return `https://${domain.trim()}/admin/api/${version}/graphql.json`;
+  return `https://${normalizeShopDomain(domain) ?? domain.trim()}/admin/api/${version}/graphql.json`;
 }
 
 async function gql(req: GqlRequest): Promise<unknown> {
-  const domain = process.env.SHOPIFY_STORE_DOMAIN!.trim();
-  let last: Response | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    last = await timedFetch(adminGraphqlUrl(domain), {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-shopify-access-token": process.env.SHOPIFY_ADMIN_TOKEN!.trim() },
-      body: JSON.stringify(req),
-    });
-    if (last.status !== 429 && last.status < 500) break;
-    await new Promise((r) => setTimeout(r, 600 * 2 ** attempt));
-  }
-  if (!last || !last.ok) return { errors: `Shopify HTTP ${last?.status ?? "error"}` };
+  const domain = shopifyStoreDomain();
+  if (!domain) return { errors: "SHOPIFY_STORE_DOMAIN is not set." };
+  // Token from shopify-auth (admin token or Dev Dashboard app). A 401 on the app's token refreshes it once.
+  const last = await withShopifyToken(async (token) => {
+    let res: Response | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      res = await timedFetch(adminGraphqlUrl(domain), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-shopify-access-token": token },
+        body: JSON.stringify(req),
+      });
+      if (res.status !== 429 && res.status < 500) break;
+      await new Promise((r) => setTimeout(r, 600 * 2 ** attempt));
+    }
+    return res!;
+  });
+  if (!last.ok) return { errors: `Shopify HTTP ${last.status}` };
   return last.json();
 }
 
@@ -448,6 +455,6 @@ export const realShopify: KeyShopifyAdapter = {
 };
 
 export function keyShopify(): KeyShopifyAdapter {
-  if (keyMockMode() || !envSet("SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN")) return mockShopify;
+  if (keyMockMode() || !shopifyConfigured()) return mockShopify;
   return realShopify;
 }
