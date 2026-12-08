@@ -21,6 +21,7 @@ import { SENT_BY_HAND } from "./approval";
 import { KEY_CONFIG } from "./config";
 import { parseHandleInput } from "./handles";
 import { parseRatePercent, rateLabel } from "./rates";
+import { STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
 import { codeFor, validateVanity, vanityCandidates } from "./vanity";
 import type { KeyEmailAdapter } from "./adapters/email";
 
@@ -284,6 +285,8 @@ export interface PrebuiltStore {
 
 export interface AddPrebuiltDeps {
   store: PrebuiltStore;
+  /** Is the word taken on laurelbathhouse.com (a real page or a Shopify URL redirect)? Left out = not checked. */
+  storefrontTaken?(word: string): Promise<boolean>;
   /** The normal approval: make the one-time link and (unless emailNow is off) email it. */
   approve(waitlistId: string, expectedInviteId: string | null, emailNow: boolean): Promise<{ ok: true; inviteId: string; email: "sent" | "failed" | "unchanged" } | { ok: false }>;
 }
@@ -317,9 +320,10 @@ export async function addPrebuilt(input: PrebuiltInput, by: string, deps: AddPre
     const owner = await store.wordOwner(word, input.email);
     // The lookup leaves out this person's own entry, so their own code may spell their word (MIRAGLOW ↔ miraglow).
     if (owner) errors.push(`The link word “${word}” is taken (${owner.label}). Pick another.`);
+    else if (await deps.storefrontTaken?.(word)) errors.push(`Link word: ${STOREFRONT_TAKEN_MESSAGE}`);
   } else {
     for (const candidate of input.wordCandidates) {
-      if (!(await store.wordOwner(candidate, input.email))) {
+      if (!(await store.wordOwner(candidate, input.email)) && !(await deps.storefrontTaken?.(candidate))) {
         word = candidate;
         break;
       }
@@ -350,7 +354,7 @@ export interface CarriedCode {
 }
 
 export interface PresetClaimDeps {
-  /** Is this word (or the code it makes) someone else's? The member's own pre-set never counts against them. */
+  /** Is this word (or the code it makes) someone else's, or taken on the storefront? The member's own pre-set never counts against them. */
   wordTaken(word: string): Promise<boolean>;
   /** Give the member the word (null takes it back). False if someone else got it first. */
   setWord(word: string | null): Promise<boolean>;

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { listMembers, vipBoxByMember } from "@/lib/key/service";
@@ -7,6 +8,7 @@ import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
 import { grantKeysAction, memberStatusAction } from "../actions";
 import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-actions";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
+import { StorefrontClashWarning } from "../storefront-clash";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         <b style={{ color: "#f2e8d5" }}>Their rate:</b> everyone earns {std.link} on link and code sales and {std.ulta} on Ulta receipts. Type a different percent to give one member their own rate (up to {rateLabel(KEY_CONFIG.memberRates.maxRate)}); clear the box to go back to the standard rate. It applies to new sales only. Sales already credited keep the rate they were credited at, and only that member and you ever see it.
       </p>
       <AddCreatorLink />
+      <Suspense fallback={null}>
+        <StorefrontClashWarning members={rows} />
+      </Suspense>
       {!rows.length ? (
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (
