@@ -34,7 +34,8 @@ const TOKEN_TIMEOUT_MS = 8_000;
 /** Swap the token this long before Shopify says it ends. */
 const REFRESH_EARLY_MS = 5 * 60_000;
 
-const val = (env: EnvLike, name: string) => env[name]?.trim() || "";
+// Trim, and drop wrapping quotes someone may paste in from a .env line.
+const val = (env: EnvLike, name: string) => (env[name]?.trim() || "").replace(/^(['"])(.*)\1$/, "$2").trim();
 
 /**
  * The store address as Shopify wants it: "your-store.myshopify.com".
@@ -125,6 +126,8 @@ async function fetchClientCredentialsToken(domain: string, clientId: string, cli
     if (/shop_not_permitted/i.test(text)) {
       throw new ShopifyAuthError("Shopify says this app can't sign in to this store (shop_not_permitted): the app and the store must be in the same Dev Dashboard organization.", res.status);
     }
+    if (/invalid client secret/i.test(text)) throw new ShopifyAuthError("Shopify says the client secret is wrong. Copy SHOPIFY_CLIENT_SECRET again from Dev Dashboard → your app → Settings, then redeploy.", res.status);
+    if (/application_cannot_be_found/i.test(text)) throw new ShopifyAuthError("Shopify doesn't recognise the client ID. Copy SHOPIFY_CLIENT_ID again from Dev Dashboard → your app → Settings, then redeploy.", res.status);
     if (res.status === 400 || res.status === 401 || res.status === 403) throw new ShopifyAuthError(DENIED, res.status);
     if (res.status === 404) throw new ShopifyAuthError("Shopify could not find that store (404). Check SHOPIFY_STORE_DOMAIN.", res.status);
     if (res.status === 429) throw new ShopifyAuthError("Shopify is rate limiting token requests right now (429). Try again in a minute.", res.status);
