@@ -1,8 +1,9 @@
 import "../home.css";
 import Link from "next/link";
-import { BackLink, Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { BackLink, BigWinStamp, Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
 import { IconBottle, IconChevron, IconLock, IconPeople, IconRise, IconSlice, IconUnlock, KeyIconDefs, LockGauge } from "@/components/key/key-icons";
 import { bigWinStatus } from "@/lib/key/bigwin";
+import { KEY_CONFIG } from "@/lib/key/config";
 import { requireKeyMember } from "@/lib/key/session";
 import { armyLifetimeBottles, memberBottles, memberNoLabel } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -16,7 +17,7 @@ const LINES = [
   { Icon: IconSlice, short: "You sell more, your cut grows.", full: "The more you sold, the bigger your cut." },
 ];
 
-/** Part 2 · The Big Win. Display only: counts, no percentages, no dollar examples, nothing here ever pays. */
+/** Part 2 · The Big Win. Display only: counts, no percentages, no dollar examples, nothing here ever pays. Stamped "not available yet" (KEY_CONFIG.bigWin.stamp). */
 export default async function BigWinPage() {
   const { member } = await requireKeyMember();
   const [army, mine, lounge] = await Promise.all([armyLifetimeBottles(), memberBottles(member.id), loungeUnread(member)]);
@@ -34,7 +35,15 @@ export default async function BigWinPage() {
         <h1 className="k-ser text-center" style={{ fontSize: 48, lineHeight: "48px" }}>
           The Big <span className="k-it">Win.</span>
         </h1>
-        <KeyHero width={260} no={memberNoLabel(member.memberNo)} engraved={member.vanity ? `/${member.vanity}` : null} id="bw" />
+        {/* Not live yet: the stamp sits across the key, so it is the first thing anyone sees here. */}
+        <div id="bw-stamp" className="relative flex justify-center" style={{ marginTop: -6 }}>
+          <div style={{ opacity: KEY_CONFIG.bigWin.stamp ? 0.5 : 1, filter: KEY_CONFIG.bigWin.stamp ? "saturate(.4)" : undefined }}>
+            <KeyHero width={260} no={memberNoLabel(member.memberNo)} engraved={member.vanity ? `/${member.vanity}` : null} id="bw" />
+          </div>
+          <span className="absolute flex items-center justify-center" style={{ inset: 0, paddingBottom: 30 }}>
+            <BigWinStamp size="lg" />
+          </span>
+        </div>
 
         <div className="flex flex-col" style={{ color: "#1a1714", gap: 14 }}>
           <p className="k-ser text-center" style={{ fontSize: 26, lineHeight: "30px" }}>

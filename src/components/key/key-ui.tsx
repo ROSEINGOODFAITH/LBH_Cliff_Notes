@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { initials } from "@/lib/key/lounge";
+import { KEY_CONFIG } from "@/lib/key/config";
 
 export const KEY_FONTS = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap";
 
@@ -133,6 +134,32 @@ export function RankMark({ rank, dark }: { rank: number; dark?: boolean }) {
   return (
     <span style={{ display: "inline-flex", width: 44, fontFamily: "'Geist Mono', monospace", fontSize: 12, color: dark ? "#a69c8c" : "#4f4840", paddingLeft: 4 }}>
       {rank}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------- the Big Win stamp */
+
+/**
+ * The rubber stamp that rides on every creator-facing mention of The Big Win
+ * while it is not live. The words come from KEY_CONFIG.bigWin.stamp only; when
+ * that is null this renders nothing, everywhere. `size`: lg = the first thing on
+ * The Big Win screen, md = a card, sm = inline next to a link or a line.
+ * `onDark` swaps to the lighter ink for black backgrounds.
+ */
+export function BigWinStamp({ size = "md", onDark, tilt, style }: { size?: "sm" | "md" | "lg"; onDark?: boolean; tilt?: number; style?: CSSProperties }) {
+  const text = KEY_CONFIG.bigWin.stamp;
+  if (!text) return null;
+  return (
+    <span className={`k-stamp k-stamp-${size}${onDark ? " k-stamp-dark" : ""}`} style={{ ...(tilt !== undefined ? { transform: `rotate(${tilt}deg)` } : {}), ...style }}>
+      {size === "lg" && text.includes(". ") ? (
+        <>
+          {text.slice(0, text.indexOf(". ") + 1)} <br />
+          {text.slice(text.indexOf(". ") + 2)}
+        </>
+      ) : (
+        text
+      )}
     </span>
   );
 }

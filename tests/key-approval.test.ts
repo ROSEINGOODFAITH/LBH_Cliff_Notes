@@ -91,7 +91,10 @@ test("approval email: benefits first, the link once in the text and once in the 
       "Sell 5 bottles: your VIP Ulta box unlocks.",
       "$200 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
       `The pot: Laurel Bath House adds 5% of every sale, and every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
-      "The Big Win: if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.",
+      // The Big Win is not live (Dec 8 2026): its line carries the stamp, word for word, between the name and the sentence.
+      "The Big Win",
+      "IN PROGRESS. NOT AVAILABLE YET",
+      "if Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.",
     ];
     let at = body.search(/You're approved\./i);
     for (const line of lines) {

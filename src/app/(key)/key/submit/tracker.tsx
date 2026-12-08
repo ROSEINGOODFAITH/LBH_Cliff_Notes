@@ -17,11 +17,14 @@ const count = { fontSize: 30, lineHeight: "30px" } as const;
  * to show.
  */
 export function PostTracker({
+  draft,
   stats,
   receiptUrl,
   inStore,
   rates,
 }: {
+  /** Nothing submitted for this post yet: no LIVE header and no per-post counts, just what the post earns. */
+  draft?: boolean;
   stats: { bottles: number; cashCents: number; ordered: number; receipts: number; orderedCents: number; receiptCents: number };
   /** Full public URL of the shopper Receipt Drop for this post. */
   receiptUrl: string;
@@ -33,31 +36,39 @@ export function PostTracker({
   const c = KEY_CONFIG;
   const earn = { link: rateLabel(rates?.link ?? c.commissionRate), ulta: rateLabel(rates?.ulta ?? c.ultaReceiptCommissionRate) };
   return (
-    <section aria-label="Live tracker" className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: "20px 16px 16px", gap: 14 }}>
-      <div className="flex items-center justify-between" style={{ padding: "0 4px" }}>
-        <span className="flex items-center" style={{ gap: 8, fontSize: 12, fontWeight: 600, letterSpacing: ".08em", color: "#f3dc9c" }}>
-          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: "#4ade80", boxShadow: "0 0 0 4px rgba(74,222,128,.2)" }} />
-          LIVE
+    <section aria-label={draft ? "What this post earns" : "Live tracker"} className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: "20px 16px 16px", gap: 14 }}>
+      {draft ? (
+        <span className="k-cap k-cap-b k-goldt" style={{ padding: "0 4px" }}>
+          What you earn
         </span>
-        <span style={{ fontSize: 12, color: "#8f8576" }}>Updated just now</span>
-      </div>
-      <div className="flex items-end justify-between" style={{ padding: "0 4px" }}>
-        <div className="flex flex-col" style={{ gap: 2 }}>
-          <span style={{ fontSize: 13, color: "#b3a998" }}>{c.terms.metric} · this post</span>
-          <span className="k-ser" style={{ fontSize: 54, lineHeight: "52px" }}>
-            {stats.bottles.toLocaleString("en-US")}
-          </span>
-        </div>
-        <span className="flex flex-col items-end" style={{ gap: 2 }}>
-          <span style={{ fontSize: 13, color: "#b3a998" }}>Earned</span>
-          <span className="k-goldt" style={{ fontSize: 26, fontWeight: 600 }}>
-            {formatMoney(stats.cashCents, { whole: true })}
-          </span>
-        </span>
-      </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between" style={{ padding: "0 4px" }}>
+            <span className="flex items-center" style={{ gap: 8, fontSize: 12, fontWeight: 600, letterSpacing: ".08em", color: "#f3dc9c" }}>
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 9999, background: "#4ade80", boxShadow: "0 0 0 4px rgba(74,222,128,.2)" }} />
+              LIVE
+            </span>
+            <span style={{ fontSize: 12, color: "#8f8576" }}>Updated just now</span>
+          </div>
+          <div className="flex items-end justify-between" style={{ padding: "0 4px" }}>
+            <div className="flex flex-col" style={{ gap: 2 }}>
+              <span style={{ fontSize: 13, color: "#b3a998" }}>{c.terms.metric} · this post</span>
+              <span className="k-ser" style={{ fontSize: 54, lineHeight: "52px" }}>
+                {stats.bottles.toLocaleString("en-US")}
+              </span>
+            </div>
+            <span className="flex flex-col items-end" style={{ gap: 2 }}>
+              <span style={{ fontSize: 13, color: "#b3a998" }}>Earned</span>
+              <span className="k-goldt" style={{ fontSize: 26, fontWeight: 600 }}>
+                {formatMoney(stats.cashCents, { whole: true })}
+              </span>
+            </span>
+          </div>
+        </>
+      )}
 
       {/* Ordered: through the link or code */}
-      <div id="t-ordered" className="flex items-center" style={{ gap: 12, minHeight: 56, padding: "10px 4px 0", borderTop: "1px solid #2e2924" }}>
+      <div id="t-ordered" className="flex items-center" style={{ gap: 12, minHeight: 56, padding: draft ? "0 4px" : "10px 4px 0", borderTop: draft ? undefined : "1px solid #2e2924" }}>
         <IconLink label="Your link" quiet size={22} />
         <span className="flex flex-1 flex-col" style={{ gap: 4, minWidth: 0 }}>
           <span className="flex flex-wrap items-center" style={{ gap: "4px 8px" }}>
@@ -67,9 +78,11 @@ export function PostTracker({
           <span style={{ fontSize: 12, color: "#8f8576" }}>Through your link or code</span>
         </span>
         <span className="flex flex-col items-end" style={{ gap: 2, flexShrink: 0 }}>
-          <span className="k-ser" style={count}>
-            {stats.ordered}
-          </span>
+          {!draft && (
+            <span className="k-ser" style={count}>
+              {stats.ordered}
+            </span>
+          )}
           {stats.orderedCents > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "#e6c780" }}>{formatMoney(stats.orderedCents)}</span>}
         </span>
       </div>
@@ -90,9 +103,11 @@ export function PostTracker({
             </span>
           </span>
           <span className="flex flex-col items-end" style={{ gap: 2, flexShrink: 0 }}>
-            <span className="k-ser" style={count}>
-              {stats.receipts}
-            </span>
+            {!draft && (
+              <span className="k-ser" style={count}>
+                {stats.receipts}
+              </span>
+            )}
             {stats.receiptCents > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: "#e6c780" }}>{formatMoney(stats.receiptCents)}</span>}
           </span>
         </div>

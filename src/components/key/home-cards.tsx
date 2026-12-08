@@ -1,11 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Avatar, Chk, GoldKey, RankKey } from "./key-ui";
-import { IconBanknote, IconBottle, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy, IconUnlock, LockGauge } from "./key-icons";
+import { Avatar, BigWinStamp, GoldKey, RankKey } from "./key-ui";
+import { IconBanknote, IconBottle, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { potRateLabel } from "@/lib/key/bonus";
 import { keyDay } from "@/lib/key/time";
-import type { BigWinStatus } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
 
@@ -175,75 +174,22 @@ export function BonusCard({
 
 /* ------------------------------------------------------------- the big win */
 
-/** Same three lines as The Big Win screen (kept word for word). */
-const BIG_WIN_POINTS = ["It's our combined efforts. Every bottle the army sells counts together.", "The more the army sells, the bigger the army's share.", "The more you sold, the bigger your cut."];
-
-export function BigWinCard({ army, status }: { army: number; status: BigWinStatus }) {
-  const goal = status.unlockBottles;
+/**
+ * The Big Win on Home: one quiet row at the bottom (it is not live), with its
+ * stamp. Everything about it lives on its own screen, so nothing is repeated here.
+ */
+export function BigWinRow() {
   return (
-    <details id="h-bigwin" className="h-d h-light" style={{ background: "#ece6dc", color: "#1a1714", borderRadius: 20 }}>
-      <summary style={{ padding: "14px 16px" }}>
-        <div className="flex items-center" style={{ gap: 12 }}>
-          <span style={{ lineHeight: 0 }}>
-            <GoldKey width={64} id="hbw" />
-          </span>
-          <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
-            {KEY_CONFIG.terms.bigWin}
-          </span>
-          <IconChevron label="More" quiet size={18} tone="current" className="h-chev" style={{ marginLeft: "auto", color: "#8a6420" }} />
-        </div>
-        <div className="flex items-center" style={{ gap: 10, marginTop: 12 }}>
-          <LockGauge progress={status.progress} label={status.unlocked ? "Unlocked" : "Locked"} size={26} id="hbw-lock" />
-          <div
-            role="progressbar"
-            aria-label="Army bottles toward the unlock"
-            aria-valuemin={0}
-            aria-valuemax={goal}
-            aria-valuenow={Math.min(army, goal)}
-            aria-valuetext={`${num(army)} of ${num(goal)} bottles`}
-            className="k-bar"
-            style={{ flex: 1 }}
-          >
-            <div className="k-gold k-fill" style={{ width: `${status.progress * 100}%`, height: "100%", borderRadius: 9999 }} />
-          </div>
-          <IconUnlock label={`Unlocks at ${num(goal)} bottles`} size={20} tone="deep" style={{ opacity: status.unlocked ? 1 : 0.55 }} />
-        </div>
-        <div style={{ marginTop: 8, fontSize: 13, color: "#3a342d" }}>
-          {status.unlocked ? (
-            <>
-              <b>Unlocked</b> · {num(army)} army bottles
-            </>
-          ) : (
-            <>
-              <b>{num(army)}</b> of {num(goal)} army bottles
-            </>
-          )}
-        </div>
-      </summary>
-      <div className="h-more" style={{ padding: "2px 16px 10px" }}>
-        <p className="k-ser" style={{ fontSize: 21, lineHeight: "26px" }}>
-          If Laurel Bath House is ever sold, in whole or in part, <span className="k-it">the creator army gets a share of that sale.</span>
-        </p>
-        <ul style={{ margin: "10px 0 0", padding: 0, listStyle: "none" }}>
-          {BIG_WIN_POINTS.map((p) => (
-            <li key={p} className="flex items-start" style={{ gap: 12, padding: "10px 0", borderTop: "1px solid #cfc6b8" }}>
-              <Chk />
-              <span style={{ fontSize: 14, lineHeight: "21px" }}>{p}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="k-cap" style={{ padding: "10px 0 6px", borderTop: "1px solid #cfc6b8", color: "#4f4840", letterSpacing: ".1em", lineHeight: "16px" }}>
-          Not stock. Pays in cash only if Laurel Bath House is sold. Terms apply.
-        </p>
-        <Link href="/key/big-win" className="h-go" style={{ borderTop: "1px solid #cfc6b8" }}>
-          <span className="flex items-center" style={{ gap: 10 }}>
-            <IconKey label={KEY_CONFIG.terms.bigWin} quiet size={20} tone="deep" />
-            {KEY_CONFIG.terms.bigWin}
-          </span>
-          <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)" }} />
-        </Link>
-      </div>
-    </details>
+    <Link href="/key/big-win" id="h-bigwin" className="k-plain flex items-center" style={{ gap: 12, minHeight: 68, padding: "12px 14px 12px 12px", background: "#ece6dc", color: "#1a1714", borderRadius: 20 }}>
+      <span aria-hidden="true" style={{ lineHeight: 0, opacity: KEY_CONFIG.bigWin.stamp ? 0.55 : 1, flexShrink: 0 }}>
+        <GoldKey width={56} id="hbw" decorative />
+      </span>
+      <span className="flex flex-1 flex-col items-start" style={{ gap: 6, minWidth: 0 }}>
+        <b style={{ fontSize: 15 }}>{KEY_CONFIG.terms.bigWin}</b>
+        <BigWinStamp size="sm" />
+      </span>
+      <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#8a6420" }} />
+    </Link>
   );
 }
 

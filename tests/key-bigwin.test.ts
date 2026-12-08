@@ -56,3 +56,31 @@ test("what-if example: $20M sale × 2% army share = $400K; 10% of army bottles =
   // The cap applies to what-ifs too.
   assert.equal(bigWinWhatIf(1_000_000, 0.5, 1).armyCents, 50_000);
 });
+
+/* ------------------------------------------- "not available yet" stamp */
+
+test("The Big Win stamp: one constant, word for word, on every creator screen that names The Big Win", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  assert.equal(KEY_CONFIG.bigWin.stamp, "IN PROGRESS. NOT AVAILABLE YET", "David's decision (Dec 8 2026)");
+  const root = path.join(import.meta.dirname, "..");
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx$/.test(e.name) ? [path.join(d, e.name)] : []));
+  const files = [...walk(path.join(root, "src/app/(key)")), ...walk(path.join(root, "src/components/key"))];
+  const naming = files.filter((f) => {
+    const src = fs
+      .readFileSync(f, "utf8")
+      .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+    return /Big Win|terms\.bigWin/.test(src);
+  });
+  // The Big Win's own screen ("The Big <span>Win.</span>") and the Lounge (any post that names it) are checked by name.
+  for (const own of ["src/app/(key)/key/big-win/page.tsx", "src/app/(key)/key/lounge/page.tsx"]) naming.push(path.join(root, own));
+  assert.ok(naming.length >= 7, `expected the Big Win on several screens, found ${naming.length}`);
+  for (const f of naming) {
+    const src = fs.readFileSync(f, "utf8");
+    const ok = /<BigWinStamp\b/.test(src) || /export function BigWinStamp\b/.test(src);
+    assert.ok(ok, `${path.relative(root, f)} names The Big Win but has no <BigWinStamp />`);
+  }
+  // Nothing else types the words: they come from the one constant.
+  for (const f of files) assert.equal(fs.readFileSync(f, "utf8").includes("NOT AVAILABLE YET"), false, `${path.relative(root, f)} types the stamp words instead of reading KEY_CONFIG.bigWin.stamp`);
+});

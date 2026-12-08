@@ -176,6 +176,18 @@
 .key-app .k-glow { filter: drop-shadow(0 0 26px rgba(255,212,130,.6)) drop-shadow(0 12px 16px rgba(0,0,0,.35)); }
 .key-app .k-cap { font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; }
 .key-app .k-cap-b { font-weight: 600; letter-spacing: .12em; }
+/* The Big Win stamp (BigWinStamp in key-ui.tsx): rubber-stamp ink, double rule, tilted. One colour to change: --k-stamp. */
+.key-app { --k-stamp: #a8321f; --k-stamp-dark: #ff8a6e; }
+.key-app .k-stamp {
+  display: inline-block; box-sizing: border-box; max-width: 100%; text-align: center; text-wrap: balance;
+  font-family: "Geist Mono", ui-monospace, monospace; font-weight: 600; text-transform: uppercase; line-height: 1.15;
+  color: var(--k-stamp); border: 3px double var(--k-stamp); border-radius: 6px; transform: rotate(-4deg);
+  background: rgba(255, 250, 240, .55); mix-blend-mode: normal; white-space: normal;
+}
+.key-app .k-stamp-dark { color: var(--k-stamp-dark); border-color: var(--k-stamp-dark); background: rgba(11, 10, 9, .55); }
+.key-app .k-stamp-sm { font-size: 9px; letter-spacing: .1em; padding: 3px 6px; border-width: 3px; transform: rotate(-3deg); }
+.key-app .k-stamp-md { font-size: 11px; letter-spacing: .12em; padding: 5px 9px; }
+.key-app .k-stamp-lg { font-size: 20px; letter-spacing: .1em; padding: 10px 16px; border-width: 6px; border-radius: 10px; transform: rotate(-8deg); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); background: rgba(250, 244, 232, .94); max-width: 300px; }
 .key-app .k-ser { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; }
 .key-app .k-it { font-style: italic; }
 .key-app .k-mono { font-family: "Geist Mono", ui-monospace, monospace; }

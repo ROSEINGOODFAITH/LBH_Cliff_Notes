@@ -1,4 +1,4 @@
-import { BackLink, Cap, Chk, GoldKey, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
+import { BackLink, BigWinStamp, Cap, Chk, GoldKey, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { ShareMenu } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyDay } from "@/lib/key/time";
@@ -117,7 +117,10 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                 <span className="k-gold flex items-center justify-center" style={{ flexShrink: 0, width: 38, height: 38, borderRadius: 12 }}>
                   <Up />
                 </span>
-                <b style={{ fontSize: 15, lineHeight: "20px" }}>A bigger army means a bigger Big Win for everyone.</b>
+                <span className="flex flex-col items-start" style={{ gap: 6 }}>
+                  <b style={{ fontSize: 15, lineHeight: "20px" }}>A bigger army means a bigger Big Win for everyone.</b>
+                  <BigWinStamp size="sm" />
+                </span>
               </li>
             </ul>
           </section>

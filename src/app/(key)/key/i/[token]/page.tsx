@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { BigWinStamp, Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
 import { potRateLabel } from "@/lib/key/bonus";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { expiresInLabel, isWellFormedToken, inviteValidity } from "@/lib/key/invites";
@@ -8,7 +8,7 @@ import { acceptInviteAction } from "../../actions";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { getMemberById } from "@/lib/key/service";
-import { IconBottle, IconGift, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
+import { IconBanknote, IconBottle, IconGift, IconPot, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { pathCopy } from "@/lib/key/path";
 
 export const dynamic = "force-dynamic";
@@ -86,43 +86,44 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             <br />
             Split it together.
           </p>
+          {/* Part 1, as icon lines a skimmer can read in two seconds: the money, the pot, then the same three stops they see after signing up. */}
           <ol className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 12 }}>
-            <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#ece6dc" }}>
-              <span className="k-ser k-it" style={{ fontSize: 30, lineHeight: "26px", color: "#8a6420", width: 18, flexShrink: 0 }}>
-                1
-              </span>
-              <span className="flex flex-col" style={{ gap: 4 }}>
-                <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
-                <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>Get paid on every bottle you sell. On top of that, Laurel Bath House adds {potRateLabel()} of every sale to a pot. The top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</span>
-                {/* Your path, in a few words: the same three stops they see right after signing up. */}
-                <span className="flex flex-col" style={{ gap: 6, marginTop: 6, paddingTop: 10, borderTop: "1px solid #cfc6b8", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
-                  <span className="flex items-center" style={{ gap: 8 }}>
-                    <IconBottle label="Scent" quiet size={18} tone="deep" />
-                    {path.scent.title} {path.scent.sub}
-                  </span>
-                  <span className="flex items-center" style={{ gap: 8 }}>
-                    <IconGift label="VIP Ulta box" quiet size={18} tone="deep" />
-                    {path.box.title} {path.box.sub}
-                  </span>
-                  <span className="flex items-start" style={{ gap: 8 }}>
-                    <IconVideo label="Ulta video" quiet size={18} tone="deep" style={{ marginTop: 1 }} />
-                    <span>
-                      {path.video.title} {path.videoRule}
-                    </span>
-                  </span>
+            <li className="flex flex-col" style={{ gap: 10, padding: 16, borderRadius: 18, background: "#ece6dc" }}>
+              <span className="flex items-baseline" style={{ gap: 10 }}>
+                <span className="k-ser k-it" style={{ fontSize: 30, lineHeight: "26px", color: "#8a6420" }}>
+                  1
                 </span>
+                <b style={{ fontSize: 17, lineHeight: "22px" }}>Join the Creator Army</b>
               </span>
+              <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 8, fontSize: 15, lineHeight: "20px" }}>
+                {[
+                  { icon: <IconBanknote label="Paid per bottle" quiet size={20} tone="deep" />, text: <b>Get paid on every bottle you sell.</b> },
+                  { icon: <IconPot label="The pot" quiet size={20} tone="deep" />, text: <>Laurel Bath House adds {potRateLabel()} of every sale to a pot. Top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</> },
+                  { icon: <IconBottle label="Scent" quiet size={20} tone="deep" />, text: <>{path.scent.title} {path.scent.sub}</> },
+                  { icon: <IconGift label="VIP Ulta box" quiet size={20} tone="deep" />, text: <>{path.box.title} {path.box.sub}</> },
+                  { icon: <IconVideo label="Ulta video" quiet size={20} tone="deep" />, text: <>{path.video.title} {path.videoRule}</> },
+                ].map((l, i) => (
+                  <li key={i} className="flex items-start" style={{ gap: 10, paddingTop: i ? 8 : 0, borderTop: i ? "1px solid #cfc6b8" : undefined }}>
+                    <span style={{ lineHeight: 0, marginTop: 0, flexShrink: 0 }}>{l.icon}</span>
+                    <span>{l.text}</span>
+                  </li>
+                ))}
+              </ul>
             </li>
-            <li className="flex" style={{ gap: 14, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #c39a4c", boxShadow: "0 0 28px rgba(255,212,130,.45)" }}>
-              <span className="k-ser k-it k-goldt" style={{ fontSize: 30, lineHeight: "26px", width: 18, flexShrink: 0 }}>
-                2
+            {/* Part 2 is not live: stamped, and quieter than Part 1. */}
+            <li id="i-bigwin" className="flex flex-col" style={{ gap: 8, padding: 16, borderRadius: 18, background: "#0b0a09", border: "1.5px solid #5a4a2c" }}>
+              <span className="flex flex-wrap items-center justify-between" style={{ gap: 8 }}>
+                <span className="flex items-baseline" style={{ gap: 10 }}>
+                  <span className="k-ser k-it k-goldt" style={{ fontSize: 30, lineHeight: "26px" }}>
+                    2
+                  </span>
+                  <b className="k-goldt" style={{ fontSize: 17, lineHeight: "22px" }}>
+                    The Big Win
+                  </b>
+                </span>
+                <BigWinStamp size="md" onDark />
               </span>
-              <span className="flex flex-col" style={{ gap: 4 }}>
-                <b className="k-goldt" style={{ fontSize: 17, lineHeight: "22px" }}>
-                  The Big Win
-                </b>
-                <span style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>If Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.</span>
-              </span>
+              <span style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>If Laurel Bath House is ever sold, in whole or in part, the army shares in that sale.</span>
             </li>
           </ol>
           <div className="grid grid-cols-3" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>

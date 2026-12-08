@@ -100,7 +100,8 @@ export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigur
 
 /**
  * The approval email: you're approved, what the Key opens (six short lines:
- * the money, the three stops of the path, the pot, The Big Win), one button,
+ * the money, the three stops of the path, the pot, The Big Win — stamped
+ * "not available yet" while KEY_CONFIG.bigWin.stamp is set), one button,
  * it works once, when it expires. The only figures are the ones in
  * approvalEmailFigures; "if … is ever sold" stays conditional; "Terms apply."
  * is always there. The link appears once in each version.
@@ -119,6 +120,11 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
   const terms = "Terms apply.";
   const ignore = "If you didn't ask to join, you can ignore this email.";
 
+  // The Big Win is not live: its line carries the stamp (KEY_CONFIG.bigWin.stamp), in both versions.
+  const stamp = KEY_CONFIG.bigWin.stamp;
+  const isBigWin = (lead: string) => lead.startsWith(KEY_CONFIG.terms.bigWin);
+  const textLine = (lead: string, rest: string) => (stamp && isBigWin(lead) ? `- ${lead.replace(/:$/, "")} [${stamp}]: ${rest}` : `- ${lead} ${rest}`);
+
   const text = [
     "LAUREL BATH HOUSE · THE KEY",
     "",
@@ -129,7 +135,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
     ...(kept ? [kept, ""] : []),
     `${opensLabel.toUpperCase()}`,
     "",
-    ...benefits.map(([lead, rest]) => `- ${lead} ${rest}`),
+    ...benefits.map(([lead, rest]) => textLine(lead, rest)),
     "",
     "Open your Key:",
     args.link,
@@ -148,10 +154,14 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
 
   const serif = "Georgia, 'Times New Roman', serif";
   const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const stampHtml = stamp
+    ? `<span style="display:inline-block;margin:4px 0 4px;padding:4px 8px;border:2px solid #a8321f;border-radius:4px;font-family:'Courier New',Courier,monospace;font-size:12px;font-weight:700;letter-spacing:1px;line-height:16px;color:#a8321f;">${esc(stamp)}</span>`
+    : "";
   const rows = benefits
-    .map(
-      ([lead, rest]) =>
-        `<tr><td width="20" valign="top" style="width:20px;padding:0 0 11px;font-family:${sans};font-size:11px;line-height:22px;color:#b48a3e;">&#9670;</td><td valign="top" style="padding:0 0 11px;font-family:${sans};font-size:15px;line-height:22px;color:#1a1714;"><b>${typeset(lead)}</b> ${typeset(rest)}</td></tr>`,
+    .map(([lead, rest]) =>
+      stamp && isBigWin(lead)
+        ? `<tr><td width="20" valign="top" style="width:20px;padding:0 0 11px;font-family:${sans};font-size:11px;line-height:22px;color:#b48a3e;">&#9670;</td><td valign="top" style="padding:0 0 11px;font-family:${sans};font-size:15px;line-height:22px;color:#4f4840;"><b style="color:#1a1714;">${typeset(lead.replace(/:$/, ""))}</b><br>${stampHtml}<br>${typeset(rest)}</td></tr>`
+        : `<tr><td width="20" valign="top" style="width:20px;padding:0 0 11px;font-family:${sans};font-size:11px;line-height:22px;color:#b48a3e;">&#9670;</td><td valign="top" style="padding:0 0 11px;font-family:${sans};font-size:15px;line-height:22px;color:#1a1714;"><b>${typeset(lead)}</b> ${typeset(rest)}</td></tr>`,
     )
     .join("\n");
   const html = `<!doctype html>

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BackLink, Cap, InfoDot, KeyShell } from "@/components/key/key-ui";
+import { BackLink, BigWinStamp, Cap, InfoDot, KeyShell } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
 import { potRateLabel } from "@/lib/key/bonus";
@@ -126,10 +126,11 @@ export default async function DetailsPage() {
             <span>Each post gets its own code. It works for {c.codes.perPostExpiryDays} days.</span>
           </Row>
         </dl>
-        <h2 className="k-ser k-it" style={{ fontSize: 22, lineHeight: "26px", margin: "8px 0 -4px" }}>
+        <h2 className="k-ser k-it flex flex-wrap items-center" style={{ fontSize: 22, lineHeight: "26px", margin: "8px 0 -4px", gap: "6px 12px" }}>
           2 · The Big Win
+          <BigWinStamp size="md" style={{ fontStyle: "normal" }} />
         </h2>
-        <section aria-label="The Big Win" className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 20, padding: "16px 18px", gap: 12, border: "1.5px solid #c39a4c", boxShadow: "0 0 22px rgba(255,212,130,.3)" }}>
+        <section aria-label="The Big Win" className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 20, padding: "16px 18px", gap: 12, border: "1.5px solid #c39a4c", boxShadow: "0 0 22px rgba(255,212,130,.3)", opacity: c.bigWin.stamp ? 0.72 : 1 }}>
           <div className="flex flex-col" style={{ gap: 6, fontSize: 14, lineHeight: "20px" }}>
             <span>Paid in cash only if Laurel Bath House is sold, in whole or in part.</span>
             <span>

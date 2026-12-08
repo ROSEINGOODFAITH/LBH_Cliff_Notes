@@ -2,14 +2,13 @@ import "./home.css";
 import { Cap, KeyShell } from "@/components/key/key-ui";
 import { IconKey, KeyIconDefs } from "@/components/key/key-icons";
 import { PathStrip } from "@/components/key/path-strip";
-import { BigWinCard, BonusCard, InviteRow, LoungeRow } from "@/components/key/home-cards";
+import { BigWinRow, BonusCard, InviteRow, LoungeRow } from "@/components/key/home-cards";
 import { HomeTiles, QuickActions, StartHere, type HomeRow } from "@/components/key/home-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { bigWinStatus } from "@/lib/key/bigwin";
 import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
 import { formatMoney } from "@/lib/key/money";
 import { firstName, requireKeyMember } from "@/lib/key/session";
-import { armyLifetimeBottles, leaderboard, listMemberPosts, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
+import { leaderboard, listMemberPosts, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
 import { memberPot } from "@/lib/key/payout-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
@@ -26,7 +25,7 @@ export default async function KeyHome() {
   const { member } = await requireKeyMember();
   const now = new Date();
   const q = quarterOf(now);
-  const [split, lifetime, earnings, board, pot, lounge, latest, army, posts] = await Promise.all([
+  const [split, lifetime, earnings, board, pot, lounge, latest, posts] = await Promise.all([
     memberBottleSplit(member.id, q.start, q.end),
     memberBottles(member.id),
     memberEarnings(member.id, now),
@@ -34,7 +33,6 @@ export default async function KeyHome() {
     memberPot(member.id, now),
     loungeUnread(member),
     loungeLatest(),
-    armyLifetimeBottles(),
     listMemberPosts(member.id),
   ]);
   const me = standing(board, member.id);
@@ -89,9 +87,10 @@ export default async function KeyHome() {
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>
         <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
-        <BigWinCard army={army} status={bigWinStatus(army)} />
         <LoungeRow count={lounge.count} alert={lounge.alert} faces={lounge.faces} latest={latest} />
         {starting && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
+        {/* Not live yet: last, quiet, and stamped. */}
+        <BigWinRow />
       </main>
     </KeyShell>
   );

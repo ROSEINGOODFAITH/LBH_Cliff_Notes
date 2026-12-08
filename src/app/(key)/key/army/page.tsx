@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Avatar, Cap, KeyShell, RankMark } from "@/components/key/key-ui";
+import { Avatar, BigWinStamp, Cap, KeyShell, RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { daysLeftInQuarter } from "@/lib/key/bonus";
 import { keyDay } from "@/lib/key/time";
@@ -130,11 +130,12 @@ export default async function ArmyPage({ searchParams }: { searchParams: Promise
         <Link href="/key/lounge" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600 }}>
           Cheer them on in The Lounge →
         </Link>
-        <Link href="/key/big-win" className="k-plain flex items-center justify-between" style={{ minHeight: 44, gap: 10, padding: "0 2px", borderTop: "1px solid #b9ae9e", fontSize: 13, color: "#4f4840" }}>
-          <span>
-            Army {KEY_CONFIG.terms.metric}, all time: <b style={{ color: "#1a1714" }}>{army.toLocaleString("en-US")}</b>
-          </span>
+        <div className="flex items-center" style={{ minHeight: 44, gap: 10, padding: "8px 2px 0", borderTop: "1px solid #b9ae9e", fontSize: 13, color: "#4f4840" }}>
+          Army {KEY_CONFIG.terms.metric}, all time: <b style={{ color: "#1a1714" }}>{army.toLocaleString("en-US")}</b>
+        </div>
+        <Link id="a-bigwin" href="/key/big-win" className="k-plain flex items-center justify-between" style={{ minHeight: 44, gap: 10, padding: "0 2px", fontSize: 13 }}>
           <span style={{ fontWeight: 600, color: "#8a6420", whiteSpace: "nowrap" }}>{KEY_CONFIG.terms.bigWin} →</span>
+          <BigWinStamp size="sm" />
         </Link>
       </main>
     </KeyShell>

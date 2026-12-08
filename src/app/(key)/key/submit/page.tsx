@@ -23,7 +23,16 @@ import { PostTracker } from "./tracker";
 
 export const dynamic = "force-dynamic";
 
-/** Submit: one link + code per post, paste the post URLs, watch that post's Bottles Sold. */
+/** The step number, in the same round badge as Home's Start here (1 Copy your link · 2 Post it · 3 Add your post). */
+function StepNo({ n, dark }: { n: number; dark?: boolean }) {
+  return (
+    <span aria-hidden="true" className="flex items-center justify-center" style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 9999, fontSize: 12, fontWeight: 600, ...(dark ? { border: "1px solid #c39a4c", color: "#e6c780" } : { background: "#1a1714", color: "#e6c780" }) }}>
+      {n}
+    </span>
+  );
+}
+
+/** Submit ("Add your post"): the same three steps as Home's Start here — copy this post's link, post it, paste the post link — then what the post earns. */
 export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string }> }) {
   const { member } = await requireKeyMember();
   const post = (await memberPostByNumber(member.id, (await searchParams).post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
@@ -54,15 +63,13 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           <Cap className="k-mute">Submit{drop ? ` · ${drop.name}` : ` · Post ${post.postNumber}`}</Cap>
         </div>
         <h1 className="k-ser" style={{ fontSize: 42, lineHeight: "44px" }}>
-          Submit <span className="k-it">your link.</span>
+          Add <span className="k-it">your post.</span>
         </h1>
 
         <div className="flex flex-col" style={{ gap: 8, background: "#0b0a09", color: "#f2e8d5", borderRadius: 18, padding: "14px 16px" }}>
-          <div className="flex items-center justify-between">
-            <Cap gold className="k-cap-b">
-              Step 1 · Your link for this post
-            </Cap>
-            <span style={{ fontSize: 11, color: "#b3a998" }}>Made in 1 tap</span>
+          <div className="flex items-center" style={{ gap: 10 }}>
+            <StepNo n={1} dark />
+            <b style={{ fontSize: 15 }}>Copy your link</b>
           </div>
           <div className="flex items-center justify-between" style={{ gap: 10 }}>
             <span className="k-mono" style={{ fontSize: 13, letterSpacing: ".02em", overflowWrap: "anywhere" }}>
@@ -71,14 +78,30 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
             <CopyButton text={fullLink(word, post.postNumber)} label="Copy" className="k-gold" style={{ height: 36, padding: "0 14px", border: 0, borderRadius: 9999, fontSize: 13, fontWeight: 600, cursor: "pointer", flexShrink: 0 }} />
           </div>
           <div style={{ fontSize: 12, lineHeight: "17px", color: "#b3a998" }}>
-            Put it in your bio or caption. Each post gets its own link{link ? ` + code ${link.code}` : ""}, so every sale counts to the right post.
-            {link?.expiresAt && codeLive ? ` The code works until ${keyDay(link.expiresAt)}.` : ""}
+            Put it in your bio or caption. This post&apos;s own link{link ? ` and code ${link.code}` : ""}.
+            {link?.expiresAt && codeLive ? ` Code works until ${keyDay(link.expiresAt)}.` : ""}
             {link && !codeLive ? " This code has stopped working. Your link still counts." : ""}
           </div>
         </div>
 
+        {/* Step 2: post it. The guide sits here, where the post is made. */}
+        <Link href="/key/guide?from=submit" className="k-plain flex items-center" style={{ gap: 10, minHeight: 52, padding: "6px 14px 6px 16px", borderRadius: 18, background: "#ece6dc", color: "#1a1714" }}>
+          <StepNo n={2} />
+          <b className="flex-1" style={{ fontSize: 15 }}>
+            Post it
+          </b>
+          <span className="flex items-center" style={{ gap: 6, fontSize: 13, fontWeight: 600, color: "#8a6420" }}>
+            <GuideIcon name="book" size={18} plain />
+            What not to do
+          </span>
+          <GuideIcon name="chevron" size={14} plain />
+        </Link>
+
         <div className="flex flex-col" style={{ gap: 10 }}>
-          <Cap className="k-mute">Step 2 · Paste your post links</Cap>
+          <div className="flex items-center" style={{ gap: 10 }}>
+            <StepNo n={3} />
+            <b style={{ fontSize: 15 }}>Paste your post link</b>
+          </div>
           <PostField key={`tt-${post.id}`} postId={post.id} platform="tiktok" label="TikTok" initialUrl={post.tiktokUrl} initialLocked={post.tiktokLocked} submittedOn={submittedOn} />
           <PostField key={`ig-${post.id}`} postId={post.id} platform="instagram" label="Instagram / Meta" initialUrl={post.igUrl} initialLocked={post.igLocked} submittedOn={submittedOn} />
         </div>
@@ -95,13 +118,6 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           findStore={<FindYourStore />}
           finePrint={<InStoreFinePrint label="The rules" />}
         />
-
-        <Link href="/key/guide?from=submit" className="k-plain flex items-center" style={{ gap: 10, minHeight: 48, padding: "6px 14px", borderRadius: 14, border: "1px solid #b9ae9e", color: "#1a1714", fontSize: 14, fontWeight: 600 }}>
-          <GuideIcon name="book" size={20} plain />
-          <span className="flex-1">What not to do</span>
-          <span style={{ fontSize: 12, fontWeight: 400, color: "#4f4840" }}>Hooks and angles</span>
-          <GuideIcon name="chevron" size={14} plain />
-        </Link>
 
         {anyLocked && (
           <div className="flex" style={{ gap: 14, background: "#ece6dc", borderRadius: 20, padding: 12 }}>
@@ -129,27 +145,31 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           </div>
         )}
 
-        <ol aria-label="Status" className="grid grid-cols-4" style={{ margin: 0, padding: 0, listStyle: "none", gap: 6 }}>
-          {steps.map(([name, n]) => {
-            const now = n === 3 && stage === 3;
-            const done = n < stage || (n === stage && !now);
-            return (
-              <li key={name} className="flex flex-col" style={{ gap: 6 }}>
-                <div className={now ? "k-gold" : ""} style={{ height: 3, borderRadius: 3, background: now ? undefined : done ? "#1a1714" : "#b9ae9e" }} />
-                <span style={{ fontSize: 13, fontWeight: 600, color: now ? "#8a6420" : done ? "#1a1714" : "#4f4840" }}>{name}</span>
-                <span style={{ fontSize: 11, color: "#4f4840" }}>{now ? "Now" : done ? "Done" : stage + 1 === n ? "Next" : "—"}</span>
-              </li>
-            );
-          })}
-        </ol>
+        {anyLocked && (
+          <ol aria-label="Status" className="grid grid-cols-4" style={{ margin: 0, padding: 0, listStyle: "none", gap: 6 }}>
+            {steps.map(([name, n]) => {
+              const now = n === 3 && stage === 3;
+              const done = n < stage || (n === stage && !now);
+              return (
+                <li key={name} className="flex flex-col" style={{ gap: 6 }}>
+                  <div className={now ? "k-gold" : ""} style={{ height: 3, borderRadius: 3, background: now ? undefined : done ? "#1a1714" : "#b9ae9e" }} />
+                  <span style={{ fontSize: 13, fontWeight: 600, color: now ? "#8a6420" : done ? "#1a1714" : "#4f4840" }}>{name}</span>
+                  <span style={{ fontSize: 11, color: "#4f4840" }}>{now ? "Now" : done ? "Done" : stage + 1 === n ? "Next" : "—"}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
 
-        <PostTracker stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
+        <PostTracker draft={!anyLocked && post.status === "draft"} stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
         <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
-        <form action={newPostLinkAction} style={{ marginTop: "auto" }}>
-          <button type="submit" className="k-pill" disabled={post.status === "draft" && !anyLocked}>
-            Submit another post
-          </button>
-        </form>
+        {!(post.status === "draft" && !anyLocked) && (
+          <form action={newPostLinkAction} style={{ marginTop: "auto" }}>
+            <button type="submit" className="k-pill">
+              Submit another post
+            </button>
+          </form>
+        )}
         <Link href="/key/posts" id="s-posts" className="k-link" style={{ alignSelf: "center" }}>My posts</Link>
       </main>
     </KeyShell>

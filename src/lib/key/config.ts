@@ -129,6 +129,14 @@ export const KEY_CONFIG = {
     hardCapPct: 0.05, // PLACEHOLDER
     /** Worked example shown on /key/details only. */
     example: { saleCents: 2_000_000_000, armyPct: 0.02, memberShare: 0.1 }, // PLACEHOLDER
+    /**
+     * DAVID'S DECISION (Dec 8 2026): The Big Win is not live. Everywhere a
+     * creator sees it (its screen, the Home row, the Army link, The details,
+     * the Share Key and invite screens, the approval email, Lounge posts that
+     * name it) it carries this stamp, word for word. Set it to null and every
+     * stamp disappears at once (BigWinStamp in key-ui.tsx and the email read it).
+     */
+    stamp: "IN PROGRESS. NOT AVAILABLE YET" as string | null,
   },
 
   /* ------------------------------------------------------------- invites */

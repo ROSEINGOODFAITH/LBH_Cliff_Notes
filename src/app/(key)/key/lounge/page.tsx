@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Viewport } from "next";
 import type { ReactNode } from "react";
-import { Avatar, BackLink, Cap, Chk, KeyShell, Notice, RankKey } from "@/components/key/key-ui";
+import { Avatar, BackLink, BigWinStamp, Cap, Chk, KeyShell, Notice, RankKey } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { feedLimit, loungeHref, unreadMarker, visitSince } from "@/lib/key/lounge";
 import { postTime } from "@/lib/key/time";
@@ -107,6 +107,9 @@ const Tag = ({ topic, onDark }: { topic: string; onDark?: boolean }) => (
   </span>
 );
 
+/** A Lounge post from Laurel Bath House (or the system) that names The Big Win carries its stamp, old posts included. */
+const namesBigWin = (body: string | null | undefined) => /big win/i.test(body ?? "");
+
 /**
  * One message in the thread. Your own sit on the right in the dark bubble;
  * everyone else's on the left with avatar and handle; system posts span the
@@ -136,7 +139,10 @@ function Item({ p, now, view }: { p: FeedPost; now: Date; view: string }) {
     return (
       <li id={`p-${post.id}`} className="flex items-center" style={{ gap: 10, padding: "10px 12px", borderRadius: 14, border: "1px dashed #a89e8f" }}>
         <Chk />
-        <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: "18px" }}>{post.body}</span>
+        <span className="flex flex-col items-start" style={{ flex: 1, minWidth: 0, gap: 6, fontSize: 13, lineHeight: "18px" }}>
+          {post.body}
+          {namesBigWin(post.body) && <BigWinStamp size="sm" />}
+        </span>
       </li>
     );
   }
@@ -154,6 +160,7 @@ function Item({ p, now, view }: { p: FeedPost; now: Date; view: string }) {
           <div style={{ maxWidth: "100%", background: "#141210", color: "#f2e8d5", borderRadius: "4px 16px 16px 16px", padding: "10px 12px", fontSize: 14, lineHeight: "20px", whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
             {post.topic && <Tag topic={post.topic} onDark />}
             {post.body}
+            {namesBigWin(post.body) && <BigWinStamp size="sm" onDark style={{ display: "table", marginTop: 8 }} />}
             {p.drop && (
               <Link href={`/key/drop/${p.drop.id}`} className="k-plain" style={{ display: "block", paddingTop: 6, fontSize: 12, fontWeight: 600, color: "#e6c780" }}>
                 Open the Drop →
