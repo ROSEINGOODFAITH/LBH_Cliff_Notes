@@ -262,6 +262,53 @@ export function parseStoreCredit(json: unknown): ParsedMutation {
   return { ok: Boolean(id), id, message: id ? "ok" : "Shopify returned no store credit account." };
 }
 
+/* --------------------------------------------------------- find a code by text */
+
+/** Look a discount code up by its text (to adopt one that already exists instead of making a duplicate). */
+export function discountByCodeRequest(code: string): GqlRequest {
+  return {
+    query: `query KeyDiscountByCode($code: String!) {
+  codeDiscountNodeByCode(code: $code) {
+    id
+    codeDiscount {
+      ... on DiscountCodeBasic { title }
+      ... on DiscountCodeBxgy { title }
+      ... on DiscountCodeFreeShipping { title }
+      ... on DiscountCodeApp { title }
+    }
+  }
+}`,
+    variables: { code },
+  };
+}
+
+export interface FoundDiscount {
+  ok: boolean;
+  /** null = no such code in Shopify (when ok). */
+  id: string | null;
+  title: string | null;
+  message: string;
+}
+
+export function parseDiscountByCode(json: unknown): FoundDiscount {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, title: null, message: top };
+  const data = (json as { data?: Record<string, unknown> } | null)?.data;
+  if (!data || !("codeDiscountNodeByCode" in data)) return { ok: false, id: null, title: null, message: "Empty response from Shopify." };
+  const node = data.codeDiscountNodeByCode as { id?: string; codeDiscount?: { title?: string } | null } | null;
+  if (!node?.id) return { ok: true, id: null, title: null, message: "Not in Shopify." };
+  return { ok: true, id: node.id, title: node.codeDiscount?.title ?? null, message: "ok" };
+}
+
+/** REAL only: find a discount by its code text. Callers must check `keyShopify().live` first. */
+export async function findDiscountByCode(code: string): Promise<FoundDiscount> {
+  try {
+    return parseDiscountByCode(await gql(discountByCodeRequest(code)));
+  } catch (e) {
+    return { ok: false, id: null, title: null, message: e instanceof Error ? e.message : "Shopify call failed." };
+  }
+}
+
 /* ---------------------------------------------------------------- adapter */
 
 export interface AdapterResult {
@@ -309,12 +356,21 @@ export const mockShopify: KeyShopifyAdapter = {
   },
 };
 
+/** The Admin API version the adapter talks to (SHOPIFY_API_VERSION, default below). */
+export function shopifyApiVersion(): string {
+  return process.env.SHOPIFY_API_VERSION?.trim() || "2025-10";
+}
+
+/** The Admin GraphQL endpoint for a store domain (as SHOPIFY_STORE_DOMAIN holds it: your-store.myshopify.com). */
+export function adminGraphqlUrl(domain: string, version: string = shopifyApiVersion()): string {
+  return `https://${domain.trim()}/admin/api/${version}/graphql.json`;
+}
+
 async function gql(req: GqlRequest): Promise<unknown> {
   const domain = process.env.SHOPIFY_STORE_DOMAIN!.trim();
-  const version = process.env.SHOPIFY_API_VERSION?.trim() || "2025-10";
   let last: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
-    last = await timedFetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+    last = await timedFetch(adminGraphqlUrl(domain), {
       method: "POST",
       headers: { "content-type": "application/json", "x-shopify-access-token": process.env.SHOPIFY_ADMIN_TOKEN!.trim() },
       body: JSON.stringify(req),

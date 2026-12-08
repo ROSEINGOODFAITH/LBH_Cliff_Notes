@@ -11,6 +11,7 @@ import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, dis
 import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
+import { makeCodesReal, makeRealSummary } from "@/lib/key/shopify-check-service";
 import { announceDrop, cancelScheduled, createLbhPost, createReply, pinPost, reschedule, resolveFlagged, setPostHidden, unpinPost } from "@/lib/key/lounge-service";
 
 const s = (fd: FormData, k: string) => {
@@ -51,6 +52,16 @@ export async function codeAction(fd: FormData) {
   const res = s(fd, "op") === "rotate" ? await rotateCode(id!) : await disableCode(id!);
   revalidatePath("/key-admin/codes");
   go(back, res.message);
+}
+
+/* -------------------------------------------------- Shopify: make codes real */
+
+export async function makeCodesRealAction() {
+  await who();
+  const res = await makeCodesReal();
+  revalidatePath("/key-admin/shopify");
+  revalidatePath("/key-admin/codes");
+  go("/key-admin/shopify", makeRealSummary(res));
 }
 
 /* ------------------------------------------------------------- receipts */

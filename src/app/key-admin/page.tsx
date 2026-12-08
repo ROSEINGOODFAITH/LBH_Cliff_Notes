@@ -360,7 +360,7 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
       </section>
 
       <section className="flex flex-col" style={{ gap: 8 }}>
-        <H2 sub="Set env vars to switch an adapter from mock to live — see KEY_SETUP.md">What&apos;s <span className="k-it">live</span></H2>
+        <H2 sub={<>Set env vars to switch an adapter from mock to live — see KEY_SETUP.md · <Link href="/key-admin/shopify">Check Shopify →</Link></>}>What&apos;s <span className="k-it">live</span></H2>
         <div className="flex flex-wrap" style={{ gap: "6px 20px" }}>
           <Live on={live.webhook} label="Shopify webhook" />
           <Live on={live.shopify} label="Shopify codes / draft orders / store credit" />

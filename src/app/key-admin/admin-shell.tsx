@@ -16,6 +16,7 @@ export const ADMIN_TABS = [
   { href: "/key-admin/posts", label: "Posts" },
   { href: "/key-admin/members", label: "Members & Keys" },
   { href: "/key-admin/waitlist", label: "Waitlist" },
+  { href: "/key-admin/shopify", label: "Shopify" },
 ];
 
 /** Back Room chrome. Every admin page awaits this first, so the team allowlist gates before any data loads. */
