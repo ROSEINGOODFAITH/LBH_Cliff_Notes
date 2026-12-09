@@ -14,6 +14,7 @@ import {
   cleanProofUrl,
   daysLeftForVip,
   daysLeftToSell,
+  dollars,
   earnsVip,
   growTogetherTicked,
   pauseDueAt,
@@ -23,9 +24,14 @@ import {
   shouldPause,
   showVipCelebration,
   trialAllowed,
+  trialBottle,
+  trialBuyOptions,
+  trialBuyUrl,
   trialCode,
+  trialPriceCents,
   trialShopUrl,
   usedOwnTrialCode,
+  variantNumber,
   vipWindow,
 } from "../src/lib/key/filter";
 import { mockShopify, mockShopifyLog, trialDiscountCreateRequest } from "../src/lib/key/adapters";
@@ -123,6 +129,50 @@ test("the 50% code: random, one use, their email only, 30 days, and the Shop now
   assert.match(mail.text, /TRIAL-ABCDEF/);
   assert.match(mail.text, /VIP List/);
   assert.match(mail.text, /key\/i\/tok/);
+});
+
+test("trial step 1: pick a bottle, buy in one click: cart permalink with the code, hand-kept list only", () => {
+  const gid = "gid://shopify/ProductVariant/52936040513845";
+  assert.equal(trialBuyUrl("TRIAL-D89JKG", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG");
+  assert.equal(trialBuyUrl("TRIAL-D89JKG", "52936040513845", "shop.example"), "https://shop.example/cart/52936040513845:1?discount=TRIAL-D89JKG", "a bare number works too");
+  assert.equal(trialBuyUrl("A B&C/?", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=A%20B%26C%2F%3F", "the code is URL-encoded");
+  assert.throws(() => trialBuyUrl("X", "gid://shopify/Product/1"), "only a product variant");
+  assert.throws(() => trialBuyUrl("X", "12; drop"));
+
+  assert.equal(variantNumber(gid), "52936040513845");
+  assert.equal(variantNumber(" 123 "), "123");
+  assert.equal(variantNumber("gid://shopify/Product/123"), null);
+  assert.equal(variantNumber(""), null);
+  assert.equal(variantNumber(null), null);
+
+  // Only bottles on the hand-kept list (gid or number).
+  assert.equal(trialBottle(gid)?.name, "Banana Hammock");
+  assert.equal(trialBottle("52937487155509")?.name, "Rocket Man");
+  assert.equal(trialBottle("gid://shopify/ProductVariant/1"), null);
+  assert.equal(trialBottle("../../admin"), null);
+  assert.equal(trialBottle(undefined), null);
+
+  // The list: ten 50ml bottles, Banana Hammock first (the default), every one a real variant link.
+  const bottles = KEY_CONFIG.trial.bottles;
+  assert.equal(bottles.length, 10);
+  assert.equal(bottles[0].name, "Banana Hammock");
+  assert.equal(new Set(bottles.map((b) => b.variantId)).size, bottles.length, "no bottle twice");
+  for (const b of bottles) assert.match(trialBuyUrl("C", b.variantId), /^https:\/\/laurelbathhouse\.com\/cart\/\d+:1\?discount=C$/);
+
+  // Prices: $39 off, never below $0; whole dollars shown without cents.
+  assert.equal(trialPriceCents(7_800, 3_900), 3_900);
+  assert.equal(trialPriceCents(12_000, 3_900), 8_100);
+  assert.equal(trialPriceCents(2_000, 3_900), 0);
+  assert.equal(dollars(7_800), "$78");
+  assert.equal(dollars(1_250), "$12.50");
+  assert.equal(dollars(-5), "$0");
+
+  const opts = trialBuyOptions("TRIAL-D89JKG");
+  assert.deepEqual(opts[0], { name: "Banana Hammock", variantId: gid, label: "Banana Hammock — $78", full: "$78", now: "$39", href: "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG" });
+  const rocket = opts.find((o) => o.name === "Rocket Man");
+  assert.equal(rocket?.label, "Rocket Man — $120");
+  assert.equal(rocket?.now, "$81");
+  assert.equal(trialBuyOptions("C", [{ name: "Mini", variantId: "1", priceCents: 1_000 }], 3_900)[0].now, "$0");
 });
 
 test("VIP List: a trial member's credited sale inside 30 days of joining; not VIP members only", () => {

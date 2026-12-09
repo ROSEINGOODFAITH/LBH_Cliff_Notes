@@ -119,6 +119,60 @@ export function trialShopUrl(code: string, host: string = KEY_CONFIG.storefrontH
   return `https://${host}/discount/${encodeURIComponent(code)}?redirect=${encodeURIComponent(path)}`;
 }
 
+export type TrialBottle = { name: string; variantId: string; priceCents: number };
+
+const VARIANT_GID = "gid://shopify/ProductVariant/";
+
+/** A variant's number: "gid://shopify/ProductVariant/123" or "123" → "123". Anything else → null. */
+export function variantNumber(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  const n = t.startsWith(VARIANT_GID) ? t.slice(VARIANT_GID.length) : t;
+  return /^\d{1,20}$/.test(n) ? n : null;
+}
+
+/**
+ * "Buy now": straight to checkout with one bottle in the cart and the code
+ * already on it. The storefront's cart permalink (/cart/<variant>:1) builds
+ * the cart and sends them to checkout; ?discount= applies the code.
+ */
+export function trialBuyUrl(code: string, variantId: string, host: string = KEY_CONFIG.storefrontHost): string {
+  const n = variantNumber(variantId);
+  if (!n) throw new Error(`Not a product variant: ${variantId}`);
+  return `https://${host}/cart/${n}:1?discount=${encodeURIComponent(code)}`;
+}
+
+/** The bottle on the hand-kept trial list for a variant (gid or number). Not on the list → null. */
+export function trialBottle(v: string | null | undefined, bottles: readonly TrialBottle[] = KEY_CONFIG.trial.bottles): TrialBottle | null {
+  const n = variantNumber(v);
+  return n ? (bottles.find((b) => variantNumber(b.variantId) === n) ?? null) : null;
+}
+
+/** "$78", "$39", "$12.50": whole dollars without the cents. */
+export function dollars(cents: number): string {
+  const d = Math.max(0, cents) / 100;
+  return `$${Number.isInteger(d) ? d.toString() : d.toFixed(2)}`;
+}
+
+/** The price after the trial code: never below $0. */
+export function trialPriceCents(priceCents: number, amountOffCents: number = KEY_CONFIG.trial.amountOffCents): number {
+  return Math.max(0, priceCents - amountOffCents);
+}
+
+/** Each bottle in the trial dropdown: its option text, both prices and its one-click checkout link. */
+export function trialBuyOptions(code: string, bottles: readonly TrialBottle[] = KEY_CONFIG.trial.bottles, amountOffCents: number = KEY_CONFIG.trial.amountOffCents, host?: string) {
+  return bottles.map((b): TrialBuyOption => ({
+    name: b.name,
+    variantId: b.variantId,
+    label: `${b.name} — ${dollars(b.priceCents)}`,
+    full: dollars(b.priceCents),
+    now: dollars(trialPriceCents(b.priceCents, amountOffCents)),
+    href: trialBuyUrl(code, b.variantId, host),
+  }));
+}
+
+/** One row of the trial dropdown, ready to show (strings only, so the browser needs no money math). */
+export type TrialBuyOption = { name: string; variantId: string; label: string; full: string; now: string; href: string };
+
 /** The buyer's own 50% bottle is not a sale for them (it is their own purchase). */
 export function usedOwnTrialCode(orderCodes: readonly string[], trialCodeValue: string | null | undefined): boolean {
   const c = (trialCodeValue ?? "").trim().toUpperCase();

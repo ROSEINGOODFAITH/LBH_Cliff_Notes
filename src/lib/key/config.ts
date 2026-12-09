@@ -447,6 +447,12 @@ export const KEY_CONFIG = {
       step3Line: "You're on the VIP List — every future drop sent to you free.",
       note: "No free scent or VIP box until your first sale.",
       shopButton: "Shop now",
+      /** Step 1's one-click buy (David, Dec 9 2026): pick a scent, see the price crossed out, buy now. */
+      pickLabel: "Pick your scent",
+      buyButton: "Buy now",
+      saveBadge: "Save",
+      codeLine: "applies at checkout · one use",
+      browseLink: "Or browse all bottles",
       accountButton: "Get your commission link and code: earn 15%",
       accountLine: "Your own link and code. Every bottle sold through them pays you 15%.",
       codeMissing: "Your code is on its way by email.",
@@ -478,6 +484,27 @@ export const KEY_CONFIG = {
     bottleCollectionId: "gid://shopify/Collection/659958464821" as string | null, // "Full Size Bottles" (handle full-size-bottles), read Dec 8 2026
     /** Where "Shop now" lands, with the code already applied: laurelbathhouse.com/discount/CODE?redirect=… */
     shopPath: "/collections/full-size-bottles",
+    /**
+     * The trial screen's "pick a scent, buy in one click" dropdown (David, Dec 9 2026).
+     * HAND-KEPT: the 50ml full-size variants and their prices, read from the live
+     * store on Dec 9 2026. The trial screen and its no-JS buy route (/key/apply/buy)
+     * only send people to checkout for a variant on this list, and the price line
+     * ("$78 → $39, Save $39") is worked out from priceCents here, so a new scent,
+     * a retired one or a price change on the store must be copied in by hand.
+     * The first bottle is the dropdown's default.
+     */
+    bottles: [
+      { name: "Banana Hammock", variantId: "gid://shopify/ProductVariant/52936040513845", priceCents: 7_800 },
+      { name: "Apres Ski", variantId: "gid://shopify/ProductVariant/52936042316085", priceCents: 7_800 },
+      { name: "E-Mochi", variantId: "gid://shopify/ProductVariant/52936041726261", priceCents: 7_800 },
+      { name: "Cannoli", variantId: "gid://shopify/ProductVariant/52936035959093", priceCents: 7_800 },
+      { name: "Cuffed", variantId: "gid://shopify/ProductVariant/52937487778101", priceCents: 7_800 },
+      { name: "Not Vanilla", variantId: "gid://shopify/ProductVariant/52936041431349", priceCents: 7_800 },
+      { name: "Nudie", variantId: "gid://shopify/ProductVariant/52323910418741", priceCents: 7_800 },
+      { name: "Rocket Man", variantId: "gid://shopify/ProductVariant/52937487155509", priceCents: 12_000 },
+      { name: "Mourning Wood", variantId: "gid://shopify/ProductVariant/52937484828981", priceCents: 12_000 },
+      { name: "Araki 40", variantId: "gid://shopify/ProductVariant/52937486467381", priceCents: 12_000 },
+    ] as ReadonlyArray<{ name: string; variantId: string; priceCents: number }>,
     /** Safety valve: at most this many trial codes a day (Pacific). Past it, all-skipped applicants join the normal waitlist. 0 = no cap. */
     maxPerDay: 25,
   },

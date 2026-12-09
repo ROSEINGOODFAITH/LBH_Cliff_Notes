@@ -4,7 +4,7 @@ import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/compone
 import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { trialShopUrl } from "@/lib/key/filter";
+import { dollars, trialBuyOptions, trialShopUrl } from "@/lib/key/filter";
 import { trialByToken } from "@/lib/key/filter-service";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
@@ -15,6 +15,7 @@ import { applyAction } from "../actions";
 const CALLOUTS = KEY_CONFIG.apply.callouts;
 import { HandleSniffer } from "./handle-sniffer";
 import { ProofGuard } from "./proof-guard";
+import { TrialBuy } from "./trial-buy";
 
 export const dynamic = "force-dynamic";
 
@@ -260,9 +261,10 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
 }
 
 /**
- * C · All three proofs skipped: "You're in the trial!" The one-time 50% code
- * with Shop now (code already applied), the VIP List line, the link to set up
- * their account, then what every member gets (The Big Win stamped).
+ * C · All three proofs skipped: "You're in the trial!" Step 1 is a scent
+ * dropdown with the price crossed out and "Buy now" straight to checkout
+ * (one-time code already applied; TrialBuy), then the link to set up their
+ * account, then what every member gets (The Big Win stamped).
  */
 /** A trial step's number and title: a gold serif numeral, then the step in plain words. */
 function TrialStepHead({ n, title, dark = false }: { n: number; title: string; dark?: boolean }) {
@@ -298,23 +300,23 @@ function TrialScreen({ code, token }: { code: string | null; token: string }) {
         <ol className="t-steps" aria-label={t.stepsIntro}>
           <li className="t-step t-step-dark">
             <TrialStepHead n={1} title={t.step1} dark />
-            <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
             {code ? (
               <>
-                <span className="flex flex-col" style={{ gap: 2 }}>
-                  <span className="k-cap" style={{ color: "#b3a998" }}>
-                    Your code · one use
-                  </span>
-                  <span className="f-code">{code}</span>
+                <TrialBuy options={trialBuyOptions(code)} token={token} save={dollars(KEY_CONFIG.trial.amountOffCents)} pickLabel={t.pickLabel} buyLabel={t.buyButton} saveLabel={t.saveBadge} />
+                <span className="t-code-line">
+                  Code <span className="t-code">{code}</span> {t.codeLine}
                 </span>
-                <a className="k-pill k-gold k-pill-gold" href={trialShopUrl(code)}>
-                  {t.shopButton}
+                <a className="t-browse k-u" href={trialShopUrl(code)}>
+                  {t.browseLink}
                 </a>
               </>
             ) : (
-              <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
+              <>
+                <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
+                <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
+                <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>{t.step1Why}</span>
+              </>
             )}
-            <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>{t.step1Why}</span>
           </li>
           <li className="t-step">
             <TrialStepHead n={2} title={t.step2} />
