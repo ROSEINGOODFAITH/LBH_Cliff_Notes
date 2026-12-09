@@ -109,7 +109,9 @@ export async function applyAction(fd: FormData) {
   if (outcome.kind === "trial") redirect(`/key/apply?done=trial&t=${encodeURIComponent(outcome.token)}`);
   // Applying again with the same email is answered plainly, not silently dropped.
   // An email that already has a trial: the neutral screen (their code and link are in their inbox, never on this page).
-  redirect(outcome.kind === "added" ? "/key/apply?done=1" : outcome.kind === "updated" ? "/key/apply?done=again" : outcome.kind === "already" ? "/key/apply?done=already" : "/key/apply?done=approved");
+  // An approved email: their Key was re-sent (or they already joined and are pointed to sign in). Same neutral words either way.
+  const done = { added: "1", updated: "again", already: "already", joined: "joined", approved: "approved" }[outcome.kind];
+  redirect(`/key/apply?done=${done}`);
 }
 
 /* ------------------------------------------------------------ onboarding */

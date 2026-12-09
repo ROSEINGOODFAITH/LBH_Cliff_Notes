@@ -12,11 +12,11 @@ import { and, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyInvites, keyMembers, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
+import { keyEmail, keyShopify, type ClerkInviteAdapter, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
 import { buildPauseEmail, buildTrialEmail, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialShopUrl, vipWindow } from "./filter";
 import { generateInviteToken, inviteExpiry, inviteValidity } from "./invites";
 import { keyIsoDay, startOfKeyDay } from "./time";
-import { CREDITED, memberBottles, n, type KeyMember } from "./service";
+import { CREDITED, inviteFromWaitlist, memberBottles, n, type KeyMember } from "./service";
 
 export type KeyWaitlistRow = typeof keyWaitlist.$inferSelect;
 
@@ -32,8 +32,13 @@ export interface ApplicationInput {
  * "already" = this email already has a trial. PRIVACY (David, Dec 8 2026): the trial's code and
  * one-time account link are never shown to whoever typed the email; they are in that person's inbox,
  * and the trial screen opens only from the token link (?done=trial&t=…).
+ * "approved" = already approved, not joined yet: their Key is re-sent (see resendToApproved).
+ * "joined" = already approved AND already has an account: nothing is sent, they sign in.
  */
-export type ApplyOutcome = { kind: "added" | "updated" | "approved" | "already" } | { kind: "trial"; token: string };
+export type ApplyOutcome = { kind: "added" | "updated" | "approved" | "joined" | "already" } | { kind: "trial"; token: string };
+
+/** An approved email that applies again gets its Key re-sent at most once per this window. */
+export const AUTO_RESEND_MS = 10 * 60_000;
 
 /** Trial codes made today (Pacific), for the daily cap. */
 async function trialsToday(now: Date): Promise<number> {
@@ -45,10 +50,11 @@ async function trialsToday(now: Date): Promise<number> {
 /**
  * The apply form, after the server checked the box and the proofs.
  *  - New email, 0 proofs, under the daily cap → a trial (C): a house link is made at once and the 50% code.
- *  - Otherwise the old rules: new → in line; again → updated and back in line; approved → told to look for the Key.
+ *  - Otherwise the old rules: new → in line; again → updated and back in line; approved → their Key re-sent
+ *    (not joined yet, at most once per 10 minutes) or, if they already joined, told to sign in.
  * A trial that already exists for this email shows the same screen and the same code (never a second code).
  */
-export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; origin: string; now?: Date }): Promise<ApplyOutcome> {
+export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now?: Date }): Promise<ApplyOutcome> {
   const now = deps.now ?? new Date();
   const proofCols = {
     agreedAt: now,
@@ -75,13 +81,40 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   if (!row) return { kind: "added" };
   // An email that already has a trial gets the neutral screen: never another applicant's code or link.
   if (row.status === "trial") return { kind: "already" };
-  if (row.status === "invited") return { kind: "approved" };
+  if (row.status === "invited") return resendToApproved(row, { mailer: deps.mailer ?? keyEmail(), clerk: deps.clerk, origin: deps.origin, now });
   // Applying again: the newest proofs and handle win; back in line for David (a "Not now" never turns into a trial).
   await db
     .update(keyWaitlist)
     .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, status: "new", ...proofCols })
     .where(and(eq(keyWaitlist.id, row.id), sql`${keyWaitlist.status} not in ('invited', 'trial')`));
   return { kind: "updated" };
+}
+
+/**
+ * An approved email applied again (their old link may be dead, e.g. after a Clerk move).
+ *  - Already joined (a link was used, or a member has this email) → "joined": nothing is sent.
+ *  - Otherwise re-send through the Back Room "Resend" path (one working link, older ones retired),
+ *    at most once per AUTO_RESEND_MS (counted from the newest link made or emailed for this application),
+ *    and only while email is live (with email off nothing changes: their current link keeps working).
+ * Never throws; the page shows the same neutral words whether or not a send happened.
+ */
+async function resendToApproved(row: KeyWaitlistRow, deps: { mailer: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now: Date }): Promise<ApplyOutcome> {
+  try {
+    const invites = await db
+      .select({ status: keyInvites.status, usedAt: keyInvites.usedAt, createdAt: keyInvites.createdAt, emailedAt: keyInvites.emailedAt })
+      .from(keyInvites)
+      .where(and(eq(keyInvites.waitlistId, row.id), isNull(keyInvites.inviterId)));
+    const [member] = await db.select({ id: keyMembers.id }).from(keyMembers).where(sql`lower(${keyMembers.email}) = ${row.email.trim().toLowerCase()}`).limit(1);
+    if (member || invites.some((i) => i.status === "used" || i.usedAt)) return { kind: "joined" };
+    if (!deps.mailer.live) return { kind: "approved" };
+    const newest = Math.max(0, ...invites.flatMap((i) => [i.createdAt?.getTime() ?? 0, i.emailedAt?.getTime() ?? 0]));
+    if (deps.now.getTime() - newest < AUTO_RESEND_MS) return { kind: "approved" };
+    // expectedInviteId = the link this row points at now, so two re-applies at once make one link and one email.
+    await inviteFromWaitlist(row.id, row.inviteId ?? null, deps.origin, { mailer: deps.mailer, clerk: deps.clerk, now: () => deps.now });
+  } catch {
+    /* the neutral screen either way */
+  }
+  return { kind: "approved" };
 }
 
 /**

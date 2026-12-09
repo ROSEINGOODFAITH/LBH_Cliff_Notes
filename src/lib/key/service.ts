@@ -22,7 +22,7 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { isWordTakenOnStorefront, STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
-import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ClerkInviteAdapter, type KeyEmailAdapter, type ShipTo } from "./adapters";
 import { addressComplete, changeScentWith, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, scentOffered, type BoxClaimResult, type MonthScent, type PathState, type ScentChangeResult, type ScentChangeStore, type ScentOfferMember, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 import { shopifyCodeForNewLink, wordCollidesWithCode, type CarriedCode } from "./prebuilt";
 import { applyPrebuildToMember, prebuiltEmailArgs, wordSetAside } from "./prebuilt-store";
@@ -775,8 +775,13 @@ export const approvalStore: ApprovalStore = {
  * member Key), tie it to the application, and email it. The approval and the
  * link are saved before the email is tried, so a failed email loses nothing.
  */
-export async function inviteFromWaitlist(waitlistId: string, expectedInviteId: string | null | undefined, origin: string): Promise<ApprovalResult> {
-  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: keyEmail(), clerk: clerkInvite() });
+export async function inviteFromWaitlist(
+  waitlistId: string,
+  expectedInviteId: string | null | undefined,
+  origin: string,
+  adapters: { mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; now?: () => Date } = {},
+): Promise<ApprovalResult> {
+  return approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: adapters.mailer ?? keyEmail(), clerk: adapters.clerk ?? clerkInvite(), now: adapters.now });
 }
 
 /** A waitlist Key for the admin page: the link, the person it is for, and how the email went. Member invites are never returned. */

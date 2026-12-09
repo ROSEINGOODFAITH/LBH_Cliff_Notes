@@ -38,16 +38,18 @@ const ERR: Record<string, string> = {
 /** Each proof step needs something in it or its skip box ticked (said on the phone before the page is sent). */
 const GUARD = "Add it, or tick \u201cI don't have this\u201d.";
 
-/** What the "you're in line" screen says: first time, applying again, and applying after being approved. */
+/** What the "you're in line" screen says: first time, applying again, applying after being approved, and after joining. */
 const DONE: Record<string, string> = {
   "1": "If it's a fit, your Key lands in your inbox. Check spam too.",
   again: "You were already in line with this email, so we updated your handle. No need to apply again. If it's a fit, a Key lands in your inbox.",
-  approved: "This email has already been approved. Your Key is in your inbox: look for an email from Laurel Bath House, and check spam.",
+  // PRIVACY: the same words whether or not a send happened (throttled, email off): no code, no link, no detail.
+  approved: "This email is already approved. We just sent your Key again. Check your inbox and spam.",
+  joined: "You already have a Key. Sign in to open it.",
   // PRIVACY: an email that already has a trial. Nothing about that trial (code, link) is shown here.
   already: "You\u2019re already in \u2014 check your inbox (and spam) for your code and link.",
 };
 /** The "done" screens that mean "already in" (no "what happens next" steps). */
-const ALREADY_IN = new Set(["approved", "already"]);
+const ALREADY_IN = new Set(["approved", "joined", "already"]);
 
 /** The waitlist: "Join the Creator Army." What it is, what you get (three icons), one form, one button. */
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; t?: string }> }) {
@@ -106,9 +108,15 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
               {DONE[sp.done] ?? DONE["1"]}
             </p>
-            <Link href="/key/details" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
-              See the details
-            </Link>
+            {sp.done === "joined" ? (
+              <Link href="/key/sign-in" className="k-pill" style={{ marginTop: "auto" }}>
+                Sign in
+              </Link>
+            ) : (
+              <Link href="/key/details" className="k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 600, marginTop: "auto" }}>
+                See the details
+              </Link>
+            )}
           </div>
         ) : (
           <div className="flex flex-1 flex-col" style={{ gap: 14 }}>
