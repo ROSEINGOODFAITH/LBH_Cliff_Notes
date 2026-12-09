@@ -11,6 +11,7 @@ import { approveWaitlistEntry } from "./approval";
 import { addPrebuilt, byHandMailer, claimPreset, parsePrebuiltForm, type AddPrebuiltResult, type PrebuiltFormFields } from "./prebuilt";
 import { notePrebuild, prebuiltStore, presetForMember, withdrawPrebuild } from "./prebuilt-store";
 import { approvalStore, assignVanity, issueLink, wordTaken, type KeyMember } from "./service";
+import { isWordTakenOnStorefront } from "./storefront-words";
 import { slugFor } from "./vanity";
 
 /**
@@ -24,6 +25,7 @@ export async function addPrebuiltCreator(fields: PrebuiltFormFields, by: string,
   if (!parsed.ok) return parsed;
   return addPrebuilt(parsed.value, by, {
     store: prebuiltStore,
+    storefrontTaken: (word) => isWordTakenOnStorefront(word),
     approve: (waitlistId, expectedInviteId, emailNow) => approveWaitlistEntry({ waitlistId, expectedInviteId, origin }, { store: approvalStore, mailer: emailNow ? keyEmail() : byHandMailer, clerk: clerkInvite() }),
   });
 }
@@ -40,7 +42,7 @@ export async function assignPresetOrVanity(member: KeyMember): Promise<string | 
   const preset = await presetForMember(member.id).catch(() => null);
   if (preset) {
     const got = await claimPreset(member, preset, {
-      wordTaken: (word) => wordTaken(word, member.id),
+      wordTaken: async (word) => (await wordTaken(word, member.id)) || (await isWordTakenOnStorefront(word)),
       async setWord(word) {
         try {
           await db.update(keyMembers).set({ vanity: word }).where(eq(keyMembers.id, member.id));

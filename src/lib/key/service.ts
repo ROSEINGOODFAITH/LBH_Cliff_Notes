@@ -20,6 +20,7 @@ import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } fro
 import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplication, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
+import { isWordTakenOnStorefront, STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
 import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ShipTo } from "./adapters";
 import { addressComplete, changeScentWith, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, scentOffered, type BoxClaimResult, type MonthScent, type PathState, type ScentChangeResult, type ScentChangeStore, type ScentOfferMember, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 import { shopifyCodeForNewLink, wordCollidesWithCode, type CarriedCode } from "./prebuilt";
@@ -199,6 +200,8 @@ export async function claimVanity(member: KeyMember, input: string): Promise<{ o
   if (member.vanity === word) return { ok: true, word };
   if (member.vanity && member.status !== "onboarding") return { ok: false, reason: "Your word is set. Ask us if it needs to change." };
   if (await wordTaken(word, member.id)) return { ok: false, reason: "That word is taken." };
+  // A real page or a Shopify URL redirect (Simple Affiliate) on laurelbathhouse.com/<word> would win over the link.
+  if (await isWordTakenOnStorefront(word)) return { ok: false, reason: STOREFRONT_TAKEN_MESSAGE };
   try {
     await db.update(keyMembers).set({ vanity: word }).where(eq(keyMembers.id, member.id));
   } catch {

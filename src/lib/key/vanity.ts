@@ -3,11 +3,10 @@
  * Unit tested in tests/key-vanity.test.ts.
  */
 import { KEY_CONFIG } from "./config";
+import { reservedOnStorefront, STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
 
-const RESERVED = new Set([
-  "key", "r", "admin", "api", "cart", "checkout", "account", "pages", "products", "collections",
-  "search", "discount", "policies", "blogs", "lp", "shop", "store", "help", "laurel", "lbh", "member", "ulta", "army", "lounge",
-]);
+/** The Key's own words. The storefront's words live in storefront-words.ts. */
+const RESERVED = new Set(["key", "r", "store", "help", "laurel", "lbh", "member", "army", "lounge"]);
 
 export function normalizeVanity(input: string): string {
   return input.trim().toLowerCase().replace(/^@/, "").replace(/[^a-z]/g, "");
@@ -25,6 +24,7 @@ export function validateVanity(input: string): VanityCheck {
   const word = raw;
   if (word.length < 3) return { ok: false, reason: "At least 3 letters." };
   if (word.length > 20) return { ok: false, reason: "20 letters max." };
+  if (reservedOnStorefront(word)) return { ok: false, reason: STOREFRONT_TAKEN_MESSAGE };
   if (RESERVED.has(word)) return { ok: false, reason: "That word is reserved." };
   return { ok: true, word };
 }
