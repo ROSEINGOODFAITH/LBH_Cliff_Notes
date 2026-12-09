@@ -252,24 +252,29 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
   // New people only: no row for a member it is not offered to (state "none", dropped below).
   // Once picked it is shown as it is; a switch goes through us ("Reach out before it ships").
   const copy = pathCopy();
-  const scentDone = path.scent.state !== "pick";
+  const scentLocked = path.scent.state === "vip_locked";
+  const scentDone = path.scent.state !== "pick" && !scentLocked;
   const scentShot = path.scent.state === "on_its_way" || path.scent.state === "sent" ? findMonthScent(scents, path.scent.scent)?.image : null;
   const reach = scentReachOut(member.memberNo);
   rows.push({
     key: "scent",
-    state: scentDone ? "ok" : "add",
+    state: scentDone ? "ok" : scentLocked ? "none" : "add",
     node: (
       <Row
         key="scent"
         id="c-scent"
         icon={<IconBottle label="Your scent" quiet size={20} />}
         label="Your scent"
-        value={path.scent.state === "on_its_way" || path.scent.state === "sent" ? `${path.scent.scent} · ${path.scent.state === "sent" ? "sent" : "on its way"}` : "Not picked yet"}
-        state={scentDone ? "ok" : "add"}
+        value={path.scent.state === "on_its_way" || path.scent.state === "sent" ? `${path.scent.scent} · ${path.scent.state === "sent" ? "sent" : "on its way"}` : scentLocked ? KEY_CONFIG.vip.locked : "Not picked yet"}
+        state={scentDone ? "ok" : scentLocked ? "none" : "add"}
         badge="Pick"
         open={openRow === "c-scent"}
       >
-        {path.scent.state !== "on_its_way" && path.scent.state !== "sent" ? (
+        {scentLocked ? (
+          <span style={{ fontSize: 13, lineHeight: "19px", color: "#4f4840" }}>
+            <b>{KEY_CONFIG.vip.locked}.</b> {KEY_CONFIG.apply.trial.vipLine}
+          </span>
+        ) : path.scent.state !== "on_its_way" && path.scent.state !== "sent" ? (
           <ScentPickForm scents={scents} ship={ship} memberName={member.name} action={pickScentAction} />
         ) : (
           <div className="flex items-center" style={{ gap: 12 }}>
@@ -307,7 +312,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
         id="c-box"
         icon={<IconGift label={KEY_CONFIG.path.vipBoxName} quiet size={20} />}
         label={KEY_CONFIG.path.vipBoxName}
-        value={box.state === "locked" ? `Locked · ${boxCount(box)} bottles` : box.state === "claim" ? "Unlocked" : box.state === "sent" ? "Sent" : "On its way"}
+        value={box.state === "locked" ? (path.vipLocked ? KEY_CONFIG.vip.locked : `Locked · ${boxCount(box)} bottles`) : box.state === "claim" ? "Unlocked" : box.state === "sent" ? "Sent" : "On its way"}
         state={boxMine ? "ok" : box.state === "claim" ? "add" : "none"}
         badge="Claim"
         open={openRow === "c-box"}

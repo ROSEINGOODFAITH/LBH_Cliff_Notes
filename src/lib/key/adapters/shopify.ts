@@ -139,6 +139,49 @@ export function parseDiscountMutation(json: unknown, key: "discountCodeBasicCrea
   return { ok: Boolean(id), id, message: id ? "ok" : "Shopify returned no discount id." };
 }
 
+/* ------------------------------------------------ the trial's one-time 50% code */
+
+export interface TrialDiscountInput {
+  code: string;
+  email: string;
+  name?: string | null;
+  /** 0.5 = 50% off. */
+  percentOff: number;
+  startsAt: Date;
+  endsAt: Date;
+  /** Shopify collection GID the code is limited to (the full-size bottles); null = any product. */
+  collectionId?: string | null;
+}
+
+/**
+ * The trial's code: one use in total, once per customer, for this person
+ * only (their Shopify customer, found or made by email) when the customer
+ * could be set; otherwise still one use in total. Ends after 30 days.
+ */
+export function trialDiscountCreateRequest(d: TrialDiscountInput, customerId: string | null): GqlRequest {
+  return {
+    query: `mutation KeyTrialDiscountCreate($basicCodeDiscount: DiscountCodeBasicInput!) {
+  discountCodeBasicCreate(basicCodeDiscount: $basicCodeDiscount) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: {
+      basicCodeDiscount: {
+        title: `The Key trial · ${d.code} · ${d.email}`.slice(0, 255),
+        code: d.code,
+        startsAt: d.startsAt.toISOString(),
+        endsAt: d.endsAt.toISOString(),
+        customerSelection: customerId ? { customers: { add: [customerId] } } : { all: true },
+        customerGets: { value: { percentage: d.percentOff }, items: d.collectionId ? { collections: { add: [d.collectionId] } } : { all: true } },
+        usageLimit: 1,
+        appliesOncePerCustomer: true,
+        combinesWith: { shippingDiscounts: true, orderDiscounts: false, productDiscounts: false },
+      },
+    },
+  };
+}
+
 /* ------------------------------------------------------------ gift box order */
 
 export interface GiftBoxInput {
@@ -435,6 +478,8 @@ export interface KeyShopifyAdapter {
   /** The $0 mini draft order for an approved Ulta receipt. `invoiceUrl` is the checkout link the shopper gets. */
   createMiniDraftOrder(m: MiniDraftInput): Promise<AdapterResult & { name: string | null; invoiceUrl: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
+  /** The trial's one-time 50% code. `ref` = the Shopify discount id. `tiedToEmail` false = one use in total, but not limited to their email. */
+  createTrialDiscount(d: TrialDiscountInput): Promise<AdapterResult & { tiedToEmail: boolean }>;
   /** Read only: the order's customer history, to tell a brand-new customer from a repeat one. The mock knows nothing (hasCustomer false). */
   orderCustomerHistory(orderId: string): Promise<OrderCustomerHistory & { mock: boolean }>;
 }
@@ -468,6 +513,10 @@ export const mockShopify: KeyShopifyAdapter = {
   async issueStoreCredit(input) {
     mockShopifyLog.push({ op: "issueStoreCredit", detail: `${input.email}:${input.cents}` });
     return { ok: false, ref: null, message: "Mock: store credit not issued.", mock: true };
+  },
+  async createTrialDiscount(d) {
+    mockShopifyLog.push({ op: "createTrialDiscount", detail: `${d.code}:${d.email}:${d.percentOff}` });
+    return { ok: true, ref: `mock-discount-${d.code}`, tiedToEmail: false, message: "Mock: code not created in Shopify.", mock: true };
   },
   async orderCustomerHistory(orderId) {
     mockShopifyLog.push({ op: "orderCustomerHistory", detail: orderId });
@@ -577,6 +626,25 @@ export const realShopify: KeyShopifyAdapter = {
         return { ok: r.ok, ref: r.id, message: r.ok ? "Store credit issued." : r.message, mock: false };
       },
       (message) => ({ ok: false, ref: null, message, mock: false }),
+    ),
+  createTrialDiscount: (d) =>
+    safely(
+      async () => {
+        // Tie it to their email: find (or make) the Shopify customer. If that fails, the code is still one use in total.
+        let customerId: string | null = null;
+        try {
+          customerId = parseCustomerLookup(await gql(customerLookupRequest(d.email)));
+          if (!customerId) {
+            const created = parseCustomerCreate(await gql(customerCreateRequest(d.email, d.name)));
+            customerId = created.ok ? created.id : null;
+          }
+        } catch {
+          customerId = null;
+        }
+        const r = parseDiscountMutation(await gql(trialDiscountCreateRequest(d, customerId)), "discountCodeBasicCreate");
+        return { ok: r.ok, ref: r.id, tiedToEmail: Boolean(customerId), message: r.ok && !customerId ? "Made, but not tied to their email (the Shopify customer could not be set): one use in total." : r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, tiedToEmail: false, message, mock: false }),
     ),
   orderCustomerHistory: async (orderId) => {
     try {

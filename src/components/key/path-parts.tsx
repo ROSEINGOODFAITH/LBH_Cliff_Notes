@@ -166,8 +166,10 @@ export function PathStops({
   const copy = pathCopy();
   const f = pathFigures();
   const { scent, box } = state;
-  const scentDone = scent.state !== "pick";
+  const scentLocked = scent.state === "vip_locked";
+  const scentDone = scent.state !== "pick" && !scentLocked;
   const boxMine = box.state === "on_its_way" || box.state === "sent";
+  const vipLock = KEY_CONFIG.vip.locked;
   return (
     <ol className="p-stops" aria-label="Your path">
       {/* No scent stop for a member the free scent is not offered to (David: "Only offer it to new people"). */}
@@ -183,10 +185,14 @@ export function PathStops({
             </span>
           }
           title={copy.scent.title}
-          sub={scent.state === "on_its_way" || scent.state === "sent" ? `${scent.scent}. ${scent.state === "sent" ? "Sent." : "On its way."}` : copy.scent.sub}
-          chip={scentDone ? null : <span className="p-chip is-plain">Pick</span>}
+          sub={scent.state === "on_its_way" || scent.state === "sent" ? `${scent.scent}. ${scent.state === "sent" ? "Sent." : "On its way."}` : scentLocked ? vipLock : copy.scent.sub}
+          chip={scentDone ? null : scentLocked ? <span className="p-chip is-plain">Locked</span> : <span className="p-chip is-plain">Pick</span>}
         >
-          {scent.state === "on_its_way" || scent.state === "sent" ? (
+          {scentLocked ? (
+            <span>
+              <b>{vipLock}.</b> {KEY_CONFIG.apply.trial.vipLine}
+            </span>
+          ) : scent.state === "on_its_way" || scent.state === "sent" ? (
             <div className="flex items-center" style={{ gap: 12 }}>
               {scentImage && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -222,7 +228,7 @@ export function PathStops({
           )
         }
         title={copy.box.title}
-        sub={boxMine ? `Your ${KEY_CONFIG.path.vipBoxName}. ${box.state === "sent" ? "Sent." : "On its way."}` : box.state === "claim" ? `Your ${KEY_CONFIG.path.vipBoxName} is unlocked.` : copy.box.sub}
+        sub={boxMine ? `Your ${KEY_CONFIG.path.vipBoxName}. ${box.state === "sent" ? "Sent." : "On its way."}` : box.state === "claim" ? `Your ${KEY_CONFIG.path.vipBoxName} is unlocked.` : state.vipLocked ? `${copy.box.sub} ${KEY_CONFIG.vip.badge} only.` : copy.box.sub}
         chip={boxMine ? null : box.state === "claim" ? <span className="p-chip is-plain is-gold">Claim</span> : <span className="p-chip is-plain">{boxCount(box)}</span>}
       >
         <div className="flex items-center" style={{ gap: 12 }}>

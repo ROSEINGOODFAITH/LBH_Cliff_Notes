@@ -1,10 +1,17 @@
+import "./apply.css";
 import Link from "next/link";
 import { Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
+import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
+import { KEY_CONFIG } from "@/lib/key/config";
+import { trialShopUrl } from "@/lib/key/filter";
+import { trialByToken } from "@/lib/key/filter-service";
+import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
 import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
 import { HandleSniffer } from "./handle-sniffer";
+import { ProofGuard } from "./proof-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +23,17 @@ const ERR: Record<string, string> = {
   expired: "That Key expired. Leave your handle and we'll take a look.",
   not_found: "We couldn't find that Key.",
   revoked: "That Key was taken back.",
+  agree: "Tick \u201cI'm here to grow together\u201d to apply.",
+  proof_sale: "Step 1: paste a post link, add a screenshot, or tick \u201cI don't have this\u201d.",
+  proof_lastSale: "Step 2: answer it, or tick \u201cI don't have this\u201d.",
+  proof_stats: "Step 3: add a screenshot, or tick \u201cI don't have this\u201d.",
+  proof_lastSaleLong: `Step 2: keep it under ${KEY_CONFIG.apply.proofs.lastSale.maxChars} characters.`,
+  proof_saleUrl: "Step 1: that post link doesn't look right.",
+  upload: "That screenshot is too big or not an image. Try a smaller one.",
 };
+
+/** Each proof step needs something in it or its skip box ticked (said on the phone before the page is sent). */
+const GUARD = "Add it, or tick \u201cI don't have this\u201d.";
 
 /** What the "you're in line" screen says: first time, applying again, and applying after being approved. */
 const DONE: Record<string, string> = {
@@ -26,10 +43,16 @@ const DONE: Record<string, string> = {
 };
 
 /** The waitlist: "Join the Creator Army." What it is, what you get (three icons), one form, one button. */
-export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string }> }) {
+export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; t?: string }> }) {
   const sp = await searchParams;
+  // All three proofs skipped: the trial screen (the link's token says whose; nothing else rides on the URL).
+  if (sp.done === "trial") {
+    const trial = isWellFormedToken(sp.t) ? await trialByToken(sp.t).catch(() => null) : null;
+    if (trial) return <TrialScreen code={trial.code} token={trial.token} />;
+  }
   const inLine = (await waitlistCount().catch(() => 0)) + 1;
   const f = pathFigures();
+  const pr = KEY_CONFIG.apply.proofs;
   return (
     <KeyShell nav={false} background={heroGradient(150, [200, 240, 272, 300, 330])}>
       <KeyIconDefs />
@@ -81,8 +104,11 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             </Link>
           </div>
         ) : (
+          <div className="flex flex-1 flex-col" style={{ gap: 14 }}>
+          <LongTermBlock />
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <HandleSniffer />
+            <ProofGuard message={GUARD} />
             <ul aria-label="What you get" className="grid grid-cols-3" style={{ margin: 0, padding: "14px 8px", listStyle: "none", gap: 6, background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
               {[
                 { icon: <IconBanknote label="Paid" quiet size={24} tone="deep" />, label: "Paid on every bottle" },
@@ -120,6 +146,80 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               Email
               <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="email" name="email" placeholder="you@email.com" autoComplete="email" required />
             </label>
+            <div className="flex flex-col" style={{ gap: 4, paddingTop: 4 }}>
+              <h2 className="k-ser" style={{ fontSize: 28, lineHeight: "30px" }}>
+                Show us you <span className="k-it">can sell.</span>
+              </h2>
+              <p style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>Three quick proofs. Skip any you don&apos;t have.</p>
+            </div>
+            <fieldset className="f-proof">
+              <legend>
+                <span className="f-proof-h">
+                  <span className="f-proof-n">1</span>
+                  {pr.sale.title}
+                </span>
+              </legend>
+              <span className="f-proof-sub">{pr.sale.sub}</span>
+              <div className="f-fields">
+                <label className="k-cap k-label">
+                  {pr.sale.linkLabel}
+                  <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="url" inputMode="url" name="saleUrl" placeholder="https://www.tiktok.com/@you/video/…" autoCapitalize="none" autoCorrect="off" />
+                </label>
+                <label className="k-cap k-label">
+                  {pr.sale.fileLabel}
+                  <span className="f-file">
+                    <input type="file" name="saleShot" accept="image/*" />
+                  </span>
+                </label>
+              </div>
+              <label className="f-skip-row">
+                <input className="f-skip" type="checkbox" name="skipSale" value="1" />
+                {pr.skip}
+              </label>
+            </fieldset>
+            <fieldset className="f-proof">
+              <legend>
+                <span className="f-proof-h">
+                  <span className="f-proof-n">2</span>
+                  {pr.lastSale.title}
+                </span>
+              </legend>
+              <div className="f-fields">
+                <label className="k-sr" htmlFor="lastSale">
+                  {pr.lastSale.title}
+                </label>
+                <textarea id="lastSale" className="k-input" style={{ border: "1px solid #a89e8f", fontSize: 16, minHeight: 84 }} name="lastSale" rows={3} maxLength={pr.lastSale.maxChars} placeholder={pr.lastSale.placeholder} />
+              </div>
+              <label className="f-skip-row">
+                <input className="f-skip" type="checkbox" name="skipLastSale" value="1" />
+                {pr.skip}
+              </label>
+            </fieldset>
+            <fieldset className="f-proof">
+              <legend>
+                <span className="f-proof-h">
+                  <span className="f-proof-n">3</span>
+                  {pr.stats.title}
+                </span>
+              </legend>
+              <span className="f-proof-sub">{pr.stats.sub}</span>
+              <div className="f-fields">
+                <label className="k-cap k-label">
+                  {pr.stats.fileLabel}
+                  <span className="f-file">
+                    <input type="file" name="statsShot" accept="image/*" />
+                  </span>
+                </label>
+              </div>
+              <label className="f-skip-row">
+                <input className="f-skip" type="checkbox" name="skipStats" value="1" />
+                {pr.skip}
+              </label>
+            </fieldset>
+            <label className="f-agree">
+              <input type="checkbox" name="grow" value="on" required />
+              {KEY_CONFIG.apply.longTerm.checkbox}
+            </label>
             <div className="flex flex-col" style={{ marginTop: "auto", gap: 8 }}>
               <button type="submit" className="k-pill">
                 Submit for approval
@@ -132,7 +232,64 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               </Link>
             </div>
           </form>
+          </div>
         )}
+      </main>
+    </KeyShell>
+  );
+}
+
+/**
+ * C · All three proofs skipped: "You're in the trial!" The one-time 50% code
+ * with Shop now (code already applied), the VIP List line, the link to set up
+ * their account, then what every member gets (The Big Win stamped).
+ */
+function TrialScreen({ code, token }: { code: string | null; token: string }) {
+  const t = KEY_CONFIG.apply.trial;
+  return (
+    <KeyShell nav={false} background={heroGradient(130, [190, 230, 262, 290, 320])}>
+      <KeyIconDefs />
+      <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 16, color: "#f2e8d5" }}>
+        <div className="flex items-center justify-between">
+          <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
+          <Cap style={{ color: "#b3a998" }}>The trial</Cap>
+        </div>
+        <h1 className="k-ser text-center" style={{ fontSize: 46, lineHeight: "46px" }}>
+          You&apos;re in <span className="k-it">the trial!</span>
+        </h1>
+        <section aria-label="Your first bottle" className="flex flex-col" style={{ gap: 12, padding: 16, borderRadius: 20, background: "#0b0a09", border: "1.5px solid #5a4a2c" }}>
+          <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
+          {code ? (
+            <>
+              <span className="flex flex-col" style={{ gap: 2 }}>
+                <span className="k-cap" style={{ color: "#b3a998" }}>
+                  Your code · one use
+                </span>
+                <span className="f-code">{code}</span>
+              </span>
+              <a className="k-pill k-gold k-pill-gold" href={trialShopUrl(code)}>
+                {t.shopButton}
+              </a>
+            </>
+          ) : (
+            <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
+          )}
+        </section>
+        <div className="flex flex-col" style={{ gap: 4, color: "#1a1714" }}>
+          <p style={{ fontSize: 16, lineHeight: "22px", fontWeight: 600 }}>{t.vipLine}</p>
+          <p style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{t.note}</p>
+        </div>
+        <div className="flex flex-col" style={{ gap: 6, color: "#1a1714" }}>
+          <Link href={`/key/i/${token}`} className="k-pill">
+            {t.accountButton}
+          </Link>
+          <span className="text-center" style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>
+            {t.accountLine}
+          </span>
+        </div>
+        <div style={{ color: "#1a1714" }}>
+          <MemberBenefits />
+        </div>
       </main>
     </KeyShell>
   );

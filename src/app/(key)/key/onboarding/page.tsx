@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps, heroGradient } from "@/components/key/key-ui";
-import { KeyIconDefs } from "@/components/key/key-icons";
+import { KeyIconDefs, LockGauge } from "@/components/key/key-icons";
 import { PathStops, ScentCards, ShipToBlock } from "@/components/key/path-parts";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
@@ -17,6 +17,7 @@ import { displayLink, fullLink } from "@/lib/key/vanity";
 import { shopperOfferLabel } from "@/lib/key/prebuilt";
 import { inviteBonusCopy, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { InviteOfferCard } from "@/components/key/invite-offer";
+import { TwoWayDeal } from "@/components/key/filter-parts";
 import { changeWordAction, finishOnboardingAction, onboardCodeAction, onboardHandlesAction, onboardScentAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -243,6 +244,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
             </div>
             <Steps step={nav.shown} of={nav.of} />
+            {nav.first && <TwoWayDeal trial={member.vip === false} />}
             <div className="flex flex-col" style={{ gap: 6 }}>
               <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
                 Your <span className="k-it">scent.</span>
@@ -279,6 +281,37 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         </KeyShell>
       );
     }
+    // A trial member: no free scent until their first sale (the VIP List). Shown locked, then Continue.
+    if (member.vip === false) {
+      return (
+        <KeyShell nav={false}>
+          <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
+            <div className="flex items-center justify-between">
+              {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
+              <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
+            </div>
+            <Steps step={nav.shown} of={nav.of} />
+            {nav.first && <TwoWayDeal trial />}
+            <div className="flex flex-col" style={{ gap: 6 }}>
+              <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
+                Your free <span className="k-it">scent.</span>
+              </h1>
+              <p style={{ fontSize: 16, lineHeight: "22px", color: "#3a342d" }}>{KEY_CONFIG.vip.locked}.</p>
+            </div>
+            <div className="flex items-center" style={{ gap: 14, background: "#0b0a09", border: "1.5px solid #5a4a2c", borderRadius: 20, padding: "14px 16px", color: "#f2e8d5" }}>
+              <LockGauge progress={0} label={KEY_CONFIG.vip.locked} size={32} tone="gold" id="ob-lock" />
+              <span style={{ fontSize: 15, lineHeight: "21px" }}>{KEY_CONFIG.apply.trial.vipLine}</span>
+            </div>
+            <form action={onboardScentAction} style={{ marginTop: "auto" }}>
+              <input type="hidden" name="skip" value="1" />
+              <button type="submit" className="k-pill">
+                Continue
+              </button>
+            </form>
+          </main>
+        </KeyShell>
+      );
+    }
     // What they tapped before an error.
     const picked = findMonthScent(scents, sp.scent)?.name ?? null;
     return (
@@ -289,6 +322,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
             <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
           </div>
           <Steps step={nav.shown} of={nav.of} />
+          {nav.first && <TwoWayDeal />}
           <div className="flex flex-col" style={{ gap: 6 }}>
             <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
               Pick your <span className="k-it">scent.</span>
@@ -333,6 +367,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <Cap className="k-mute">Step 1 of {nav.of}</Cap>
         </div>
         <Steps step={1} of={nav.of} />
+        <TwoWayDeal trial={member?.vip === false} />
         <div className="flex flex-col" style={{ gap: 8 }}>
           <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
             Create Your Profile

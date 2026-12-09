@@ -1,0 +1,16 @@
+/* The apply page's proof steps (Dec 8 2026). Inputs keep 16px+ so iPhones do not zoom. */
+.key-app .f-proof { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 14px; border: 1px solid #a89e8f; border-radius: 18px; background: #f4efe7; min-width: 0; }
+.key-app .f-proof legend { display: contents; }
+.key-app .f-proof-h { display: flex; align-items: baseline; gap: 10px; font-size: 15px; line-height: 20px; font-weight: 600; color: #1a1714; }
+.key-app .f-proof-n { font-family: "Instrument Serif", serif; font-style: italic; font-size: 26px; line-height: 20px; color: #8a6420; flex-shrink: 0; }
+.key-app .f-proof-sub { font-size: 13px; line-height: 18px; color: #4f4840; }
+.key-app .f-fields { display: flex; flex-direction: column; gap: 8px; transition: opacity .15s; }
+.key-app .f-proof:has(.f-skip:checked) .f-fields { opacity: .35; }
+.key-app .f-proof:has(.f-skip:checked) { background: #ece6dc; }
+.key-app .f-file { display: flex; align-items: center; min-height: 48px; font-size: 16px; color: #1a1714; }
+.key-app .f-file input { font-family: "Geist", sans-serif; font-size: 16px; letter-spacing: 0; text-transform: none; max-width: 100%; }
+.key-app .f-skip-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 600; color: #1a1714; cursor: pointer; border-top: 1px solid #d8cfc1; padding-top: 4px; }
+.key-app .f-skip-row input, .key-app .f-agree input { width: 22px; height: 22px; accent-color: #8a6420; flex-shrink: 0; margin: 0; }
+.key-app .f-agree { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border-radius: 16px; border: 1.5px solid #1a1714; font-size: 16px; line-height: 21px; font-weight: 600; color: #1a1714; cursor: pointer; background: #f4efe7; }
+.key-app .f-agree:has(input:checked) { border-color: #8a6420; box-shadow: 0 0 0 3px rgba(212,170,90,.3); }
+.key-app .f-code { font-family: "Geist Mono", monospace; font-size: 24px; letter-spacing: .08em; color: #e6c780; overflow-wrap: anywhere; }

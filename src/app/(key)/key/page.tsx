@@ -15,6 +15,8 @@ import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
 import { fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
 import { qrSvg } from "@/lib/key/qr";
 import { inviteBonusCopy, inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { PausedNote, TrialLine, VipCelebration } from "@/components/key/filter-parts";
+import { daysLeftForVip, showVipCelebration } from "@/lib/key/filter";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +49,8 @@ export default async function KeyHome() {
   /** Sales being checked or ready to pay, plus approved invite bonuses not paid yet. */
   const onTheWay = earnings.pendingCents + earnings.payableCents + earnings.inviteOnTheWayCents;
   /** The invite bonus: the banner, the badge and the copy show only while the offer is on. */
-  const offerLive = inviteOfferLive(now);
+  // A trial member has no Keys until their first sale (the VIP List), so the invite offer waits until then.
+  const offerLive = inviteOfferLive(now) && member.vip && member.status !== "paused";
   const inviteBonus = offerLive ? { label: inviteBonusLabel(), line: inviteBonusLine() } : null;
 
   const bottleRows: HomeRow[] = [
@@ -77,6 +80,8 @@ export default async function KeyHome() {
             <Cap gold>No. {memberNoLabel(member.memberNo)}</Cap>
           </span>
         </header>
+        {/* The filter (Dec 8 2026): paused, still in the trial, or just made the VIP List. */}
+        {member.status === "paused" ? <PausedNote reason={member.pauseReason} /> : !member.vip && member.trialStartedAt ? <TrialLine daysLeft={daysLeftForVip(member.trialStartedAt, now)} /> : showVipCelebration(member, now) ? <VipCelebration /> : null}
         {starting && <StartHere link={link} storageKey={`lbh-key-start-${member.memberNo}`} added={addedPost} />}
         <HomeTiles
           metric={KEY_CONFIG.terms.metric}
@@ -95,7 +100,7 @@ export default async function KeyHome() {
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>
         <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
         <LoungeRow count={lounge.count} alert={lounge.alert} faces={lounge.faces} latest={latest} />
-        {starting && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
+        {starting && member.vip && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
         {/* Not live yet: last, quiet, and stamped. */}
         <BigWinRow />
       </main>

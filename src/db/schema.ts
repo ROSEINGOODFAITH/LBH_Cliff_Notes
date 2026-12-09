@@ -655,6 +655,18 @@ export const keyMembers = pgTable(
     keysAvailable: integer("keys_available").notNull().default(3),
     verified: jsonb("verified").notNull().default({}), // { tiktok, instagram, email, w9 }
     loungeSeenAt: timestamp("lounge_seen_at", { withTimezone: true }),
+    // The VIP List (Dec 8 2026): VIP = gets gratis items (free scent, VIP box, future drops). Everyone before the trial is VIP.
+    vip: boolean("vip").notNull().default(true),
+    vipSource: text("vip_source"), // null = VIP from the start | first_sale | team | team_removed
+    vipChangedAt: timestamp("vip_changed_at", { withTimezone: true }),
+    // A trial member (skipped all three proofs): their one-time 50% code. trialStartedAt null = not a trial member.
+    trialStartedAt: timestamp("trial_started_at", { withTimezone: true }),
+    trialCode: text("trial_code"),
+    // Use it or lose it: when (and why) the member was paused, and the last un-pause (a fresh 30 days).
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pauseReason: text("pause_reason"), // no_sale_30d | team
+    pauseEmailedAt: timestamp("pause_emailed_at", { withTimezone: true }),
+    unpausedAt: timestamp("unpaused_at", { withTimezone: true }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -707,7 +719,20 @@ export const keyWaitlist = pgTable(
     tiktokHandle: text("tiktok_handle"),
     igHandle: text("ig_handle"),
     why: text("why"),
-    status: text("status").notNull().default("new"), // new | invited | declined
+    status: text("status").notNull().default("new"), // new | invited | declined | trial
+    // The filter (Dec 8 2026): "grow together" ticked, the three proofs, and how many were given (null = applied before the proofs).
+    agreedAt: timestamp("agreed_at", { withTimezone: true }),
+    proofSaleUrl: text("proof_sale_url"),
+    proofSaleShot: text("proof_sale_shot"),
+    proofLastSale: text("proof_last_sale"),
+    proofStatsShot: text("proof_stats_shot"),
+    proofCount: integer("proof_count"),
+    // All three skipped: the trial and its one-time 50% code (made once per application, never again).
+    trialAt: timestamp("trial_at", { withTimezone: true }),
+    trialCode: text("trial_code"),
+    trialDiscountId: text("trial_discount_id"),
+    trialCodeEndsAt: timestamp("trial_code_ends_at", { withTimezone: true }),
+    trialCodeNote: text("trial_code_note"),
     inviteId: uuid("invite_id").references(() => keyInvites.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -11,6 +11,7 @@ import { complianceOnPosted } from "@/inngest/functions/compliance-on-posted";
 import { modelOnDecision } from "@/inngest/functions/model-on-decision";
 import { keyAttributeOrder, keyLoungePublish } from "@/inngest/functions/key-attribution";
 import { keyQuarterAlertCheck, keyQuarterAlertSend } from "@/inngest/functions/key-quarter-alert";
+import { keyUseItOrLoseIt } from "@/inngest/functions/key-use-it-or-lose-it";
 
 export const runtime = "nodejs";
 
@@ -35,5 +36,6 @@ export const { GET, POST, PUT } = serve({
     keyLoungePublish,
     keyQuarterAlertCheck,
     keyQuarterAlertSend,
+    keyUseItOrLoseIt,
   ],
 });

@@ -9,6 +9,44 @@ import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { waitlistAction } from "../actions";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
+import { isRenderableImage } from "@/lib/key/adapters";
+import { proofBadge } from "@/lib/key/filter";
+
+/** A proof screenshot: the picture when it is a real stored image, else a plain box that says what it is. */
+function Shot({ url, label }: { url: string | null; label: string }) {
+  if (!url) return null;
+  return isRenderableImage(url) ? (
+    <a href={url} target="_blank" rel="noreferrer" title={`Open ${label}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="a-shot" src={url} alt={label} width={72} height={96} />
+    </a>
+  ) : (
+    <span className="a-shot-empty">{label} (test file)</span>
+  );
+}
+
+/** What they showed: the "proof: n/3" badge, then the link, the answer and the two screenshots. */
+function Proofs({ w }: { w: { proofCount: number | null; proofSaleUrl: string | null; proofSaleShot: string | null; proofLastSale: string | null; proofStatsShot: string | null } }) {
+  const badge = proofBadge(w.proofCount);
+  if (!badge) return <span className="a-dim" style={{ fontSize: 12 }}>Applied before proofs</span>;
+  return (
+    <div className="flex flex-col" style={{ gap: 6, maxWidth: 360 }}>
+      <span className={w.proofCount === 3 ? "a-vip" : w.proofCount ? "a-tag a-tag-gold" : "a-tag"} style={{ alignSelf: "flex-start" }}>{badge}</span>
+      {w.proofSaleUrl && (
+        <a href={w.proofSaleUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
+          Sale post: {w.proofSaleUrl.replace(/^https?:\/\/(www\.)?/, "").slice(0, 48)}
+        </a>
+      )}
+      {w.proofLastSale && <span style={{ fontSize: 13, lineHeight: "18px" }}>&ldquo;{w.proofLastSale}&rdquo;</span>}
+      {(w.proofSaleShot || w.proofStatsShot) && (
+        <div className="flex" style={{ gap: 8 }}>
+          <Shot url={w.proofSaleShot} label="Sales screenshot" />
+          <Shot url={w.proofStatsShot} label="30-day stats" />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -51,8 +89,8 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
         <Empty>Nobody on the waitlist.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 760 }}>
-            <thead><tr><th>Handle</th><th>Email</th><th>Asked</th><th>Status</th><th className="a-num">Action</th></tr></thead>
+          <table style={{ minWidth: 1100 }}>
+            <thead><tr><th>Handle</th><th>Proof</th><th>Email</th><th>Asked</th><th>Status</th><th className="a-num">Action</th></tr></thead>
             <tbody>
               {rows.map((w) => (
                 <tr key={w.id}>
@@ -64,16 +102,28 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                     </div>
                     <PrebuiltTags pre={pre.byWaitlist.get(w.id)} href={w.inviteId ? `/key-admin/add-creator?invite=${w.inviteId}` : undefined} />
                   </td>
+                  <td>
+                    <Proofs w={w} />
+                  </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
                   <td className={w.status === "new" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{w.status}</td>
                   <td className="a-num">
+                    {w.status === "trial" ? (
+                      <div className="flex flex-col items-end" style={{ gap: 4, fontSize: 12 }}>
+                        <span className="a-tag">Trial · skipped all proof</span>
+                        <span className="a-mute k-mono">{w.trialCode ?? "no 50% code"}</span>
+                        {w.trialCodeNote && <span className="a-warn" style={{ maxWidth: 220, textAlign: "right" }}>{w.trialCodeNote}</span>}
+                        <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
+                      </div>
+                    ) : (
                     <form action={waitlistAction} className="flex justify-end" style={{ gap: 8 }}>
                       <input type="hidden" name="rowId" value={w.id} />
                       <input type="hidden" name="current" value={w.inviteId ?? ""} />
                       {!w.joined && <button type="submit" name="op" value="invite" className="a-btn a-btn-gold">{w.status === "invited" ? "Resend" : "Approve"}</button>}
                       {w.status === "new" && <button type="submit" name="op" value="decline" className="a-btn">Not now</button>}
                     </form>
+                    )}
                     {w.status === "invited" && (
                       <div className="a-dim" style={{ fontSize: 12, paddingTop: 4 }}>
                         {w.joined ? "Joined" : w.emailStatus === "sent" ? "Key emailed" : "Key not emailed"}

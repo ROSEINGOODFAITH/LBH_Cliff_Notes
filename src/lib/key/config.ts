@@ -400,6 +400,110 @@ export const KEY_CONFIG = {
     ],
   },
 
+  /* ------------------------------------------------- the door: apply filter */
+
+  /**
+   * DAVID'S DECISIONS (Dec 8 2026): the apply page filters for creators who
+   * can sell. Every word on the apply page, the trial screen, the VIP List and
+   * the 30-day pause lives here, so it is easy to edit. See filter.ts.
+   */
+  apply: {
+    /** The block BEFORE the form. */
+    longTerm: {
+      headline: "Built for the long term.",
+      line: "The Key is for creators who can create AND sell product. We're a small, self-funded brand and can't afford a one-way deal.",
+      yes: ["You know you've been able to sell before", "Your audience buys what you recommend", "You want a real partnership"] as readonly string[],
+      no: ["Free PR or free product", "Low engagement", "Content that doesn't turn into sales"] as readonly string[],
+      bold: "We don't want UGC.",
+      /** Required to submit (checked on the server too). */
+      checkbox: "I'm here to grow together, not just to post.",
+    },
+    /** The three proof steps. Each one has a clear "I don't have this" skip. */
+    proofs: {
+      skip: "I don't have this",
+      sale: { title: "Proof of a past sale", sub: "Paste a post link, or upload a screenshot of your affiliate dashboard or code sales.", linkLabel: "Post link", fileLabel: "Or a screenshot" },
+      lastSale: { title: "What's the last product you got your audience to buy, and roughly how many?", placeholder: "e.g. a lip oil, about 120 sold in a month", maxChars: 300 },
+      stats: { title: "Your page score", sub: "A screenshot of your last 30 days: TikTok or Instagram insights.", fileLabel: "Screenshot" },
+    },
+    /** All three skipped: the trial screen (C). */
+    trial: {
+      headline: "You're in the trial!",
+      codeTitle: "Your first bottle, 50% off.",
+      vipLine: "Make a sale within 30 days and you're on the VIP List — every future drop sent to you free.",
+      note: "No free scent or VIP box until your first sale.",
+      shopButton: "Shop now",
+      accountButton: "Get your link",
+      accountLine: "Set up your account to get your own link and code. You earn on every sale like any member.",
+      codeMissing: "Your code is on its way by email.",
+      benefitsTitle: "What members get",
+    },
+  },
+
+  /**
+   * DAVID'S DECISION (Dec 8 2026): an applicant who skips all three proofs is a
+   * TRIAL member right away. Buying is the filter: one full-size bottle at 50%
+   * off (one-time code tied to their email), and a credited sale within 30 days
+   * of joining puts them on the VIP List. Normal commission like any member;
+   * no free scent, no gifts until they are on the VIP List.
+   */
+  trial: {
+    percentOff: 0.5,
+    /** The 50% code stops working this many days after it is made. */
+    codeDays: 30,
+    /** A credited sale within this many days of joining puts a trial member on the VIP List. */
+    saleWindowDays: 30,
+    codePrefix: "TRIAL",
+    /**
+     * Shopify collection the 50% code applies to (gid://shopify/Collection/…).
+     * TODO(David): set it to the full-size bottles collection. null = the code
+     * works on any product. Either way it is one use, for their email only.
+     */
+    bottleCollectionId: null as string | null,
+    /** Where "Shop now" lands, with the code already applied: laurelbathhouse.com/discount/CODE?redirect=… */
+    shopPath: "/collections/all",
+    /** Safety valve: at most this many trial codes a day (Pacific). Past it, all-skipped applicants join the normal waitlist. 0 = no cap. */
+    maxPerDay: 25,
+  },
+
+  /**
+   * DAVID'S DECISION (Dec 8 2026): the VIP List. VIP = gets gratis items (the
+   * free scent pick, the VIP box, future drops). Existing members and everyone
+   * approved through the waitlist are VIP from the start; trial members join
+   * it with their first credited sale (or when David adds them).
+   */
+  vip: {
+    badge: "VIP List",
+    locked: "Unlock with your first sale",
+    celebrate: "You're on the VIP List. Every future drop, sent to you free.",
+    /** The celebration line stays on Home and in The Lounge this many days. */
+    celebrateDays: 14,
+  },
+
+  /**
+   * DAVID'S DECISION (Dec 8 2026): use it or lose it. A member (trial or full)
+   * with no credited sale in their first 30 days is paused automatically
+   * (daily job). Not retroactive: for members who joined before `startsAt`,
+   * the 30 days run from `startsAt`. Un-pausing in the Back Room gives a fresh
+   * 30 days. Paused = sales through their link or code are HELD for David to
+   * approve or reject (nothing is lost, nothing pays on its own).
+   */
+  useItOrLoseIt: {
+    enabled: true,
+    days: 30,
+    /** The release moment (Pacific). TODO(David): move it to the day this goes live if that is later. */
+    startsAt: "2026-12-09T00:00:00-08:00",
+    note: "Your link is paused: no sale in your first 30 days. Sales still count once we turn it back on. Write to us and we'll take a look.",
+    /** The same note when the team paused them by hand. */
+    noteByTeam: "Your link is paused for now. Sales still count once we turn it back on. Write to us and we'll take a look.",
+    emailSubject: "Your Key is paused for now",
+  },
+
+  /** Onboarding, first screen. */
+  onboardingCopy: {
+    twoWay: "A two-way deal: we back you with product, pay and bonuses. You bring the sales.",
+    trialLine: "Make your first sale in 30 days to join the VIP List.",
+  },
+
   /* ------------------------------------------------------------- contact */
 
   contact: {

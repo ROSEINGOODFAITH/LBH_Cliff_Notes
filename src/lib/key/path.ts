@@ -327,8 +327,11 @@ export function boxUnlocked(lifetimeBottles: number, goal: number = KEY_CONFIG.p
 
 /* ----------------------------------------------------------- what to show */
 
-/** none = the scent is not offered to this member and they never asked for one: no scent stop at all (two stops). */
-export type ScentStop = { state: "none" } | { state: "pick" } | { state: "on_its_way" | "sent"; scent: string };
+/**
+ * none = the scent is not offered to this member and they never asked for one: no scent stop at all (two stops).
+ * vip_locked = offered, but they are not on the VIP List yet (a trial member): "Unlock with your first sale".
+ */
+export type ScentStop = { state: "none" } | { state: "pick" } | { state: "vip_locked" } | { state: "on_its_way" | "sent"; scent: string };
 
 export interface BoxStop {
   /** locked = still selling toward it · claim = unlocked, not asked for yet · on_its_way / sent = theirs. */
@@ -353,22 +356,32 @@ export interface PathState {
   allDone: boolean;
   /** How many stops this member's path has: 3, or 2 when the scent is not offered to them. */
   stops: 2 | 3;
+  /** Not on the VIP List yet (a trial member): the scent and the box show "Unlock with your first sale". */
+  vipLocked: boolean;
 }
 
 /**
  * Where a member stands. `scentOffered` (scentOffered() above; default true) only
  * matters when they have no scent request: offered → "pick", not offered → no stop.
  */
-export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; video?: VideoStop | null; goal?: number; scentOffered?: boolean }): PathState {
+export function pathState(args: { scent: ShipRequest | null | undefined; box: ShipRequest | null | undefined; lifetimeBottles: number; video?: VideoStop | null; goal?: number; scentOffered?: boolean; vip?: boolean }): PathState {
   const goal = args.goal ?? KEY_CONFIG.path.vipBoxUnlockBottles;
-  const scent: ScentStop = live(args.scent) ? { state: args.scent.status === "sent" ? "sent" : "on_its_way", scent: args.scent.scent ?? "Your scent" } : args.scentOffered === false ? { state: "none" } : { state: "pick" };
+  const vipLocked = args.vip === false;
+  const scent: ScentStop = live(args.scent)
+    ? { state: args.scent.status === "sent" ? "sent" : "on_its_way", scent: args.scent.scent ?? "Your scent" }
+    : args.scentOffered === false
+      ? { state: "none" }
+      : vipLocked
+        ? { state: "vip_locked" }
+        : { state: "pick" };
   const shown = Math.max(0, Math.min(goal, Math.floor(args.lifetimeBottles)));
   const box: BoxStop = live(args.box)
     ? { state: args.box.status === "sent" ? "sent" : "on_its_way", bottles: goal, goal, progress: 1 }
-    : { state: boxUnlocked(args.lifetimeBottles, goal) ? "claim" : "locked", bottles: shown, goal, progress: goal > 0 ? shown / goal : 1 };
+    : { state: boxUnlocked(args.lifetimeBottles, goal) && !vipLocked ? "claim" : "locked", bottles: shown, goal, progress: goal > 0 ? shown / goal : 1 };
   const video: VideoStop = args.video ?? "open";
   const videoDone = video === "approved";
-  return { scent, box, video, videoDone, allDone: scent.state !== "pick" && (box.state === "on_its_way" || box.state === "sent") && videoDone, stops: scent.state === "none" ? 2 : 3 };
+  const scentSettled = scent.state !== "pick" && scent.state !== "vip_locked";
+  return { scent, box, video, videoDone, allDone: scentSettled && (box.state === "on_its_way" || box.state === "sent") && videoDone, stops: scent.state === "none" ? 2 : 3, vipLocked };
 }
 
 /** "2 of 5" */
@@ -377,7 +390,7 @@ export const boxCount = (b: BoxStop) => `${b.bottles.toLocaleString("en-US")} of
 /** The few words under each stop for where this member is right now. */
 export function pathStatusWords(s: PathState): { scent: string; box: string; video: string } {
   return {
-    scent: s.scent.state === "none" ? "" : s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
+    scent: s.scent.state === "none" ? "" : s.scent.state === "vip_locked" ? KEY_CONFIG.vip.locked : s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
     box: s.box.state === "locked" ? boxCount(s.box) : s.box.state === "claim" ? "Unlocked" : s.box.state === "sent" ? "Sent" : "On its way",
     video: s.video === "approved" ? "Approved" : s.video === "in_review" ? "In review" : "approved videos only",
   };

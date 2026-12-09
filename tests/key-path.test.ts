@@ -404,7 +404,7 @@ test("VIP box: a box asked for before this rule is already theirs (never locked,
 
 test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and after", () => {
   const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
-  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3 });
+  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3, vipLocked: false });
   assert.equal(boxCount(fresh.box), "0 of 5");
   assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "approved videos only" });
 

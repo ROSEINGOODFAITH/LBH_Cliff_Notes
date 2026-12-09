@@ -7,10 +7,11 @@ import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
-import { getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
-import { loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
+import { appOrigin, getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
+import { applyStorageKey, loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
+import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
+import { submitApplication } from "@/lib/key/filter-service";
 import {
-  addToWaitlist,
   claimInviteAndCreateMember,
   claimVanity,
   createMemberInvite,
@@ -66,16 +67,48 @@ export async function acceptInviteAction(fd: FormData) {
   redirect(user ? "/key/onboarding" : "/key/sign-up?redirect_url=/key/onboarding");
 }
 
-/** Waitlist: "Submit for approval". */
+/** A screenshot from the apply form: an image under the upload cap, or nothing. "bad" = sent but not usable. */
+function proofFile(fd: FormData, key: string): File | null | "bad" {
+  const f = fd.get(key);
+  if (!(f instanceof File) || f.size === 0) return null;
+  return f.size <= KEY_CONFIG.receipts.maxUploadBytes && f.type.startsWith("image/") ? f : "bad";
+}
+
+/**
+ * Waitlist: "Submit for approval". The "grow together" box and the three
+ * proofs are checked here on the server (the browser checks are a courtesy).
+ * All three skipped → the trial screen; anything given → in line for David.
+ */
 export async function applyAction(fd: FormData) {
   const email = s(fd, "email")?.toLowerCase() ?? null;
   // A pasted TikTok / Instagram profile link names its own platform and is cut down to the handle.
   const { handle: h, platform } = parseHandleInput(s(fd, "handle"), s(fd, "platform"));
   if (!h) redirect("/key/apply?err=handle");
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
-  const outcome = await addToWaitlist({ name: s(fd, "name"), email, tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, why: s(fd, "why") });
+  if (!growTogetherTicked(fd.get("grow"))) redirect("/key/apply?err=agree");
+
+  const rawUrl = s(fd, "saleUrl");
+  const saleUrl = cleanProofUrl(rawUrl);
+  if (rawUrl && !saleUrl) redirect("/key/apply?err=proof_saleUrl");
+  const saleFile = proofFile(fd, "saleShot");
+  const statsFile = proofFile(fd, "statsShot");
+  if (saleFile === "bad" || statsFile === "bad") redirect("/key/apply?err=upload");
+  const rawLast = fd.get("lastSale");
+  const lastSale = typeof rawLast === "string" && rawLast.trim() ? rawLast.trim() : null;
+  const skips = { skipSale: s(fd, "skipSale") === "1", skipLastSale: s(fd, "skipLastSale") === "1", skipStats: s(fd, "skipStats") === "1" };
+  // Check before storing anything, so a sent-back form leaves no stray files.
+  const check = checkProofs({ saleUrl, saleShot: saleFile ? "pending" : null, lastSale, statsShot: statsFile ? "pending" : null, ...skips });
+  if (!check.ok) redirect(`/key/apply?err=proof_${check.missing}`);
+  const store = async (f: File | null) => (f ? (await storage().put(applyStorageKey(h, f.name.split(".").pop() ?? "jpg"), f, f.type)).url : null);
+  const [saleShot, statsShot] = await Promise.all([store(saleFile as File | null), store(statsFile as File | null)]);
+
+  const outcome = await submitApplication(
+    { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
+    { origin: await appOrigin() },
+  );
+  if (outcome.kind === "trial") redirect(`/key/apply?done=trial&t=${encodeURIComponent(outcome.token)}`);
   // Applying again with the same email is answered plainly, not silently dropped.
-  redirect(outcome === "added" ? "/key/apply?done=1" : outcome === "updated" ? "/key/apply?done=again" : "/key/apply?done=approved");
+  redirect(outcome.kind === "added" ? "/key/apply?done=1" : outcome.kind === "updated" ? "/key/apply?done=again" : "/key/apply?done=approved");
 }
 
 /* ------------------------------------------------------------ onboarding */

@@ -1,0 +1,186 @@
+/**
+ * The door's filter (David's decisions, Dec 8 2026), pure rules: the "grow together" box, proof
+ * scoring and routing (0 → trial, 1–3 → waitlist), the trial's one-time 50% code, the VIP List
+ * window, and use it or lose it (30 days, not retroactive, fresh 30 days after an un-pause).
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  buildPauseEmail,
+  buildTrialEmail,
+  checkProofs,
+  cleanProofUrl,
+  daysLeftForVip,
+  daysLeftToSell,
+  earnsVip,
+  growTogetherTicked,
+  pauseDueAt,
+  proofBadge,
+  routeForProofs,
+  salesClockStart,
+  shouldPause,
+  showVipCelebration,
+  trialAllowed,
+  trialCode,
+  trialShopUrl,
+  usedOwnTrialCode,
+  vipWindow,
+} from "../src/lib/key/filter";
+import { mockShopify, mockShopifyLog, trialDiscountCreateRequest } from "../src/lib/key/adapters";
+import { pathState } from "../src/lib/key/path";
+import { holdReasonLabel } from "../src/lib/key/leak";
+import { KEY_CONFIG } from "../src/lib/key/config";
+
+const DAY = 86_400_000;
+const none = { saleUrl: null, saleShot: null, lastSale: null, statsShot: null, skipSale: false, skipLastSale: false, skipStats: false };
+const allSkipped = { ...none, skipSale: true, skipLastSale: true, skipStats: true };
+
+test("the 'grow together' box is required: only a ticked box passes, and the server checks it before anything is saved", () => {
+  assert.equal(growTogetherTicked("on"), true);
+  assert.equal(growTogetherTicked(null), false);
+  assert.equal(growTogetherTicked(""), false);
+  assert.equal(growTogetherTicked("off"), false);
+  assert.equal(growTogetherTicked(undefined), false);
+  const src = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(key)", "key", "actions.ts"), "utf8");
+  const body = src.slice(src.indexOf("export async function applyAction"));
+  assert.ok(body.indexOf("growTogetherTicked") > 0 && body.indexOf("growTogetherTicked") < body.indexOf("submitApplication"), "checked before the application is saved");
+  assert.match(body, /err=agree/);
+  const page = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(key)", "key", "apply", "page.tsx"), "utf8");
+  assert.match(page, /name="grow" value="on" required/);
+  assert.equal(KEY_CONFIG.apply.longTerm.checkbox, "I'm here to grow together, not just to post.");
+});
+
+test("proofs: each step is given or skipped on purpose; the count routes 0 → trial, 1–2 → waitlist, 3 → waitlist", () => {
+  assert.deepEqual(checkProofs(none), { ok: false, missing: "sale" });
+  assert.deepEqual(checkProofs({ ...none, skipSale: true }), { ok: false, missing: "lastSale" });
+  assert.deepEqual(checkProofs({ ...none, skipSale: true, skipLastSale: true }), { ok: false, missing: "stats" });
+  assert.deepEqual(checkProofs({ ...allSkipped, lastSale: "x".repeat(301) }), { ok: false, missing: "lastSaleLong" });
+
+  const zero = checkProofs(allSkipped);
+  assert.ok(zero.ok && zero.count === 0);
+  assert.equal(routeForProofs(0), "trial");
+
+  const one = checkProofs({ ...allSkipped, saleUrl: "https://www.tiktok.com/@a/video/1" });
+  assert.ok(one.ok && one.count === 1);
+  const two = checkProofs({ ...allSkipped, saleShot: "mock://a.png", lastSale: "Lip oil, ~120" });
+  assert.ok(two.ok && two.count === 2);
+  const three = checkProofs({ ...none, saleUrl: "https://x.co/p", lastSale: "Serum, 40", statsShot: "mock://s.png" });
+  assert.ok(three.ok && three.count === 3);
+  for (const c of [1, 2, 3]) assert.equal(routeForProofs(c), "waitlist");
+
+  // What they gave wins over a skip box ticked next to it.
+  const both = checkProofs({ ...allSkipped, lastSale: "Candles, 30" });
+  assert.ok(both.ok && both.count === 1);
+  assert.equal(proofBadge(3), "proof: 3/3");
+  assert.equal(proofBadge(0), "proof: 0/3");
+  assert.equal(proofBadge(null), null);
+  assert.equal(cleanProofUrl("tiktok.com/@me/video/9"), "https://tiktok.com/@me/video/9");
+  assert.equal(cleanProofUrl("javascript:alert(1)"), null);
+  assert.equal(cleanProofUrl("not a link"), null);
+});
+
+test("a trial only for a brand-new application with 0 proofs, under the daily cap", () => {
+  assert.equal(trialAllowed({ proofCount: 0, newApplication: true, trialsToday: 0, maxPerDay: 25 }), true);
+  assert.equal(trialAllowed({ proofCount: 1, newApplication: true, trialsToday: 0, maxPerDay: 25 }), false);
+  assert.equal(trialAllowed({ proofCount: 0, newApplication: false, trialsToday: 0, maxPerDay: 25 }), false, "re-applying never mints a second code");
+  assert.equal(trialAllowed({ proofCount: 0, newApplication: true, trialsToday: 25, maxPerDay: 25 }), false, "past the cap: the normal waitlist");
+  assert.equal(trialAllowed({ proofCount: 0, newApplication: true, trialsToday: 999, maxPerDay: 0 }), true, "0 = no cap");
+});
+
+test("the 50% code: random, one use, their email only, 30 days, and the Shop now link applies it", async () => {
+  const c = trialCode("TRIAL", Buffer.from([0, 1, 2, 3, 4, 5]));
+  assert.equal(c, "TRIAL-ABCDEF");
+  assert.match(trialCode(), /^TRIAL-[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(trialShopUrl("TRIAL-ABCDEF"), "https://laurelbathhouse.com/discount/TRIAL-ABCDEF?redirect=%2Fcollections%2Fall");
+
+  const start = new Date("2026-12-10T18:00:00Z");
+  const req = trialDiscountCreateRequest({ code: c, email: "a@example.com", percentOff: 0.5, startsAt: start, endsAt: new Date(start.getTime() + 30 * DAY), collectionId: "gid://shopify/Collection/1" }, "gid://shopify/Customer/7");
+  const d = (req.variables as { basicCodeDiscount: Record<string, any> }).basicCodeDiscount;
+  assert.equal(d.code, c);
+  assert.equal(d.usageLimit, 1);
+  assert.equal(d.appliesOncePerCustomer, true);
+  assert.deepEqual(d.customerSelection, { customers: { add: ["gid://shopify/Customer/7"] } });
+  assert.deepEqual(d.customerGets, { value: { percentage: 0.5 }, items: { collections: { add: ["gid://shopify/Collection/1"] } } });
+  assert.equal(d.endsAt, "2027-01-09T18:00:00.000Z");
+  // No customer could be set: still one use in total.
+  const loose = (trialDiscountCreateRequest({ code: c, email: "a@example.com", percentOff: 0.5, startsAt: start, endsAt: start }, null).variables as { basicCodeDiscount: Record<string, any> }).basicCodeDiscount;
+  assert.deepEqual(loose.customerSelection, { all: true });
+  assert.equal(loose.usageLimit, 1);
+  assert.deepEqual(loose.customerGets.items, { all: true });
+
+  mockShopifyLog.length = 0;
+  const r = await mockShopify.createTrialDiscount({ code: c, email: "a@example.com", percentOff: 0.5, startsAt: start, endsAt: start });
+  assert.equal(r.mock, true);
+  assert.deepEqual(mockShopifyLog, [{ op: "createTrialDiscount", detail: `${c}:a@example.com:0.5` }]);
+
+  assert.equal(usedOwnTrialCode(["TRIAL-ABCDEF"], "trial-abcdef"), true, "their own 50% bottle is not a sale for them");
+  assert.equal(usedOwnTrialCode(["JULES"], "TRIAL-ABCDEF"), false);
+  assert.equal(usedOwnTrialCode(["TRIAL-ABCDEF"], null), false);
+
+  const mail = buildTrialEmail({ code: c, shopUrl: trialShopUrl(c), accountUrl: "https://app.example/key/i/tok", codeEndsAt: new Date("2027-01-09T00:00:00Z") });
+  assert.match(mail.text, /TRIAL-ABCDEF/);
+  assert.match(mail.text, /VIP List/);
+  assert.match(mail.text, /key\/i\/tok/);
+});
+
+test("VIP List: a trial member's credited sale inside 30 days of joining; not VIP members only", () => {
+  const joined = new Date("2026-12-10T00:00:00Z");
+  const w = vipWindow(joined);
+  assert.equal(w.to.getTime() - w.from.getTime(), 30 * DAY);
+  assert.equal(earnsVip({ vip: false, trialStartedAt: joined, bottlesInWindow: 1 }), true);
+  assert.equal(daysLeftForVip(joined, new Date("2026-12-14T00:00:00Z")), 26);
+  assert.equal(daysLeftForVip(joined, new Date("2027-02-01T00:00:00Z")), 0);
+  assert.equal(earnsVip({ vip: false, trialStartedAt: joined, bottlesInWindow: 0 }), false);
+  assert.equal(earnsVip({ vip: true, trialStartedAt: joined, bottlesInWindow: 3 }), false, "already VIP");
+  assert.equal(earnsVip({ vip: false, trialStartedAt: null, bottlesInWindow: 3 }), false, "not a trial member (David removed them by hand)");
+  const at = new Date("2026-12-12T00:00:00Z");
+  assert.equal(showVipCelebration({ vip: true, vipSource: "first_sale", vipChangedAt: at }, new Date(at.getTime() + 2 * DAY)), true);
+  assert.equal(showVipCelebration({ vip: true, vipSource: "first_sale", vipChangedAt: at }, new Date(at.getTime() + 20 * DAY)), false);
+  assert.equal(showVipCelebration({ vip: true, vipSource: "team", vipChangedAt: at }, at), false);
+});
+
+test("VIP gates the free scent and the VIP box: a trial member sees them locked", () => {
+  const trial = pathState({ scent: null, box: null, lifetimeBottles: 9, scentOffered: true, vip: false });
+  assert.deepEqual(trial.scent, { state: "vip_locked" });
+  assert.equal(trial.box.state, "locked", "even past the count, not before the VIP List");
+  assert.equal(trial.vipLocked, true);
+  assert.equal(trial.stops, 3);
+  const full = pathState({ scent: null, box: null, lifetimeBottles: 9, scentOffered: true });
+  assert.deepEqual(full.scent, { state: "pick" });
+  assert.equal(full.box.state, "claim");
+  assert.equal(full.vipLocked, false);
+  // A request that already exists is never taken away.
+  const kept = pathState({ scent: { status: "requested", scent: "E-Mochi" } as never, box: null, lifetimeBottles: 0, scentOffered: true, vip: false });
+  assert.equal(kept.scent.state, "on_its_way");
+});
+
+test("use it or lose it: 30 days with no credited sale → pause; not retroactive; an un-pause gives a fresh 30 days", () => {
+  const cfg = { enabled: true, days: 30, startsAt: "2026-12-09T00:00:00-08:00" };
+  const release = new Date("2026-12-09T08:00:00Z");
+  const old = { status: "active", joinedAt: new Date("2026-06-01T00:00:00Z") };
+  // Joined long ago: the clock starts at the release, not at joining.
+  assert.equal(salesClockStart(old, cfg.startsAt).getTime(), release.getTime());
+  assert.equal(shouldPause(old, 0, new Date(release.getTime() + 29 * DAY), cfg), false, "not retroactive");
+  assert.equal(shouldPause(old, 0, new Date(release.getTime() + 30 * DAY), cfg), true);
+  assert.equal(shouldPause(old, 1, new Date(release.getTime() + 90 * DAY), cfg), false, "ever sold → never paused by this rule");
+  // Joined after the release: 30 days from joining.
+  const fresh = { status: "active", joinedAt: new Date("2026-12-20T00:00:00Z") };
+  assert.equal(pauseDueAt(fresh, 30, cfg.startsAt).toISOString(), "2027-01-19T00:00:00.000Z");
+  assert.equal(shouldPause(fresh, 0, new Date("2027-01-18T23:00:00Z"), cfg), false);
+  assert.equal(shouldPause(fresh, 0, new Date("2027-01-19T00:00:00Z"), cfg), true);
+  // Un-paused: a fresh 30 days from the un-pause.
+  const back = { ...fresh, unpausedAt: new Date("2027-02-01T00:00:00Z") };
+  assert.equal(shouldPause(back, 0, new Date("2027-02-20T00:00:00Z"), cfg), false);
+  assert.equal(shouldPause(back, 0, new Date("2027-03-03T00:00:00Z"), cfg), true);
+  // Only active members; switched off = nobody.
+  assert.equal(shouldPause({ ...old, status: "onboarding" }, 0, new Date("2027-06-01T00:00:00Z"), cfg), false);
+  assert.equal(shouldPause({ ...old, status: "paused" }, 0, new Date("2027-06-01T00:00:00Z"), cfg), false);
+  assert.equal(shouldPause(old, 0, new Date("2027-06-01T00:00:00Z"), { ...cfg, enabled: false }), false);
+  assert.equal(daysLeftToSell({ status: "active", joinedAt: new Date("2027-01-01T00:00:00Z") }, new Date("2027-01-21T00:00:00Z")), 10);
+  assert.match(holdReasonLabel({ kind: "paused" }), /paused/);
+  const mail = buildPauseEmail({ name: "Sam Rivers" });
+  assert.match(mail.text, /^Sam,/);
+  assert.match(mail.text, /30 days/);
+});

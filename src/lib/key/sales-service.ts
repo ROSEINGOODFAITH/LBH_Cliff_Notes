@@ -18,6 +18,8 @@ import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotal
 import { buyerFlags, newCustomerFromLookup, newCustomerFromPayload, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
+import { usedOwnTrialCode } from "./filter";
+import { promoteTrialIfEarned } from "./filter-service";
 
 export type KeyReceipt = typeof keyReceipts.$inferSelect;
 export type KeySale = typeof keyAttributedOrders.$inferSelect;
@@ -132,6 +134,13 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   if (!match) return { status: "unattributed" };
   const [member] = await db.select().from(keyMembers).where(eq(keyMembers.id, match.memberId)).limit(1);
   if (!member || member.status === "removed") return { status: "unattributed" };
+  // A trial member's own 50% bottle is their purchase, not a sale for them.
+  if (usedOwnTrialCode(extractAttribution(order).codes, member.trialCode)) return { status: "unattributed" };
+  // Paused (use it or lose it): the sale is kept but HELD, so David decides. Nothing is lost, nothing pays on its own.
+  if (member.status === "paused" && match.status === "credited") {
+    match.status = "held";
+    match.holdReasons = [...match.holdReasons, { kind: "paused" }];
+  } else if (member.status === "paused") match.holdReasons = [...match.holdReasons, { kind: "paused" }];
 
   const net = orderNetCents(order);
   const bottles = bottlesSold(bottlesInOrder(order));
@@ -174,6 +183,7 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   if (!inserted.length) return { status: "duplicate", memberId: member.id };
   if (match.status === "held") return { status: "held", memberId: member.id };
   await announceSale(member.id, bottles);
+  await promoteTrialIfEarned(member.id).catch(() => false); // a trial member's first sale: onto the VIP List
   return { status: "recorded", memberId: member.id };
 }
 
@@ -281,6 +291,7 @@ export async function reviewHeldSale(id: string, approve: boolean, by: string): 
       .from(keyAttributedOrders)
       .where(and(eq(keyAttributedOrders.status, "credited"), sale.shopifyOrderId ? eq(keyAttributedOrders.shopifyOrderId, sale.shopifyOrderId) : eq(keyAttributedOrders.id, sale.id)));
     await announceSale(sale.memberId, n(net?.b));
+    await promoteTrialIfEarned(sale.memberId).catch(() => false);
   }
   return { ok: true, message: approve ? "Approved — the creator is credited." : "Rejected — no credit." };
 }
@@ -478,7 +489,10 @@ export async function approveReceipt(id: string, reviewer: string, auto = false,
     })
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
-  if (inserted.length) await announceSale(r.memberId, bottles);
+  if (inserted.length) {
+    await announceSale(r.memberId, bottles);
+    await promoteTrialIfEarned(r.memberId).catch(() => false);
+  }
   // The shopper's free mini: a $0 claim link by email (older receipts with an address are shipped by hand).
   if (r.miniStatus === "to_ship" && miniRoute(r.shipTo) === "claim_link") {
     try {

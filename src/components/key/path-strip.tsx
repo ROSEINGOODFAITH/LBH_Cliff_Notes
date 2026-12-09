@@ -23,7 +23,8 @@ export async function PathStrip({ member }: { member: Parameters<typeof getPath>
 export function PathStripView({ state }: { state: PathState }) {
   const f = pathFigures();
   const { scent, box } = state;
-  const scentDone = scent.state !== "pick";
+  const scentLocked = scent.state === "vip_locked";
+  const scentDone = scent.state !== "pick" && !scentLocked;
   const boxMine = box.state === "on_its_way" || box.state === "sent";
   const chevron = <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)" }} />;
 
@@ -59,11 +60,11 @@ export function PathStripView({ state }: { state: PathState }) {
           {scent.state !== "none" && (
             <span className="p-cell">
               <span className="p-orb">
-                <IconBottle label="Your scent" quiet size={22} />
+                {scentLocked ? <LockGauge progress={0} label={KEY_CONFIG.vip.locked} size={24} tone="gold" id="h-path-scent-lock" /> : <IconBottle label="Your scent" quiet size={22} />}
                 {scentDone && <Chk label="Done" />}
               </span>
-              <span className="p-cell-val">{scent.state === "on_its_way" || scent.state === "sent" ? scent.scent : "Pick scent"}</span>
-              <span className="k-cap p-cell-cap">{scentDone ? (scent.state === "sent" ? "Sent" : "On its way") : "We send it"}</span>
+              <span className="p-cell-val">{scent.state === "on_its_way" || scent.state === "sent" ? scent.scent : scentLocked ? "Free scent" : "Pick scent"}</span>
+              <span className="k-cap p-cell-cap">{scentDone ? (scent.state === "sent" ? "Sent" : "On its way") : scentLocked ? "First sale unlocks" : "We send it"}</span>
             </span>
           )}
           <span className="p-cell">
@@ -94,6 +95,11 @@ export function PathStripView({ state }: { state: PathState }) {
           </span>
         </span>
       </Link>
+      {state.vipLocked && (
+        <p className="p-strip-lock" style={{ margin: "8px 2px 0", fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>
+          <b style={{ color: "#8a6420" }}>{KEY_CONFIG.vip.locked}.</b> Free scent and VIP box open when you join the {KEY_CONFIG.vip.badge}.
+        </p>
+      )}
       {box.state === "claim" && (
         <Link href="/key/path?claim=1#p-box" className="k-pill k-gold k-pill-gold k-plain">
           Claim your VIP box

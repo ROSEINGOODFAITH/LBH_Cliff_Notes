@@ -1,0 +1,22 @@
+import { inngest } from "@/lib/inngest";
+import { KEY_CONFIG } from "@/lib/key/config";
+import { runUseItOrLoseIt } from "@/lib/key/filter-service";
+
+/**
+ * THE KEY — "use it or lose it" and the VIP List, once a day (7:10 AM Pacific).
+ *
+ * Puts trial members with a credited sale inside their 30 days on the VIP
+ * List, then pauses every active member whose 30 days are over with no
+ * credited Bottle Sold (not retroactive: the clock never starts before
+ * KEY_CONFIG.useItOrLoseIt.startsAt), and sends each one the kind email once.
+ * Every write is a guarded UPDATE, so a retried or repeated run changes
+ * nothing twice and sends no second email.
+ */
+export const KEY_DAILY_FILTER_CRON = `TZ=${KEY_CONFIG.timeZone} 10 7 * * *`;
+
+export const keyUseItOrLoseIt = inngest.createFunction({ id: "key-use-it-or-lose-it" }, { cron: KEY_DAILY_FILTER_CRON }, async ({ step }) =>
+  step.run("pause-and-promote", async () => {
+    const r = await runUseItOrLoseIt(new Date());
+    return { checked: r.checked, paused: r.paused.length, emailed: r.emailed, promoted: r.promoted.length };
+  }),
+);

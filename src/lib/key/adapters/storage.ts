@@ -54,6 +54,11 @@ export function receiptStorageKey(word: string, ext: string): string {
   return safeKey("key-receipts", word, ext);
 }
 
+/** Apply-page proof screenshots (past sale, last-30-days stats). */
+export function applyStorageKey(handle: string, ext: string): string {
+  return safeKey("key-apply", handle, ext);
+}
+
 export function loungeStorageKey(word: string, ext: string): string {
   return safeKey("key-lounge", word, ext);
 }

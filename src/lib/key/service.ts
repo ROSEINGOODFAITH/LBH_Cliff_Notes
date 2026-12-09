@@ -111,6 +111,8 @@ export async function claimInviteAndCreateMember(args: {
 
   // A waitlist approval already gave us the handle: save it and start them on "Pick your scent".
   const seed = memberSeedFromApplication(await applicationForInvite({ inviteId: invite.id }).catch(() => null));
+  // Skipped all three proofs on the apply page: a TRIAL member (not on the VIP List until their first sale).
+  const trial = await trialSeedForInvite(invite.waitlistId).catch(() => null);
   const [member] = await db
     .insert(keyMembers)
     .values({
@@ -123,12 +125,21 @@ export async function claimInviteAndCreateMember(args: {
       keysAvailable: KEY_CONFIG.invites.keysPerMember,
       verified: { email: Boolean(args.email) },
       ...(seed ?? {}),
+      ...(trial ?? {}),
     })
     .returning();
   await db.update(keyInvites).set({ usedById: member.id }).where(eq(keyInvites.id, invite.id));
   // A pre-built account ("Add a creator"): tie it to this member and give them the rates that were set for them.
   const preset = await applyPrebuildToMember(invite.id, member.id).catch(() => null);
   return { ok: true, member: preset ? { ...member, ...preset } : member };
+}
+
+/** The trial fields for a member who joins through a trial link (null for everyone else). */
+async function trialSeedForInvite(waitlistId: string | null | undefined): Promise<{ vip: false; trialStartedAt: Date; trialCode: string | null; keysAvailable: number } | null> {
+  if (!isUuid(waitlistId)) return null;
+  const [w] = await db.select({ status: keyWaitlist.status, trialCode: keyWaitlist.trialCode }).from(keyWaitlist).where(eq(keyWaitlist.id, waitlistId)).limit(1);
+  // No Keys to hand out until the first sale (a Key skips the door's filter); they get the usual Keys on the VIP List.
+  return w?.status === "trial" ? { vip: false, trialStartedAt: new Date(), trialCode: w.trialCode, keysAvailable: 0 } : null;
 }
 
 export async function updateMember(id: string, patch: Partial<typeof keyMembers.$inferInsert>): Promise<void> {
@@ -837,7 +848,7 @@ export async function getShipRequests(memberId: string): Promise<{ scent: KeyGif
 }
 
 /** Where a member stands on the path: their scent (only offered to new people), the box and the lifetime count it unlocks on. */
-export async function getPath(member: { id: string } & ScentOfferMember): Promise<PathState & { lifetimeBottles: number }> {
+export async function getPath(member: { id: string; vip?: boolean } & ScentOfferMember): Promise<PathState & { lifetimeBottles: number }> {
   const memberId = member.id;
   const [ship, lifetimeBottles, videos] = await Promise.all([
     getShipRequests(memberId),
@@ -846,7 +857,7 @@ export async function getPath(member: { id: string } & ScentOfferMember): Promis
     db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(and(eq(keyInstoreVideos.memberId, memberId), inArray(keyInstoreVideos.status, ["requested", "approved"]))),
   ]);
   const video = videos.some((v) => v.status === "approved") ? "approved" : videos.length ? "in_review" : "open";
-  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles, video, scentOffered: scentOffered(member) }), lifetimeBottles };
+  return { ...pathState({ scent: ship.scent, box: ship.box, lifetimeBottles, video, scentOffered: scentOffered(member), vip: member.vip !== false }), lifetimeBottles };
 }
 
 /** The member's VIP box request, if any (kept under its old name for callers that only ask "is there a box?"). */
@@ -860,13 +871,16 @@ export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
  * the app. Also remembered on the member as their scent.
  */
 export async function requestScent(member: KeyMember, scent: string | null, shipTo: ShipTo | null, from: "onboarding" | "card" | "path"): Promise<ScentRequestResult> {
-  const res = await requestScentWith(shipStore, { memberId: member.id, offered: scentOffered(member), scent, menu: await getMonthScents(), shipTo, from });
+  // The free scent is a gratis item: VIP List only (a trial member unlocks it with their first sale).
+  const res = await requestScentWith(shipStore, { memberId: member.id, offered: scentOffered(member) && member.vip !== false, scent, menu: await getMonthScents(), shipTo, from });
   if (res.ok) await db.update(keyMembers).set({ scentPick: res.scent }).where(eq(keyMembers.id, member.id));
   return res;
 }
 
 /** "Claim your VIP box": the unlock count and the one-per-member rule are both enforced here, on the server. */
 export async function claimVipBox(member: KeyMember, shipTo: ShipTo | null, from: "card" | "path"): Promise<BoxClaimResult> {
+  // VIP List only. A box that already exists is never taken away (claimVipBoxWith returns it first).
+  if (member.vip === false && !(await getShipRequests(member.id)).box) return { ok: false, reason: "locked", bottles: await memberBottles(member.id), goal: KEY_CONFIG.path.vipBoxUnlockBottles };
   return claimVipBoxWith(shipStore, { memberId: member.id, shipTo, from });
 }
 

@@ -5,7 +5,8 @@ import { listMembers, vipBoxByMember } from "@/lib/key/service";
 import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } from "@/lib/key/prebuilt";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
-import { grantKeysAction, memberStatusAction } from "../actions";
+import { grantKeysAction, memberStatusAction, vipAction } from "../actions";
+import { daysLeftToSell } from "@/lib/key/filter";
 import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-actions";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { StorefrontClashWarning } from "../storefront-clash";
@@ -55,6 +56,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <td style={{ maxWidth: 330 }}>
                     {no4(m.memberNo)} · {m.handle}
                     <div className="a-dim" style={{ fontSize: 12 }}>{m.email}</div>
+                    <div className="flex flex-wrap items-center" style={{ gap: 6, paddingTop: 6 }}>
+                      {m.vip ? <span className="a-vip">★ {KEY_CONFIG.vip.badge}</span> : <span className="a-tag">Not VIP</span>}
+                      {m.trialStartedAt && <span className="a-tag">{m.vip ? "Trial · sold" : "Trial"}</span>}
+                      <form action={vipAction}>
+                        <input type="hidden" name="rowId" value={m.id} />
+                        <button type="submit" name="op" value={m.vip ? "remove" : "add"} className={m.vip ? "a-btn a-btn-sm" : "a-btn a-btn-gold a-btn-sm"} aria-label={`${m.vip ? "Remove from VIP" : "Add to VIP"}: ${m.handle}`}>
+                          {m.vip ? "Remove from VIP" : "Add to VIP"}
+                        </button>
+                      </form>
+                    </div>
                     <PrebuiltTags pre={built} />
                     {built?.claimNote && <div className="a-warn" style={{ fontSize: 12, paddingTop: 6 }}>{built.claimNote}</div>}
                     {moved === "open" && built && (
@@ -103,6 +114,21 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     </form>
                   </td>
                   <td>
+                    {m.status === "paused" && (
+                      <form action={memberStatusAction} className="flex flex-col" style={{ gap: 6, paddingBottom: 8 }}>
+                        <input type="hidden" name="rowId" value={m.id} />
+                        <input type="hidden" name="status" value="active" />
+                        <span className="a-warn" style={{ fontSize: 12, lineHeight: "16px" }}>
+                          Paused {m.pausedAt ? day(m.pausedAt) : ""} · {m.pauseReason === "no_sale_30d" ? "no sale in 30 days" : "by the team"}
+                        </span>
+                        <button type="submit" name="op" value="unpause" className="a-btn a-btn-gold" style={{ alignSelf: "flex-start" }} aria-label={`Un-pause ${m.handle}`}>
+                          Un-pause
+                        </button>
+                      </form>
+                    )}
+                    {m.status === "active" && m.lifetimeBottles <= 0 && (
+                      <div className="a-dim" style={{ fontSize: 12, paddingBottom: 6 }}>No sale yet · {daysLeftToSell(m)} days to sell</div>
+                    )}
                     <form action={memberStatusAction} className="flex" style={{ gap: 8 }}>
                       <input type="hidden" name="rowId" value={m.id} />
                       <label className="k-sr" htmlFor={`s-${m.id}`}>Status for {m.handle}</label>

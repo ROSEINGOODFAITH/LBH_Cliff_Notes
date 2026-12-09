@@ -7,6 +7,8 @@ import { feedLimit, loungeHref, unreadMarker, visitSince } from "@/lib/key/loung
 import { postTime } from "@/lib/key/time";
 import { isRenderableImage } from "@/lib/key/adapters";
 import { requireKeyMember } from "@/lib/key/session";
+import { PausedNote, VipCelebration } from "@/components/key/filter-parts";
+import { showVipCelebration } from "@/lib/key/filter";
 import { getOpenDrop } from "@/lib/key/service";
 import { loungeFeed, loungeStats, markLoungeSeen, type FeedPost } from "@/lib/key/lounge-service";
 import { reactLoungeAction, replyLoungeAction, reportLoungeAction, sendLoungeAction } from "../actions";
@@ -307,6 +309,8 @@ function PinnedBar({ pinned }: { pinned: FeedPost }) {
  */
 export default async function LoungePage({ searchParams }: { searchParams: Promise<{ topic?: string; n?: string; since?: string; err?: string; held?: string; reported?: string }> }) {
   const { member } = await requireKeyMember();
+  // The filter (Dec 8 2026): a paused member's note, or the VIP List celebration line, above the composer.
+  const memberLine = member.status === "paused" ? <PausedNote reason={member.pauseReason} /> : showVipCelebration(member) ? <VipCelebration /> : null;
   const sp = await searchParams;
   const now = new Date();
   const topic = (KEY_CONFIG.lounge.topics as readonly string[]).includes(sp.topic ?? "") ? (sp.topic as string) : null;
@@ -376,8 +380,9 @@ export default async function LoungePage({ searchParams }: { searchParams: Promi
         </div>
       </ThreadScroll>
 
-      {(sp.err || sp.held || sp.reported) && (
+      {(sp.err || sp.held || sp.reported || memberLine) && (
         <div className="flex flex-col" style={{ flexShrink: 0, padding: "0 12px 8px", gap: 8 }}>
+          {memberLine}
           {sp.err && <Notice tone="warn">{sp.err === "photo" ? "That photo is too big or not an image." : sp.err}</Notice>}
           {sp.held && <Notice>Your post is waiting for a quick review before the army sees it.</Notice>}
           {sp.reported && <Notice tone="ok">Thanks. We pulled that post aside and will take a look.</Notice>}

@@ -7,7 +7,8 @@ import { appOrigin } from "@/lib/key/session";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
-import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents, setMemberStatus } from "@/lib/key/service";
+import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
+import { changeMemberStatus, setVip } from "@/lib/key/filter-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
@@ -295,9 +296,20 @@ export async function memberStatusAction(fd: FormData) {
   await who();
   const id = rowId(fd);
   const status = s(fd, "status");
-  if (id && (status === "active" || status === "paused" || status === "removed")) await setMemberStatus(id, status);
+  // Paused by hand is recorded as such; back to active from paused is an un-pause (a fresh 30 days).
+  if (id && (status === "active" || status === "paused" || status === "removed")) await changeMemberStatus(id, status);
   revalidatePath("/key-admin/members");
-  go("/key-admin/members");
+  go("/key-admin/members", status === "active" && s(fd, "op") === "unpause" ? "Un-paused. They have a fresh 30 days." : undefined);
+}
+
+/** Members & Keys → Add to VIP / Remove from VIP (the VIP List: free scent, VIP box, future drops). */
+export async function vipAction(fd: FormData) {
+  await who();
+  const id = rowId(fd);
+  const on = s(fd, "op") === "add";
+  const ok = id ? await setVip(id, on) : false;
+  revalidatePath("/key-admin/members");
+  go("/key-admin/members", ok ? (on ? "Added to the VIP List." : "Removed from the VIP List.") : "Member not found.");
 }
 
 export async function waitlistAction(fd: FormData) {
