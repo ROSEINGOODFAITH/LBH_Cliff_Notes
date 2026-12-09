@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useFormStatus } from "react-dom";
 
 async function copy(text: string): Promise<boolean> {
   try {
@@ -136,5 +137,40 @@ export function ShareMenu({ url, text, note }: { url: string; text: string; note
         {msg ?? note}
       </div>
     </div>
+  );
+}
+
+/**
+ * A submit button that sends its form once: a double tap does not send it twice
+ * (e.g. "Make my link", which spends a Key each time). Disabled while the form is
+ * sending; a form the browser refuses (a required field) can still be sent after fixing it.
+ */
+export function SubmitOnce({ children, className = "k-pill", style }: { children: React.ReactNode; className?: string; style?: CSSProperties }) {
+  const { pending } = useFormStatus();
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!pending) sent.current = false;
+  }, [pending]);
+  return (
+    <button
+      type="submit"
+      className={className}
+      style={style}
+      disabled={pending}
+      aria-disabled={pending}
+      onClick={(e) => {
+        if (sent.current) {
+          e.preventDefault();
+          return;
+        }
+        const form = e.currentTarget.form;
+        if (form && !form.checkValidity()) return;
+        sent.current = true;
+        // Never lock the button for good if the send never starts.
+        setTimeout(() => (sent.current = false), 8_000);
+      }}
+    >
+      {children}
+    </button>
   );
 }

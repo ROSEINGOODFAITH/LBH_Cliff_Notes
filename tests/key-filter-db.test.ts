@@ -148,6 +148,12 @@ test("their own 50% bottle is not a sale; a credited sale within 30 days puts th
   const own = await sales.attributeShopifyOrder({ id: 8101, name: "#8101", ...base, discount_codes: [{ code: m.trialCode }] } as never);
   assert.equal(own.status, "unattributed");
   assert.equal((await member(trialId)).vip, false);
+  // Through their own link without the code, bought by themselves: held for David, not credited, no VIP List.
+  const self = await sales.attributeShopifyOrder({ id: 8100, name: "#8100", ...base, email: m.email ?? "tara@example.com", customer: { email: m.email ?? "tara@example.com" } } as never);
+  assert.equal(self.status, "held");
+  const [selfRow] = await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, "8100"));
+  assert.deepEqual(selfRow.holdReasons, [{ kind: "trial_self_purchase" }]);
+  assert.equal((await member(trialId)).vip, false);
 
   const sale = await sales.attributeShopifyOrder({ id: 8102, name: "#8102", ...base } as never);
   assert.equal(sale.status, "recorded");
@@ -227,15 +233,17 @@ test("use it or lose it: the daily job pauses once (not retroactive), emails onc
 });
 
 test("Back Room: Add to VIP / Remove from VIP", { skip }, async () => {
-  const [m] = await db.insert(s.keyMembers).values({ clerkUserId: "t_vipx", memberNo: 60, vanity: "vipx", status: "active", vip: false, trialStartedAt: new Date() }).returning();
+  const [m] = await db.insert(s.keyMembers).values({ clerkUserId: "t_vipx", memberNo: 60, vanity: "vipx", status: "active", vip: false, keysAvailable: 0, trialStartedAt: new Date() }).returning();
   assert.equal(await filter.setVip(m.id, true), true);
   let x = await member(m.id);
   assert.equal(x.vip, true);
   assert.equal(x.vipSource, "team");
+  assert.equal(x.keysAvailable, 3, "added by hand: the same Keys as a first sale gives (a trial member had 0)");
   assert.equal(await filter.setVip(m.id, false), true);
   x = await member(m.id);
   assert.equal(x.vip, false);
   assert.equal(x.vipSource, "team_removed");
+  assert.equal(x.keysAvailable, 3, "removing does not take Keys back");
   // Removed from VIP: the scent locks again.
   assert.deepEqual(await svc.requestScent(x, "E-Mochi", { name: "V", address1: "1 St", city: "LA", zip: "90001", country: "US" }, "card"), { ok: false, reason: "not_offered" });
   assert.equal(await filter.setVip("00000000-0000-4000-8000-000000000000", true), false);

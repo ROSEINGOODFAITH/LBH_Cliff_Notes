@@ -113,7 +113,7 @@ export function spikeTimeline(days: DayCount[], cfg: LeakCfg = CFG): { days: Arr
 
 /* ------------------------------------------------------------- the verdict */
 
-export type HoldReason = { kind: "coupon_site"; site: string } | { kind: "spike"; usesToday: number; threshold: number } | { kind: "paused" };
+export type HoldReason = { kind: "coupon_site"; site: string } | { kind: "spike"; usesToday: number; threshold: number } | { kind: "paused" } | { kind: "trial_self_purchase" };
 
 export interface AttributionInput {
   /** A creator link was on the order (lbh_key cart attribute / cookie). */
@@ -147,6 +147,7 @@ export function judgeAttribution(a: AttributionInput, cfg: LeakCfg = CFG): Attri
 
 export function holdReasonLabel(r: HoldReason): string {
   if (r.kind === "paused") return "The creator is paused (no sale in their first 30 days). Approve to credit it, and un-pause them in Members & Keys.";
+  if (r.kind === "trial_self_purchase") return "A trial member's own purchase: the buyer looks like them (same email, name or address). A trial self-purchase does not count, so reject it, unless it is a real customer.";
   return r.kind === "coupon_site" ? `Came from a coupon site (${r.site})` : `Code spike: ${r.usesToday} code-only uses today (normal is up to ${r.threshold})`;
 }
 

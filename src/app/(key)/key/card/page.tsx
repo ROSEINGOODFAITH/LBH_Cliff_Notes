@@ -24,6 +24,7 @@ export const dynamic = "force-dynamic";
 
 const ERR: Record<string, string> = {
   paypal: "PayPal needs an email address.",
+  venmo: "Venmo needs a US phone number or your @handle.",
   handle: "Keep at least one handle.",
   address: "We need a street, city and ZIP.",
   boxaddress: "We need a street, city and ZIP to send your box.",
@@ -35,7 +36,7 @@ const ERR: Record<string, string> = {
 };
 
 /** Which row an error belongs to, so it opens with the message showing. */
-const ERR_ROW: Record<string, string> = { paypal: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent", scentpicked: "c-scent", scentnew: "c-scent" };
+const ERR_ROW: Record<string, string> = { paypal: "c-pay", venmo: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent", scentpicked: "c-scent", scentnew: "c-scent" };
 
 /** ok = gold check, fix = "Fix" badge (hoisted to the top), add = a badge ("Add" unless the row names its own, like "Pick" or "Claim"), none = nothing to do. */
 type RowState = "ok" | "fix" | "add" | "none";

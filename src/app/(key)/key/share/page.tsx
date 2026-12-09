@@ -1,5 +1,5 @@
 import { BackLink, BigWinStamp, Cap, Chk, GoldKey, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
-import { ShareMenu } from "@/components/key/key-client";
+import { ShareMenu, SubmitOnce } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyDay } from "@/lib/key/time";
 import { inviteValidity } from "@/lib/key/invites";
@@ -35,7 +35,8 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   // Invite bonus: find any that are due for this member's invites (safe to run every time), then read where each stands.
   await syncInviteBonuses(now, member.id);
   const [invites, line, origin, lounge, bonusStates] = await Promise.all([listInvites(member.id), lineage(member), appOrigin(), loungeUnread(member), inviteBonusStates(member.id)]);
-  const offerLive = inviteOfferLive(now);
+  // Same rule as Home: a trial member has no Keys until the VIP List, and a paused member's link is held, so the $50 offer waits.
+  const offerLive = inviteOfferLive(now) && member.vip && member.status !== "paused";
   const offer = inviteBonusCopy();
   /** The offer leads the screen, so the key ring (and the dark-to-gold fade behind it) sits this much lower. */
   const lift = offerLive ? 340 : 0;
@@ -51,6 +52,8 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   ];
   const ring = slots.slice(0, 3);
   const days = KEY_CONFIG.invites.expiryDays;
+  /** "All 0 of your Keys are out" reads wrong: a trial member has none yet. */
+  const noneLeft = total ? `All ${total} of your Keys are out.` : member.vip ? "No Keys right now." : "Your Keys unlock with your first sale.";
 
   return (
     <KeyShell loungeNew={lounge.count} background={heroGradient(187 + lift, [296, 421, 515, 577, 624].map((v) => v + lift) as [number, number, number, number, number])}>
@@ -69,7 +72,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
             </div>
             <InviteOfferSteps copy={offer} />
             <div className="text-center" style={{ fontSize: 14, color: "#cfc5b4" }}>
-              {member.keysAvailable ? `You have ${member.keysAvailable} ${member.keysAvailable === 1 ? "Key" : "Keys"} left. Choose well.` : `All ${total} of your Keys are out.`}
+              {member.keysAvailable ? `You have ${member.keysAvailable} ${member.keysAvailable === 1 ? "Key" : "Keys"} left. Choose well.` : noneLeft}
             </div>
           </>
         ) : (
@@ -78,7 +81,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               Share your Key <span className="k-it">with another creator.</span>
             </h1>
             <div style={{ fontSize: 14, color: "#cfc5b4" }}>
-              {member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : `All ${total} of your Keys are out.`}
+              {member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : noneLeft}
             </div>
           </div>
         )}
@@ -190,9 +193,9 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                   </span>
                   {slots.findIndex((x) => x.kind === "ready") === i && (
                     <form action={createInviteAction}>
-                      <button type="submit" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px" }}>
+                      <SubmitOnce className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px" }}>
                         Make my link
-                      </button>
+                      </SubmitOnce>
                     </form>
                   )}
                 </div>

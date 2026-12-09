@@ -11,6 +11,7 @@ import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-action
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { StorefrontClashWarning } from "../storefront-clash";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
+import { SubmitOnce } from "@/components/key/key-client";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     <div className="a-dim" style={{ fontSize: 12 }}>{m.email}</div>
                     <div className="flex flex-wrap items-center" style={{ gap: 6, paddingTop: 6 }}>
                       {m.vip ? <span className="a-vip">★ {KEY_CONFIG.vip.badge}</span> : <span className="a-tag">Not VIP</span>}
-                      {m.trialStartedAt && <span className="a-tag">{m.vip ? "Trial · sold" : "Trial"}</span>}
+                      {m.trialStartedAt && <span className="a-tag">{!m.vip ? "Trial" : m.vipSource === "team" ? "Trial · added by you" : "Trial · sold"}</span>}
                       <form action={vipAction}>
                         <input type="hidden" name="rowId" value={m.id} />
                         <button type="submit" name="op" value={m.vip ? "remove" : "add"} className={m.vip ? "a-btn a-btn-sm" : "a-btn a-btn-gold a-btn-sm"} aria-label={`${m.vip ? "Remove from VIP" : "Add to VIP"}: ${m.handle}`}>
@@ -110,7 +111,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                       <input type="hidden" name="rowId" value={m.id} />
                       <label className="k-sr" htmlFor={`g-${m.id}`}>Keys to grant {m.handle}</label>
                       <input id={`g-${m.id}`} className="a-input a-input-sm" style={{ width: 80 }} type="number" name="grant" defaultValue={3} min={-100} max={100} />
-                      <button type="submit" className="a-btn a-btn-gold">Grant</button>
+                      <SubmitOnce className="a-btn a-btn-gold">Grant</SubmitOnce>
                     </form>
                   </td>
                   <td>

@@ -527,7 +527,7 @@ test("this month's scents: the starting four, then whatever David saves", () => 
 test("a scent's draft order (only when Shopify is live) carries the scent, never the gift box variant", () => {
   const scent = giftBoxDraftOrderRequest({ email: "jules@sample.com", shipTo: ADDRESS, memberNo: 418, handle: "jules.wears.it", item: { title: "Cannoli (creator scent)", variantId: null }, variantId: "999999" });
   const input = scent.variables.input as { lineItems: Array<Record<string, unknown>>; tags: string[]; note: string };
-  assert.deepEqual(input.lineItems, [{ title: "Cannoli (creator scent)", quantity: 1, originalUnitPrice: "0.00", requiresShipping: true }]);
+  assert.deepEqual(input.lineItems, [{ title: "Cannoli (creator scent)", quantity: 1, originalUnitPriceWithCurrency: { amount: "0.00", currencyCode: "USD" }, requiresShipping: true }]);
   assert.deepEqual(input.tags, ["the-key", "creator-scent"]);
   assert.match(input.note, /Cannoli \(creator scent\) for member No\. 0418 · @jules\.wears\.it/);
   const withVariant = giftBoxDraftOrderRequest({ email: null, shipTo: ADDRESS, memberNo: 1, handle: null, item: { title: "Pulse (creator scent)", variantId: "44556677" } });

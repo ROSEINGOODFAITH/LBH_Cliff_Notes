@@ -215,12 +215,34 @@ function variantGid(v: string): string {
   return v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`;
 }
 
+const US_STATE_CODES: Record<string, string> = {
+  alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO", connecticut: "CT", delaware: "DE",
+  "district of columbia": "DC", florida: "FL", georgia: "GA", hawaii: "HI", idaho: "ID", illinois: "IL", indiana: "IN", iowa: "IA",
+  kansas: "KS", kentucky: "KY", louisiana: "LA", maine: "ME", maryland: "MD", massachusetts: "MA", michigan: "MI", minnesota: "MN",
+  mississippi: "MS", missouri: "MO", montana: "MT", nebraska: "NE", nevada: "NV", "new hampshire": "NH", "new jersey": "NJ",
+  "new mexico": "NM", "new york": "NY", "north carolina": "NC", "north dakota": "ND", ohio: "OH", oklahoma: "OK", oregon: "OR",
+  pennsylvania: "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", tennessee: "TN", texas: "TX", utah: "UT",
+  vermont: "VT", virginia: "VA", washington: "WA", "west virginia": "WV", wisconsin: "WI", wyoming: "WY", "puerto rico": "PR",
+};
+
+/** "ca" / "CA" / "California" → "CA"; anything else → null. */
+export function toProvinceCode(province: string): string | null {
+  const p = province.trim();
+  if (!p) return null;
+  if (/^[a-z]{2}$/i.test(p)) return p.toUpperCase();
+  return US_STATE_CODES[p.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] ?? null;
+}
+
 export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
   const { firstName, lastName } = splitName(g.shipTo.name);
   const province = (g.shipTo.province ?? "").trim();
   const variant = g.item ? g.item.variantId : g.variantId;
   const title = g.item ? g.item.title : KEY_CONFIG.giftBox.productTitle;
-  const lineItem = variant ? { variantId: variantGid(variant), quantity: 1 } : { title, quantity: 1, originalUnitPrice: "0.00", requiresShipping: true };
+  // DraftOrderLineItemInput has no `originalUnitPrice` (removed from the Admin API): a custom line takes originalUnitPriceWithCurrency.
+  const lineItem = variant
+    ? { variantId: variantGid(variant), quantity: 1 }
+    : { title, quantity: 1, originalUnitPriceWithCurrency: { amount: "0.00", currencyCode: KEY_CONFIG.payouts.currency }, requiresShipping: true };
+  const provinceCode = toProvinceCode(province);
   return {
     query: `mutation KeyGiftBoxDraftOrder($input: DraftOrderInput!) {
   draftOrderCreate(input: $input) {
@@ -241,7 +263,8 @@ export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
           address1: g.shipTo.address1 ?? "",
           address2: g.shipTo.address2 ?? "",
           city: g.shipTo.city ?? "",
-          ...(province.length === 2 ? { provinceCode: province.toUpperCase() } : province ? { province } : {}),
+          // MailingAddressInput.province is deprecated: a spelled-out US state is sent as its code; anything unknown keeps the old field so the address isn't lost.
+          ...(provinceCode ? { provinceCode } : province ? { province } : {}),
           zip: g.shipTo.zip ?? "",
           countryCode: ((g.shipTo.country ?? "US").trim().toUpperCase() || "US").slice(0, 2),
         },

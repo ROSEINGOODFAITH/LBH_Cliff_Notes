@@ -136,6 +136,14 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   if (!member || member.status === "removed") return { status: "unattributed" };
   // A trial member's own 50% bottle is their purchase, not a sale for them.
   if (usedOwnTrialCode(extractAttribution(order).codes, member.trialCode)) return { status: "unattributed" };
+  // Did the buyer look like this creator, or like the creator who invited them? Flags only; the shopper's details are not kept.
+  const [inviter] = member.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
+  const flags = buyerFlags(buyerOf(order), member as Person, (inviter ?? null) as Person | null);
+  // A trial member buying through their own link (no trial code) is still their own purchase: HELD, so it can't put them on the VIP List by itself.
+  if (!member.vip && member.trialStartedAt && flags.includes("buyer_is_creator")) {
+    match.status = "held";
+    match.holdReasons = [...match.holdReasons, { kind: "trial_self_purchase" }];
+  }
   // Paused (use it or lose it): the sale is kept but HELD, so David decides. Nothing is lost, nothing pays on its own.
   if (member.status === "paused" && match.status === "credited") {
     match.status = "held";
@@ -149,9 +157,6 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
     const [p] = await db.select({ id: keyPosts.id }).from(keyPosts).where(and(eq(keyPosts.memberId, member.id), eq(keyPosts.postNumber, match.postNumber))).limit(1);
     postId = p?.id ?? null;
   }
-  // Did the buyer look like this creator, or like the creator who invited them? Flags only; the shopper's details are not kept.
-  const [inviter] = member.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
-  const flags = buyerFlags(buyerOf(order), member as Person, (inviter ?? null) as Person | null);
   // New customer or repeat? Only the yes/no is kept. Shopify is asked only when it can matter: an invited creator while the invite bonus is on.
   const newCustomer = await newCustomerOfOrder(order, Boolean(member.invitedById && KEY_CONFIG.inviteBonus.enabled));
   const inserted = await db

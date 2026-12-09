@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/key/money";
 import { listDrops, nextDropNumber } from "@/lib/key/service";
 import { closeDropAction, createDropAction } from "../actions";
 import { Empty, H2, KeyAdminShell } from "../admin-shell";
+import { SubmitOnce } from "@/components/key/key-client";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +86,7 @@ export default async function DropsPage({ searchParams }: { searchParams: Promis
               <label key={i} className="a-label">Hook {i}<input className="a-input" name={`hook${i}`} maxLength={200} placeholder={["POV: you smell like you won.", "Blind sniff test at Ulta.", "Locker room, but luxury."][i - 1]} /></label>
             ))}
           </fieldset>
-          <button type="submit" className="k-pill k-gold k-pill-gold">Seal &amp; launch Drop</button>
+          <SubmitOnce className="k-pill k-gold k-pill-gold">Seal &amp; launch Drop</SubmitOnce>
           <span className="a-dim text-center" style={{ fontSize: 12 }}>Launching posts it to The Lounge, pins it, and lights the alert badge for every member.</span>
         </form>
         <aside className="flex flex-col" style={{ flex: "1 1 340px", minWidth: 0, gap: 16 }}>
