@@ -31,10 +31,12 @@
 .key-app .t-select:focus-visible { outline: 2px solid #b08a3e; outline-offset: 2px; }
 .key-app .t-select option { background: #15120e; color: #f2e8d5; }
 .key-app .t-price { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-.key-app .t-price-was { font-size: 20px; line-height: 1; color: #8f8676; text-decoration-thickness: 2px; }
+.key-app .t-price-was { font-size: 22px; line-height: 1; color: #8f8676; text-decoration-thickness: 2px; }
 .key-app .t-price-now { font-size: 34px; line-height: 1; font-weight: 700; color: #f2e8d5; letter-spacing: -.01em; }
 .key-app .t-save { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #b08a3e; color: #0b0a09; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .key-app .t-buy-btn { font-size: 17px; font-weight: 700; }
 .key-app .t-code-line { font-size: 13px; line-height: 18px; color: #8f8676; text-align: center; text-wrap: balance; margin-top: -2px; }
 .key-app .t-code { font-family: "Geist Mono", monospace; letter-spacing: .06em; color: #e6c780; }
 .key-app a.t-browse, .key-app a.t-browse:hover { align-self: center; display: inline-flex; align-items: center; min-height: 40px; font-size: 14px; font-weight: 500; color: #cfc5b4; margin-top: -6px; }
+
+.key-app .t-save-big { font-size: 26px; line-height: 30px; font-weight: 700; color: #e3c27a; }

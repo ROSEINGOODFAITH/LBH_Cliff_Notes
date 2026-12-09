@@ -168,9 +168,9 @@ test("trial step 1: pick a bottle, buy in one click: cart permalink with the cod
   assert.equal(dollars(-5), "$0");
 
   const opts = trialBuyOptions("TRIAL-D89JKG");
-  assert.deepEqual(opts[0], { name: "Banana Hammock", variantId: gid, label: "Banana Hammock — $78", full: "$78", now: "$39", href: "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG" });
+  assert.deepEqual(opts[0], { name: "Banana Hammock", variantId: gid, label: "Banana Hammock", full: "$78", now: "$39", href: "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG" });
   const rocket = opts.find((o) => o.name === "Rocket Man");
-  assert.equal(rocket?.label, "Rocket Man — $120");
+  assert.equal(rocket?.label, "Rocket Man");
   assert.equal(rocket?.now, "$81");
   assert.equal(trialBuyOptions("C", [{ name: "Mini", variantId: "1", priceCents: 1_000 }], 3_900)[0].now, "$0");
 });

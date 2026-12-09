@@ -43,16 +43,12 @@ export function TrialBuy({ options, token, save, pickLabel, buyLabel, saveLabel 
           <span className="k-sr">Was </span>
           {o.full}
         </s>
-        <b className="t-price-now">
-          <span className="k-sr">Now </span>
-          {o.now}
-        </b>
-        <span className="t-save">
+        <b className="t-save-big">
           {saveLabel} {save}
-        </span>
+        </b>
       </span>
       <button type="submit" className="k-pill k-gold k-pill-gold t-buy-btn">
-        {buyLabel} — {o.now}
+        {buyLabel}
       </button>
     </form>
   );

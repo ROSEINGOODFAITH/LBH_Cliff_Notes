@@ -451,7 +451,7 @@ export const KEY_CONFIG = {
       pickLabel: "Pick your scent",
       buyButton: "Buy now",
       saveBadge: "Save",
-      codeLine: "applies at checkout · one use",
+      codeLine: "Your discount is applied at checkout.",
       browseLink: "Or browse all bottles",
       accountButton: "Get your commission link and code: earn 15%",
       accountLine: "Your own link and code. Every bottle sold through them pays you 15%.",

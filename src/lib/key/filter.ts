@@ -163,7 +163,7 @@ export function trialBuyOptions(code: string, bottles: readonly TrialBottle[] = 
   return bottles.map((b): TrialBuyOption => ({
     name: b.name,
     variantId: b.variantId,
-    label: `${b.name} — ${dollars(b.priceCents)}`,
+    label: b.name,
     full: dollars(b.priceCents),
     now: dollars(trialPriceCents(b.priceCents, amountOffCents)),
     href: trialBuyUrl(code, b.variantId, host),

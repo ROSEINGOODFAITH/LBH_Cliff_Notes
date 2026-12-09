@@ -303,9 +303,7 @@ function TrialScreen({ code, token }: { code: string | null; token: string }) {
             {code ? (
               <>
                 <TrialBuy options={trialBuyOptions(code)} token={token} save={dollars(KEY_CONFIG.trial.amountOffCents)} pickLabel={t.pickLabel} buyLabel={t.buyButton} saveLabel={t.saveBadge} />
-                <span className="t-code-line">
-                  Code <span className="t-code">{code}</span> {t.codeLine}
-                </span>
+                <span className="t-code-line">{t.codeLine}</span>
                 <a className="t-browse k-u" href={trialShopUrl(code)}>
                   {t.browseLink}
                 </a>
