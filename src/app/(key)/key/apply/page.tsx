@@ -112,7 +112,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <HandleSniffer />
             <ProofGuard message={GUARD} />
-            <ul aria-label="What you get" className="grid grid-cols-2" style={{ margin: 0, padding: "14px 10px", listStyle: "none", gap: "14px 8px", background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
+            <section aria-labelledby="ca-h" className="flex flex-col" style={{ background: "#ece6dc", borderRadius: 20, padding: "14px 10px 16px", gap: 10 }}>
+            <h2 id="ca-h" className="k-cap text-center" style={{ fontSize: 12, letterSpacing: "0.12em", color: "#3a342d" }}>{KEY_CONFIG.apply.calloutsTitle}</h2>
+            <ul aria-label="What you get" className="grid grid-cols-2" style={{ margin: 0, padding: 0, listStyle: "none", gap: "14px 8px", textAlign: "center" }}>
               {[
                 { ...CALLOUTS.sale, stamp: false },
                 { ...CALLOUTS.pot, stamp: false },
@@ -126,6 +128,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
+            </section>
             <p className="text-center" style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
               Invite-only. Leave your handle. We look at every audience by hand.
             </p>

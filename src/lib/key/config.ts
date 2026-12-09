@@ -409,11 +409,12 @@ export const KEY_CONFIG = {
    */
   apply: {
     /** DAVID'S DECISION (Dec 8 2026): the four "what you get" call-outs on the apply page. The Big Win one always shows the stamp. */
+    calloutsTitle: "Creator army receives:",
     callouts: {
       sale: { big: "15%", small: "of every sale" },
       pot: { big: "Top 5", small: "split the bonus pot" },
-      video: { big: "$200", small: "per Ulta video" },
-      bigWin: { big: "1–3%", small: "if LBH is sold" },
+      video: { big: "$200", small: "per in-store Ulta video" },
+      bigWin: { big: "1–3%", small: "of future company sale" },
     },
     /** The block BEFORE the form. */
     longTerm: {
