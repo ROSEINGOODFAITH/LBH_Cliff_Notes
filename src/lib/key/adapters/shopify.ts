@@ -367,6 +367,54 @@ export async function findDiscountByCode(code: string): Promise<FoundDiscount> {
   }
 }
 
+/* ------------------------------------------------- new customer (read only) */
+
+/** "123" or "gid://shopify/Order/123" → the Admin GraphQL id. */
+export function orderGid(orderId: string | number): string {
+  const v = String(orderId).trim();
+  return v.startsWith("gid://") ? v : `gid://shopify/Order/${v.replace(/\D/g, "")}`;
+}
+
+/**
+ * Read only: the order's customer, their order count and their EARLIEST order.
+ * "Was this their first order?" is then true for good, whenever it is asked
+ * (see newCustomerFromLookup in invite-bonus.ts). Nothing is written.
+ */
+export function orderCustomerHistoryRequest(orderId: string | number): GqlRequest {
+  return {
+    query: `query KeyOrderCustomerHistory($id: ID!) {
+  order(id: $id) {
+    id
+    customer {
+      id
+      numberOfOrders
+      orders(first: 1, sortKey: CREATED_AT) { nodes { id } }
+    }
+  }
+}`,
+    variables: { id: orderGid(orderId) },
+  };
+}
+
+export interface OrderCustomerHistory {
+  ok: boolean;
+  /** No customer on the order (or the order was not found). */
+  hasCustomer: boolean;
+  numberOfOrders: string | number | null;
+  firstOrderId: string | null;
+  message: string;
+}
+
+export function parseOrderCustomerHistory(json: unknown): OrderCustomerHistory {
+  const top = topErrors(json);
+  if (top) return { ok: false, hasCustomer: false, numberOfOrders: null, firstOrderId: null, message: top };
+  const order = payloadOf<{ customer?: { numberOfOrders?: string | number | null; orders?: { nodes?: Array<{ id?: string }> } } | null }>(json, "order");
+  if (!order) return { ok: false, hasCustomer: false, numberOfOrders: null, firstOrderId: null, message: "Order not found in Shopify." };
+  const c = order.customer ?? null;
+  if (!c) return { ok: true, hasCustomer: false, numberOfOrders: null, firstOrderId: null, message: "The order has no customer." };
+  return { ok: true, hasCustomer: true, numberOfOrders: c.numberOfOrders ?? null, firstOrderId: c.orders?.nodes?.[0]?.id ?? null, message: "ok" };
+}
+
 /* ---------------------------------------------------------------- adapter */
 
 export interface AdapterResult {
@@ -387,6 +435,8 @@ export interface KeyShopifyAdapter {
   /** The $0 mini draft order for an approved Ulta receipt. `invoiceUrl` is the checkout link the shopper gets. */
   createMiniDraftOrder(m: MiniDraftInput): Promise<AdapterResult & { name: string | null; invoiceUrl: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
+  /** Read only: the order's customer history, to tell a brand-new customer from a repeat one. The mock knows nothing (hasCustomer false). */
+  orderCustomerHistory(orderId: string): Promise<OrderCustomerHistory & { mock: boolean }>;
 }
 
 /** What the mock was asked to do — handy in tests and for the "mock" notes in the admin. */
@@ -418,6 +468,11 @@ export const mockShopify: KeyShopifyAdapter = {
   async issueStoreCredit(input) {
     mockShopifyLog.push({ op: "issueStoreCredit", detail: `${input.email}:${input.cents}` });
     return { ok: false, ref: null, message: "Mock: store credit not issued.", mock: true };
+  },
+  async orderCustomerHistory(orderId) {
+    mockShopifyLog.push({ op: "orderCustomerHistory", detail: orderId });
+    // Nothing is known in mock mode: the sale reads as "new customer: not known" and earns no invite bonus on its own.
+    return { ok: false, hasCustomer: false, numberOfOrders: null, firstOrderId: null, message: "Mock: Shopify was not asked.", mock: true };
   },
 };
 
@@ -523,6 +578,13 @@ export const realShopify: KeyShopifyAdapter = {
       },
       (message) => ({ ok: false, ref: null, message, mock: false }),
     ),
+  orderCustomerHistory: async (orderId) => {
+    try {
+      return { ...parseOrderCustomerHistory(await gql(orderCustomerHistoryRequest(orderId))), mock: false };
+    } catch (e) {
+      return { ok: false, hasCustomer: false, numberOfOrders: null, firstOrderId: null, message: e instanceof Error ? e.message : "Shopify call failed.", mock: false };
+    }
+  },
 };
 
 export function keyShopify(): KeyShopifyAdapter {

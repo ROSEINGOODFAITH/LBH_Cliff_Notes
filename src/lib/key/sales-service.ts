@@ -15,7 +15,7 @@ import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } fr
 import { buildMiniClaimEmail, buildReceiptRejectedEmail } from "./receipt-emails";
 import { slugFor } from "./vanity";
 import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
-import { buyerFlags, type Person } from "./invite-bonus";
+import { buyerFlags, newCustomerFromLookup, newCustomerFromPayload, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
 
@@ -107,6 +107,23 @@ export async function resolveAttribution(order: ShopifyOrderPayload, orderedAt: 
   return null;
 }
 
+/**
+ * Was this order the buyer's first ever Laurel Bath House order (a brand-new
+ * customer)? The webhook's own customer order count first; when it does not
+ * carry one and `ask` is set, Shopify is asked (read only: the customer's
+ * earliest order). null = not known (mock mode, no customer, an error).
+ */
+export async function newCustomerOfOrder(order: ShopifyOrderPayload, ask: boolean, shopify: Pick<KeyShopifyAdapter, "orderCustomerHistory"> = keyShopify()): Promise<boolean | null> {
+  const fromPayload = newCustomerFromPayload(order);
+  if (fromPayload !== null || !ask) return fromPayload;
+  try {
+    const h = await shopify.orderCustomerHistory(String(order.admin_graphql_api_id ?? order.id));
+    return h.ok ? newCustomerFromLookup({ orderId: String(order.id), firstOrderId: h.firstOrderId, numberOfOrders: h.numberOfOrders, hasCustomer: h.hasCustomer }) : null;
+  } catch {
+    return null; // never lose a sale over this; the Back Room asks again when it opens the invite bonuses
+  }
+}
+
 export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise<{ status: "recorded" | "held" | "duplicate" | "unattributed" | "ignored"; memberId?: string }> {
   if (order.test || order.cancelled_at) return { status: "ignored" };
   const parsed = new Date(order.processed_at ?? order.created_at ?? Date.now());
@@ -126,12 +143,15 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   // Did the buyer look like this creator, or like the creator who invited them? Flags only; the shopper's details are not kept.
   const [inviter] = member.invitedById ? await db.select().from(keyMembers).where(eq(keyMembers.id, member.invitedById)).limit(1) : [];
   const flags = buyerFlags(buyerOf(order), member as Person, (inviter ?? null) as Person | null);
+  // New customer or repeat? Only the yes/no is kept. Shopify is asked only when it can matter: an invited creator while the invite bonus is on.
+  const newCustomer = await newCustomerOfOrder(order, Boolean(member.invitedById && KEY_CONFIG.inviteBonus.enabled));
   const inserted = await db
     .insert(keyAttributedOrders)
     .values({
       source: "shopify",
       externalId: String(order.id),
       buyerFlags: flags,
+      newCustomer,
       shopifyOrderId: String(order.id),
       memberId: member.id,
       postId,

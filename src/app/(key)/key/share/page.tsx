@@ -8,7 +8,8 @@ import { getMemberByClerkId, lineage, listInvites, reclaimExpiredInvites } from 
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { createInviteAction } from "../actions";
 import { IconGift, KeyIconDefs } from "@/components/key/key-icons";
-import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { inviteBonusCopy, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { InviteHeadline, InviteOfferSteps } from "@/components/key/invite-offer";
 import { inviteBonusStates, syncInviteBonuses } from "@/lib/key/invite-bonus-service";
 
 export const dynamic = "force-dynamic";
@@ -31,10 +32,13 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const member = (await getMemberByClerkId(first.user.userId)) ?? first.member;
   const sp = await searchParams;
   const now = new Date();
-  // Limited-time invite bonus: find any that are due for this member's invites (safe to run every time), then read where each stands.
+  // Invite bonus: find any that are due for this member's invites (safe to run every time), then read where each stands.
   await syncInviteBonuses(now, member.id);
   const [invites, line, origin, lounge, bonusStates] = await Promise.all([listInvites(member.id), lineage(member), appOrigin(), loungeUnread(member), inviteBonusStates(member.id)]);
   const offerLive = inviteOfferLive(now);
+  const offer = inviteBonusCopy();
+  /** The offer leads the screen, so the key ring (and the dark-to-gold fade behind it) sits this much lower. */
+  const lift = offerLive ? 340 : 0;
   const live = invites.filter((i) => i.status !== "revoked");
   const sent = live.filter((i) => inviteValidity(i, now) === "ok");
   const usedCount = live.filter((i) => i.status === "used").length;
@@ -49,21 +53,35 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const days = KEY_CONFIG.invites.expiryDays;
 
   return (
-    <KeyShell loungeNew={lounge.count} background={heroGradient(187, [296, 421, 515, 577, 624])}>
+    <KeyShell loungeNew={lounge.count} background={heroGradient(187 + lift, [296, 421, 515, 577, 624].map((v) => v + lift) as [number, number, number, number, number])}>
       <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key" label="Back to Home" light />
           <Cap style={{ color: "#b3a998" }}>Invite a creator</Cap>
         </div>
-        <div className="flex flex-col text-center" style={{ gap: 6 }}>
-          <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "46px" }}>
-            Share your Key <span className="k-it">with another creator.</span>
-          </h1>
-          <div style={{ fontSize: 14, color: "#cfc5b4" }}>
-            {member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : `All ${total} of your Keys are out.`}
+        {offerLive ? (
+          <>
+            {/* The offer leads: the headline, the one line, the three steps and the payoff, the terms. */}
+            <div className="flex flex-col text-center" style={{ gap: 8 }}>
+              <InviteHeadline as="h1" headline={offer.headline} style={{ fontSize: 44, lineHeight: "46px" }} />
+              <p style={{ fontSize: 15, lineHeight: "21px", color: "#cfc5b4" }}>{offer.sub}</p>
+            </div>
+            <InviteOfferSteps copy={offer} />
+            <div className="text-center" style={{ fontSize: 14, color: "#cfc5b4" }}>
+              {member.keysAvailable ? `You have ${member.keysAvailable} ${member.keysAvailable === 1 ? "Key" : "Keys"} left. Choose well.` : `All ${total} of your Keys are out.`}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col text-center" style={{ gap: 6 }}>
+            <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "46px" }}>
+              Share your Key <span className="k-it">with another creator.</span>
+            </h1>
+            <div style={{ fontSize: 14, color: "#cfc5b4" }}>
+              {member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : `All ${total} of your Keys are out.`}
+            </div>
           </div>
-        </div>
+        )}
         <div role="img" aria-label={`Your key ring: ${usedCount} used, ${sent.length} sent, ${member.keysAvailable} ready`} style={{ position: "relative", height: 270, width: 342, alignSelf: "center", filter: "drop-shadow(0 0 22px rgba(255,212,130,.5))" }}>
           <div className="k-gold" aria-hidden="true" style={{ position: "absolute", left: 131, top: 0, width: 80, height: 80, borderRadius: 9999 }} />
           <div aria-hidden="true" style={{ position: "absolute", left: 141, top: 10, width: 60, height: 60, borderRadius: 9999, background: "#050404" }} />
@@ -91,22 +109,6 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               Why share
             </div>
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-              {offerLive && (
-                <li id="invite-offer" className="flex items-center" style={{ gap: 14, margin: "8px -8px 4px", padding: "12px 12px", borderRadius: 16, background: "#0b0a09", color: "#f2e8d5", boxShadow: "inset 0 0 0 1.5px #c39a4c, 0 0 18px rgba(255,212,130,.35)" }}>
-                  <span className="flex items-center justify-center" style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 9999, background: "#141210", boxShadow: "inset 0 0 0 1px rgba(230,199,128,.5)" }}>
-                    <IconGift label="Invite bonus" quiet size={24} />
-                  </span>
-                  <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
-                    <span className="k-ser k-goldt" style={{ fontSize: 28, lineHeight: "30px" }}>
-                      {inviteBonusLabel()} store credit
-                    </span>
-                    <span style={{ fontSize: 14, lineHeight: "19px" }}>when they sell their first bottle</span>
-                    <span className="k-cap" style={{ color: "#cfc5b4", letterSpacing: ".1em", marginTop: 2 }}>
-                      Limited time · ends {inviteBonusEndsLabel()}
-                    </span>
-                  </span>
-                </li>
-              )}
               <li className="flex items-center" style={{ gap: 14, padding: "12px 0" }}>
                 <span className="k-gold flex items-center justify-center" style={{ flexShrink: 0, width: 38, height: 38, borderRadius: 12 }}>
                   <Bolt />
@@ -142,7 +144,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                     <div className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
                       <span style={{ fontSize: 14, fontWeight: 600 }}>{pick?.handle ?? "A creator"} · used</span>
                       {bonus ? (
-                        <span style={{ fontSize: 12, fontWeight: 600, color: "#8a6420" }}>{bonus.state === "added" ? `${inviteBonusLabel(bonus.cents)} added` : `First bottle sold · ${inviteBonusLabel(bonus.cents)} pending`}</span>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "#8a6420" }}>{bonus.state === "added" ? `${inviteBonusLabel(bonus.cents)} added to your payout` : `Sold to a new customer · ${inviteBonusLabel(bonus.cents)} pending`}</span>
                       ) : (
                         <span style={{ fontSize: 12, color: "#4f4840" }}>Joined {keyDay(pick?.joinedAt ?? slot.invite.usedAt ?? slot.invite.createdAt)}</span>
                       )}

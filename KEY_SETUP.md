@@ -373,24 +373,45 @@ Ulta receipts row ("Ulta bonus · You earn 25%"), a "Copy my receipt link" butto
 public `/r/<word>?p=<n>` link for that post, built from `KEY_APP_URL` or the request host),
 and the $200 in-store video callout beside it.
 
-**Limited-time invite bonus: $100 store credit** (`inviteBonus` in config).
-- When a creator invited with a member's Key sells their first bottle, the inviter gets $100
-  in LBH store credit, once you approve it. One per invited creator. House invites pay nobody.
-- "First bottle" means a sale that counts: credited, past the 3-day check, not refunded. If
-  the first sale is refunded before you approve, there is no bonus; their next sale that
-  counts can bring it back. The first sale has to happen between `startsOn` and the end of
-  `endsOn` (default Dec 31, 2026), Pacific time. It is not retroactive.
-- To stop it: set `enabled: false`, or change `endsOn`. The badge and every line about it
-  disappear on their own. Bonuses already earned are still paid.
+**Invite bonus: $50 cash, new customers only, no end date** (`inviteBonus` in config;
+David's decisions, reworked Dec 8 2026).
+- "Invite a creator. Get $50. When they're accepted and sell 1 bottle to a new customer."
+  The headline, the one line, the Share Key steps and the terms line are all in
+  `inviteBonus.copy` ("{amount}" is filled in from `bonusCents`). Home shows a black-and-gold
+  banner under the tiles and actions, the round Invite action keeps its "$50" badge, the last
+  onboarding step ("Your path") shows a small card, Share Key leads with it, and the approval
+  email has one highlighted line.
+- It counts when the invited creator's FIRST QUALIFYING sale happens: a laurelbathhouse.com
+  order (link or code), credited, past the 3-day check, not refunded, to a buyer who had never
+  ordered from Laurel Bath House before. If their first sale went to a repeat customer, a later
+  sale to a new customer still counts. A qualifying sale before `startsOn` (Dec 6 2026) means no
+  bonus (not retroactive). One per invited creator. House invites pay nobody.
+- **New customer** is decided from the Shopify order and kept on the sale as one yes/no
+  (`key_attributed_orders.new_customer`): the order webhook's own customer order count when it
+  carries one (1 = new), otherwise a read-only Admin API lookup of the customer's earliest order
+  (new = this order is their first; falls back to `numberOfOrders` <= 1). Shopify is only asked
+  for a creator who was invited, while the offer is on. If it could not be asked then (mock
+  mode, an error), the Back Room asks again (a few orders at a time) when you open the queue.
+  Not known = does not count.
+- **Ulta receipts do not count**: a receipt says nothing about the buyer's history, and the
+  rule is new customers only.
+- No end date: `endsOn: null`. To stop it, set `enabled: false`; the banner, badge and every
+  line about it disappear on their own. Bonuses already earned are still paid.
 - You: **Back Room → Posts → Invite bonuses**. Each row shows the inviter, the invited
-  creator, the qualifying sale, and anything worth a second look (the buyer looks like either
-  creator, it is their only sale, the two accounts share an email, payout account or
-  address). Nothing is declined for you. There is no timer: rows are found when you open the
-  queue, and when the inviter opens Share Key.
-- Approving queues $100 of store credit for the inviter: flat, no +25%, store credit whatever
-  their payout method. It is issued with the next batch on **Payouts** ("Approve & pay all");
-  with Shopify in mock mode it reads "ready — pay by hand".
+  creator, the qualifying sale (with a "New customer" chip), and anything worth a second look
+  (the buyer looks like either creator, it is their only sale, the two accounts share an email,
+  payout account or address). A row found before Dec 8 under the old rule says so. Nothing is
+  declined for you. There is no timer: rows are found when you open the queue, and when the
+  inviter opens Share Key.
+- Approving adds $50 to the inviter's next payout, paid exactly like the Quarterly Bonus: in
+  the same batch on **Payouts** ("Approve & pay all"), by the inviter's payout method
+  (PayPal/Venmo cash; store credit with the usual +25% for a member who chose store credit),
+  and under the same rules (a refund after an earlier payout comes out of it first). Until that
+  batch is sent it shows on the inviter's Home as "on the way". Bonuses approved before Dec 8 as
+  flat store credit stay store credit.
 - It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the pot.
+- Migration: `drizzle/0020_key_new_customer.sql` adds one nullable column, `new_customer`, to
+  `key_attributed_orders`. Additive, can run twice, changes no existing row.
 
 **The guide**: `/key/guide` ("What not to do"), linked from the last onboarding screen
 ("Your path"), Submit and My Card. All of its copy is in `src/lib/key/guide.ts`.

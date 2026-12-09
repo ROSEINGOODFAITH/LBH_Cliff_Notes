@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import { keyInviteBonuses, keyPayouts } from "../src/db/schema";
+import { keyAttributedOrders, keyInviteBonuses, keyPayouts } from "../src/db/schema";
 import { KEY_CONFIG } from "../src/lib/key/config";
 import { rankSellers } from "../src/lib/key/bonus";
 import { storeCreditValue } from "../src/lib/key/money";
@@ -13,55 +13,164 @@ import {
   buyerFlags,
   buyerMatches,
   firstQualifyingSale,
-  inviteBonusEndsLabel,
+  headlineParts,
+  inviteBonusCopy,
   inviteBonusLabel,
   inviteBonusLine,
   inviteBonusPayout,
   inviteBonusWindow,
   inviteOfferLive,
+  isLegacyCreditBonus,
+  isNewCustomerSale,
+  newCustomerFromLookup,
+  newCustomerFromPayload,
   saleStillCounts,
   selfDealingSignals,
   type InviteSaleRow,
 } from "../src/lib/key/invite-bonus";
+import { mockShopify, orderCustomerHistoryRequest, orderGid, parseOrderCustomerHistory } from "../src/lib/key/adapters/shopify";
+import { buildApprovalEmail } from "../src/lib/key/adapters/email";
 
 const DAY = 86_400_000;
-const cfg = { enabled: true, bonusCents: 10_000, startsOn: "2026-12-06", endsOn: "2026-12-31", timeZone: "America/Los_Angeles" };
+const cfg = { enabled: true, bonusCents: 10_000, startsOn: "2026-12-06", endsOn: null as string | null, timeZone: "America/Los_Angeles" };
 const at = (iso: string) => new Date(iso);
-const sale = (id: string, iso: string, v: Partial<InviteSaleRow> = {}): InviteSaleRow => ({ id, source: "shopify", status: "credited", bottles: 1, orderedAt: at(iso), shopifyOrderId: `o-${id}`, ...v });
-const refund = (of: InviteSaleRow, bottles: number): InviteSaleRow => ({ id: `${of.id}-r`, source: "adjustment", status: "credited", bottles: -bottles, orderedAt: of.orderedAt, shopifyOrderId: of.shopifyOrderId });
+/** A Shopify sale to a brand-new customer, unless `v` says otherwise. */
+const sale = (id: string, iso: string, v: Partial<InviteSaleRow> = {}): InviteSaleRow => ({ id, source: "shopify", status: "credited", bottles: 1, orderedAt: at(iso), shopifyOrderId: `o-${id}`, newCustomer: true, ...v });
+const refund = (of: InviteSaleRow, bottles: number): InviteSaleRow => ({ id: `${of.id}-r`, source: "adjustment", status: "credited", bottles: -bottles, orderedAt: of.orderedAt, shopifyOrderId: of.shopifyOrderId, newCustomer: null });
 
-test("the offer: $50 store credit, on by default, ends Dec 31 2026 end of day Pacific (David's decision)", () => {
+test("the offer (David, Dec 8 2026): $50, cash, on, starts Dec 6 2026, no end date", () => {
   const c = KEY_CONFIG.inviteBonus;
   assert.equal(c.enabled, true);
   assert.equal(c.bonusCents, 5_000);
-  assert.equal(c.endsOn, "2026-12-31");
+  assert.equal(c.startsOn, "2026-12-06");
+  assert.equal(c.endsOn, null, "no end date: on until switched off");
   assert.equal(KEY_CONFIG.timeZone, "America/Los_Angeles");
   assert.equal(inviteBonusLabel(), "$50");
-  assert.equal(inviteBonusEndsLabel(), "Dec 31");
-  assert.equal(inviteBonusLine(), "Limited time: when your invite sells their first bottle, you get $50 in store credit.");
+  assert.equal(inviteBonusWindow().end, null);
+  // On today, and still on years from now: nothing ends it but the switch.
+  assert.equal(inviteOfferLive(at("2026-12-08T20:00:00Z")), true);
+  assert.equal(inviteOfferLive(at("2031-06-01T20:00:00Z")), true);
+  assert.equal(inviteOfferLive(at("2026-12-06T07:59:59Z")), false, "the day before it starts (Pacific)");
 });
 
-test("the end date is the end of Dec 31 in Pacific time, to the second", () => {
+test("the words live in config, are the same everywhere, and say cash, new customers only, no 'limited time'", () => {
+  const w = inviteBonusCopy();
+  assert.equal(w.amount, "$50");
+  assert.equal(w.headline, "Invite a creator. Get $50.");
+  assert.equal(w.sub, "When they're accepted and sell 1 bottle to a new customer.");
+  assert.deepEqual(w.steps, ["Invite", "They're accepted", "They sell 1 bottle to a new customer"]);
+  assert.equal(w.payoff, "You get $50 cash");
+  assert.equal(w.terms, "Paid in cash with your payout after we approve it. New customers only. Terms apply.");
+  assert.equal(w.button, "Invite");
+  assert.equal(inviteBonusLine(), "Invite a creator. Get $50. When they're accepted and sell 1 bottle to a new customer.");
+  assert.deepEqual(headlineParts(w.headline), ["Invite a creator.", "Get $50."]);
+  assert.deepEqual(headlineParts("Invite a creator"), ["Invite a creator", ""]);
+  // The amount follows bonusCents: change one number, every line follows.
+  assert.equal(inviteBonusCopy(7_500).headline, "Invite a creator. Get $75.");
+  assert.equal(inviteBonusCopy(7_500).payoff, "You get $75 cash");
+  // Every screen reads the copy from config; none of them types its own, and "limited time" is gone everywhere.
+  const root = path.join(__dirname, "..");
+  const files = ["src/app/(key)/key/page.tsx", "src/app/(key)/key/share/page.tsx", "src/app/(key)/key/onboarding/page.tsx", "src/components/key/home-cards.tsx", "src/components/key/invite-offer.tsx", "src/lib/key/adapters/email.ts"];
+  const code = (f: string) => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""); // comments may quote the words or tell the history
+  for (const f of files) assert.doesNotMatch(code(path.join(root, f)), /Get \$50|new customer\./, `${f} reads the words from config`);
+  const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [path.join(dir, e.name)] : []));
+  for (const f of walk(path.join(root, "src"))) {
+    assert.doesNotMatch(code(f), /limited[ -]time/i, `${path.relative(root, f)} still says "limited time"`);
+  }
+});
+
+test("the approval email carries one highlighted line about it, in the same words, and drops it when the offer is off", () => {
+  const LINK = "https://lbh.example/key/i/QaToken";
+  const on = buildApprovalEmail({ link: LINK, expiresAt: at("2026-12-13T20:00:00Z"), inviteOffer: inviteBonusCopy() });
+  assert.match(on.text, /INVITE A CREATOR\. GET \$50\. When they're accepted and sell 1 bottle to a new customer\./);
+  assert.ok(on.text.indexOf("INVITE A CREATOR") < on.text.indexOf("Open your Key:"), "before the button");
+  assert.match(on.html, /Invite a creator\. <span style="color:#e6c780;">Get \$50\.<\/span><\/span><br>When they&rsquo;re accepted and sell 1 bottle to a new customer\./);
+  assert.equal(on.html.split("href=").length - 1, 1, "still one link: the button");
+  const off = buildApprovalEmail({ link: LINK, expiresAt: at("2026-12-13T20:00:00Z"), inviteOffer: null });
+  assert.doesNotMatch(off.text + off.html, /\$50|new customer/);
+  // The default follows the switch: on today.
+  assert.match(buildApprovalEmail({ link: LINK, expiresAt: at("2026-12-13T20:00:00Z") }).text, /GET \$50/);
+  // Still short: the one line adds about 16 words to the ~190 the email had.
+  assert.ok(on.text.split(/\s+/).length < 215, `the email stays short (${on.text.split(/\s+/).length} words)`);
+});
+
+test("no end date: the window is open-ended; an end date, if ever set again, still ends it at midnight Pacific", () => {
   const w = inviteBonusWindow(cfg);
-  // Midnight Pacific (PST, UTC-8) on Jan 1 is 08:00 UTC.
-  assert.equal(w.end.toISOString(), "2027-01-01T08:00:00.000Z");
   assert.equal(w.start.toISOString(), "2026-12-06T08:00:00.000Z");
-  assert.equal(inviteOfferLive(at("2027-01-01T07:59:59Z"), cfg), true); // 11:59:59 pm Pacific on Dec 31
-  assert.equal(inviteOfferLive(at("2027-01-01T08:00:00Z"), cfg), false); // midnight Pacific: over
-  assert.equal(inviteOfferLive(at("2027-01-01T00:30:00Z"), cfg), true); // already Jan 1 in UTC, still Dec 31 in Pacific
-  assert.equal(inviteOfferLive(at("2026-12-06T07:59:59Z"), cfg), false); // the day before it starts
-  // Daylight saving: an end date in summer ends at midnight PDT (UTC-7).
-  assert.equal(inviteBonusWindow({ ...cfg, endsOn: "2027-06-30" }).end.toISOString(), "2027-07-01T07:00:00.000Z");
+  assert.equal(w.end, null);
+  assert.equal(inviteOfferLive(at("2027-01-01T08:00:00Z"), cfg), true, "Jan 1 2027: still on");
+  assert.equal(inviteOfferLive(at("2029-03-01T08:00:00Z"), cfg), true);
+  // A qualifying sale long after the old Dec 31 end still earns it.
+  assert.equal(firstQualifyingSale([sale("late", "2027-03-01T20:00:00Z")], at("2027-03-10T20:00:00Z"), cfg)?.id, "late");
   // Switched off, or no amount: not live, whatever the date.
   assert.equal(inviteOfferLive(at("2026-12-15T00:00:00Z"), { ...cfg, enabled: false }), false);
   assert.equal(inviteOfferLive(at("2026-12-15T00:00:00Z"), { ...cfg, bonusCents: 0 }), false);
+  // An end date still works if David ever sets one.
+  const ends = { ...cfg, endsOn: "2026-12-31" };
+  assert.equal(inviteBonusWindow(ends).end?.toISOString(), "2027-01-01T08:00:00.000Z");
+  assert.equal(inviteOfferLive(at("2027-01-01T07:59:59Z"), ends), true);
+  assert.equal(inviteOfferLive(at("2027-01-01T08:00:00Z"), ends), false);
+  assert.equal(firstQualifyingSale([sale("out", "2027-01-01T08:00:00Z")], at("2027-01-10T20:00:00Z"), ends), null);
+});
+
+test("new customer, from the order webhook: the customer's order count, this order included (1 = new)", () => {
+  assert.equal(newCustomerFromPayload({ customer: { orders_count: 1 } }), true);
+  assert.equal(newCustomerFromPayload({ customer: { orders_count: 0 } }), true);
+  assert.equal(newCustomerFromPayload({ customer: { orders_count: 2 } }), false);
+  assert.equal(newCustomerFromPayload({ customer: { orders_count: "1" } }), true);
+  assert.equal(newCustomerFromPayload({ customer: { number_of_orders: "3" } }), false);
+  // The payload does not say: not known, so the caller asks Shopify.
+  assert.equal(newCustomerFromPayload({ customer: { email: "x@example.com" } as never }), null);
+  assert.equal(newCustomerFromPayload({ customer: null }), null);
+  assert.equal(newCustomerFromPayload({}), null);
+  assert.equal(newCustomerFromPayload({ customer: { orders_count: "lots" } }), null);
+});
+
+test("new customer, from Shopify (read only): this order is the customer's earliest order", () => {
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: "4" }), true, "first order: new, even if they ordered again since");
+  assert.equal(newCustomerFromLookup({ orderId: "gid://shopify/Order/5002", firstOrderId: "gid://shopify/Order/4100", numberOfOrders: "2" }), false);
+  assert.equal(newCustomerFromLookup({ orderId: "5003", firstOrderId: null, numberOfOrders: "1" }), true, "no order list: the count decides");
+  assert.equal(newCustomerFromLookup({ orderId: "5003", firstOrderId: null, numberOfOrders: 2 }), false);
+  assert.equal(newCustomerFromLookup({ orderId: "5004", hasCustomer: false }), null, "no customer on the order: not known");
+  assert.equal(newCustomerFromLookup({ orderId: "5004" }), null);
+  // The request is a read (no mutation), by order id.
+  const req = orderCustomerHistoryRequest("5001");
+  assert.equal(orderGid("5001"), "gid://shopify/Order/5001");
+  assert.equal(orderGid("gid://shopify/Order/5001"), "gid://shopify/Order/5001");
+  assert.deepEqual(req.variables, { id: "gid://shopify/Order/5001" });
+  assert.match(req.query, /^query /);
+  assert.doesNotMatch(req.query, /mutation/);
+  assert.match(req.query, /numberOfOrders/);
+  assert.match(req.query, /orders\(first: 1, sortKey: CREATED_AT\)/);
+  const parsed = parseOrderCustomerHistory({ data: { order: { id: "gid://shopify/Order/5001", customer: { id: "gid://shopify/Customer/9", numberOfOrders: "4", orders: { nodes: [{ id: "gid://shopify/Order/5001" }] } } } } });
+  assert.deepEqual([parsed.ok, parsed.hasCustomer, parsed.numberOfOrders, parsed.firstOrderId], [true, true, "4", "gid://shopify/Order/5001"]);
+  assert.deepEqual([parseOrderCustomerHistory({ data: { order: { id: "x", customer: null } } }).hasCustomer], [false]);
+  assert.equal(parseOrderCustomerHistory({ errors: [{ message: "Throttled" }] }).ok, false);
+  assert.equal(parseOrderCustomerHistory({ data: { order: null } }).ok, false);
+});
+
+test("mock-safe: in mock mode Shopify is not asked, and the sale stays 'not known' (which earns nothing)", async () => {
+  const h = await mockShopify.orderCustomerHistory("5001");
+  assert.equal(h.mock, true);
+  assert.equal(h.ok, false);
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: h.firstOrderId, numberOfOrders: h.numberOfOrders, hasCustomer: h.hasCustomer }), null);
+  assert.equal(isNewCustomerSale(sale("u", "2026-12-10T20:00:00Z", { newCustomer: null })), false);
+  // The ledger keeps only the yes/no, nullable (older rows read "not known").
+  const col = getTableConfig(keyAttributedOrders).columns.find((c) => c.name === "new_customer");
+  assert.ok(col);
+  assert.equal(col.notNull, false);
+  assert.equal(col.getSQLType(), "boolean");
 });
 
 const now = at("2026-12-20T20:00:00Z");
 
-test("the first Bottle Sold qualifies only when it counts: credited, past the 3-day check, not refunded", () => {
+test("only a sale to a brand-new customer qualifies: credited, past the 3-day check, not refunded", () => {
   const good = sale("a", "2026-12-10T20:00:00Z");
   assert.equal(firstQualifyingSale([good], now, cfg)?.id, "a");
+  // A repeat customer, or one Shopify could not place, earns nothing.
+  assert.equal(firstQualifyingSale([sale("r", "2026-12-10T20:00:00Z", { newCustomer: false })], now, cfg), null);
+  assert.equal(firstQualifyingSale([sale("n", "2026-12-10T20:00:00Z", { newCustomer: null })], now, cfg), null);
+  assert.equal(firstQualifyingSale([sale("n2", "2026-12-10T20:00:00Z", { newCustomer: undefined })], now, cfg), null);
   // Held or rejected sales count for nothing.
   assert.equal(firstQualifyingSale([sale("h", "2026-12-10T20:00:00Z", { status: "held" })], now, cfg), null);
   assert.equal(firstQualifyingSale([sale("x", "2026-12-10T20:00:00Z", { status: "rejected" })], now, cfg), null);
@@ -69,14 +178,28 @@ test("the first Bottle Sold qualifies only when it counts: credited, past the 3-
   const fresh = sale("f", "2026-12-19T20:00:00Z");
   assert.equal(firstQualifyingSale([fresh], now, cfg), null);
   assert.equal(firstQualifyingSale([fresh], at("2026-12-22T20:00:00Z"), cfg)?.id, "f");
-  // An approved Ulta receipt is a sale like any other.
-  assert.equal(firstQualifyingSale([sale("u", "2026-12-10T20:00:00Z", { source: "ulta_receipt", shopifyOrderId: null })], now, cfg)?.id, "u");
+  // An Ulta receipt never qualifies: a receipt says nothing about the buyer's history (even if a row claimed it did).
+  assert.equal(firstQualifyingSale([sale("u", "2026-12-10T20:00:00Z", { source: "ulta_receipt", shopifyOrderId: null, newCustomer: null })], now, cfg), null);
+  assert.equal(firstQualifyingSale([sale("u2", "2026-12-10T20:00:00Z", { source: "ulta_receipt", shopifyOrderId: null, newCustomer: true })], now, cfg), null);
   // A bonus row is not a sale.
   assert.equal(firstQualifyingSale([sale("v", "2026-12-10T20:00:00Z", { source: "instore_video", bottles: 0, shopifyOrderId: null })], now, cfg), null);
   assert.equal(firstQualifyingSale([], now, cfg), null);
 });
 
-test("a refunded first sale earns nothing; the next sale that counts becomes the first", () => {
+test("the FIRST QUALIFYING sale triggers it: a first sale to a repeat customer (or at Ulta) does not use it up", () => {
+  const repeat = sale("rep", "2026-12-07T20:00:00Z", { newCustomer: false, bottles: 3 });
+  const receipt = sale("ulta", "2026-12-08T20:00:00Z", { source: "ulta_receipt", shopifyOrderId: null, newCustomer: null });
+  const newer = sale("new", "2026-12-12T20:00:00Z");
+  const newest = sale("new2", "2026-12-14T20:00:00Z");
+  assert.equal(firstQualifyingSale([repeat, receipt, newer, newest], now, cfg)?.id, "new");
+  // Order on the ledger does not matter, only time.
+  assert.equal(firstQualifyingSale([newest, newer, receipt, repeat], now, cfg)?.id, "new");
+  // While the first new-customer sale is still being checked, a later one does not jump ahead.
+  const checking = sale("chk", "2026-12-19T00:00:00Z");
+  assert.equal(firstQualifyingSale([repeat, checking, sale("later", "2026-12-19T10:00:00Z")], now, cfg), null);
+});
+
+test("a refunded qualifying sale earns nothing; the next one that counts becomes the first", () => {
   const first = sale("a", "2026-12-08T20:00:00Z", { bottles: 2 });
   const second = sale("b", "2026-12-12T20:00:00Z");
   assert.equal(bottlesStillCounting(first, [first, refund(first, 2)]), 0);
@@ -92,17 +215,14 @@ test("a refunded first sale earns nothing; the next sale that counts becomes the
   assert.equal(saleStillCounts(null, [first]), false);
 });
 
-test("limited time: the first sale has to happen inside the window, Pacific time", () => {
-  const later = at("2027-01-10T20:00:00Z"); // the check runs after the offer ended
-  // 11:30 pm Pacific on Dec 31 (already Jan 1 in UTC): inside.
-  assert.equal(firstQualifyingSale([sale("in", "2027-01-01T07:30:00Z")], later, cfg)?.id, "in");
-  // 12:00:00 am Pacific on Jan 1: outside.
-  assert.equal(firstQualifyingSale([sale("out", "2027-01-01T08:00:00Z")], later, cfg), null);
-  // A first sale before the offer began earns nothing, and later sales are not "the first".
-  const before = sale("old", "2026-11-20T20:00:00Z");
+test("not retroactive: a qualifying sale before Dec 6 2026 (Pacific) means no bonus for that creator", () => {
+  // 11:59 pm Pacific on Dec 5 (already Dec 6 in UTC): before the start.
+  const before = sale("old", "2026-12-06T07:59:00Z");
   assert.equal(firstQualifyingSale([before, sale("new", "2026-12-10T20:00:00Z")], now, cfg), null);
-  // After the end date a sale made inside the window still qualifies once it has passed its check (already earned → still paid).
-  assert.equal(firstQualifyingSale([sale("late", "2026-12-30T20:00:00Z")], at("2027-01-03T20:00:00Z"), cfg)?.id, "late");
+  // Midnight Pacific on Dec 6: inside.
+  assert.equal(firstQualifyingSale([sale("in", "2026-12-06T08:00:00Z")], now, cfg)?.id, "in");
+  // Sales before the start to repeat customers are not "the first qualifying" one, so they do not block a later one.
+  assert.equal(firstQualifyingSale([sale("oldrep", "2026-11-20T20:00:00Z", { newCustomer: false }), sale("new", "2026-12-10T20:00:00Z")], now, cfg)?.id, "new");
 });
 
 test("one bonus per invited creator: the database allows one row and one payout per pair", () => {
@@ -115,37 +235,51 @@ test("one bonus per invited creator: the database allows one row and one payout 
   // The payout row is keyed (inviter, kind, invited creator): approving twice cannot queue two.
   const payoutLock = getTableConfig(keyPayouts).indexes.find((i) => i.config.name === "key_payouts_pool_unique");
   assert.equal(payoutLock?.config.unique, true);
-  const a = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: 10_000, now });
-  const b = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: 10_000, now: at("2026-12-25T00:00:00Z") });
+  const a = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: 10_000, now, method: "paypal" });
+  const b = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: 10_000, now: at("2026-12-25T00:00:00Z"), method: "venmo" });
   assert.deepEqual([a.memberId, a.kind, a.period], [b.memberId, b.kind, b.period]);
   assert.deepEqual([a.memberId, a.kind, a.period], ["jules", INVITE_BONUS_KIND, "remy"]);
   // A second invited creator is a different key: up to one bonus per Key used.
   assert.notEqual(inviteBonusPayout({ inviterId: "jules", invitedId: "kit", bonusCents: 10_000, now }).period, a.period);
-  // The migration only adds: one new table, its indexes, and one nullable column.
+  // The migrations only add: 0014 (one new table, its indexes, one nullable column) and 0020 (one nullable column).
   const ddl = fs.readFileSync(path.join(__dirname, "..", "drizzle", "0014_key_invite_bonuses.sql"), "utf8");
   const statements = ddl.split("--> statement-breakpoint").map((st) => st.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").trim());
   assert.equal(statements.length, 5);
   for (const st of statements.slice(0, 4)) assert.match(st, /^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS "key_invite_bonuses/);
   assert.equal(statements[4], 'ALTER TABLE "key_attributed_orders" ADD COLUMN IF NOT EXISTS "buyer_flags" jsonb;');
+  const ddl20 = fs.readFileSync(path.join(__dirname, "..", "drizzle", "0020_key_new_customer.sql"), "utf8");
+  const s20 = ddl20.split("--> statement-breakpoint").map((st) => st.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").trim()).filter(Boolean);
+  assert.deepEqual(s20, ['ALTER TABLE "key_attributed_orders" ADD COLUMN IF NOT EXISTS "new_customer" boolean;']);
   // Deploys run every journal entry newer than the last one applied, so the entries must be in time order and each must have its file.
   const journal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "drizzle", "meta", "_journal.json"), "utf8")) as { entries: Array<{ tag: string; when: number }> };
   const from = journal.entries.findIndex((e) => e.tag === "0010_the_key_v2"); // everything since The Key went live
   for (let i = from + 1; i < journal.entries.length; i++) assert.ok(journal.entries[i].when > journal.entries[i - 1].when, `${journal.entries[i].tag} runs after ${journal.entries[i - 1].tag}`);
-  for (const tag of ["0013_key_instore_videos", "0014_key_invite_bonuses"]) {
+  for (const tag of ["0013_key_instore_videos", "0014_key_invite_bonuses", "0020_key_new_customer"]) {
     assert.ok(journal.entries.some((e) => e.tag === tag), tag);
     assert.ok(fs.existsSync(path.join(__dirname, "..", "drizzle", `${tag}.sql`)), tag);
   }
+  assert.ok(journal.entries.find((e) => e.tag === "0020_key_new_customer")!.when > 1796786400000);
 });
 
-test("approved = a flat store credit for the inviter, the configured amount: no +25%, never cash, whatever their payout method", () => {
+test("approved = CASH for the inviter, paid with their payout the way commission is (David, Dec 8 2026)", () => {
   const amount = KEY_CONFIG.inviteBonus.bonusCents;
-  const p = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: amount, now });
-  assert.equal(p.method, "store_credit");
-  assert.equal(p.creditCents, amount);
-  assert.notEqual(p.creditCents, storeCreditValue(amount)); // no +25% on top
-  assert.equal(p.cashCents, 0);
-  assert.equal(p.status, "pending"); // waits for the payout batch David signs off
-  assert.equal(p.payableOn, now);
+  for (const method of ["paypal", "venmo"] as const) {
+    const p = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: amount, now, method, handle: "jules@sample.com" });
+    assert.equal(p.method, method);
+    assert.equal(p.cashCents, amount, "$50 cash");
+    assert.equal(p.creditCents, 0);
+    assert.equal(p.handle, "jules@sample.com");
+    assert.equal(p.status, "pending"); // waits for the payout batch David signs off
+    assert.equal(p.payableOn, now);
+    assert.equal(isLegacyCreditBonus(p), false);
+  }
+  // A member who takes their payouts as store credit gets it the same way as their commission: +25%.
+  const sc = inviteBonusPayout({ inviterId: "jules", invitedId: "remy", bonusCents: amount, now, method: "store_credit" });
+  assert.equal(sc.cashCents, amount);
+  assert.equal(sc.creditCents, storeCreditValue(amount));
+  // Bonuses approved before the change (flat store credit, no cash) are recognised and stay store credit.
+  assert.equal(isLegacyCreditBonus({ kind: INVITE_BONUS_KIND, cashCents: 0, creditCents: amount }), true);
+  assert.equal(isLegacyCreditBonus({ kind: "quarterly_bonus", cashCents: 0, creditCents: amount }), false);
 });
 
 test("it is a bonus, not a sale: it never touches Bottles Sold, rank or the pot", () => {

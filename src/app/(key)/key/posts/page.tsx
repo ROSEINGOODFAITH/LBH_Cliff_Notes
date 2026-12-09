@@ -391,7 +391,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const scope = view.tab === "live" ? "main link and live posts" : "everything";
   const bonusLines = view.tab === "all" ? [
     { key: "pot", icon: <IconPot label="Quarterly Bonus" quiet size={20} tone="deep" />, label: "Quarterly Bonus", cents: over.bonuses.quarterlyCents },
-    { key: "invite", icon: <IconGift label="Invite bonus" quiet size={20} tone="deep" />, label: "Invite bonus · store credit", cents: over.bonuses.inviteCreditCents },
+    { key: "invite", icon: <IconGift label="Invite bonus" quiet size={20} tone="deep" />, label: "Invite bonus", cents: over.bonuses.inviteCashCents },
+    { key: "invite-credit", icon: <IconGift label="Invite bonus" quiet size={20} tone="deep" />, label: "Invite bonus · store credit", cents: over.bonuses.inviteCreditCents },
   ].filter((b) => b.cents > 0) : [];
 
   return (

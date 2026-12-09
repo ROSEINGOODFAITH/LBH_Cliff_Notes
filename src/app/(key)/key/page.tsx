@@ -2,7 +2,7 @@ import "./home.css";
 import { Cap, KeyShell } from "@/components/key/key-ui";
 import { IconKey, KeyIconDefs } from "@/components/key/key-icons";
 import { PathStrip } from "@/components/key/path-strip";
-import { BigWinRow, BonusCard, InviteRow, LoungeRow } from "@/components/key/home-cards";
+import { BigWinRow, BonusCard, InviteBanner, InviteRow, LoungeRow } from "@/components/key/home-cards";
 import { HomeTiles, QuickActions, StartHere, type HomeRow } from "@/components/key/home-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
@@ -14,7 +14,7 @@ import { loungeUnread } from "@/lib/key/lounge-service";
 import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
 import { fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
 import { qrSvg } from "@/lib/key/qr";
-import { inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { inviteBonusCopy, inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,11 @@ export default async function KeyHome() {
   const starting = lifetime <= 0;
   const addedPost = posts.some((p) => p.status !== "draft");
   const count = (v: number) => v.toLocaleString("en-US");
-  const onTheWay = earnings.pendingCents + earnings.payableCents;
-  /** The limited-time invite bonus: shown only while the offer is on. */
-  const inviteBonus = inviteOfferLive(now) ? { label: inviteBonusLabel(), line: inviteBonusLine() } : null;
+  /** Sales being checked or ready to pay, plus approved invite bonuses not paid yet. */
+  const onTheWay = earnings.pendingCents + earnings.payableCents + earnings.inviteOnTheWayCents;
+  /** The invite bonus: the banner, the badge and the copy show only while the offer is on. */
+  const offerLive = inviteOfferLive(now);
+  const inviteBonus = offerLive ? { label: inviteBonusLabel(), line: inviteBonusLine() } : null;
 
   const bottleRows: HomeRow[] = [
     { icon: "link", label: "Link or code", value: count(split.linkBottles) },
@@ -58,6 +60,7 @@ export default async function KeyHome() {
     { icon: "clock", label: "Ready to pay", value: formatMoney(earnings.payableCents) },
     { icon: "banknote", label: "Paid", value: formatMoney(earnings.paidCents) },
     ...(earnings.bonusCents > 0 ? [{ icon: "pot" as const, label: "Quarterly Bonus", value: formatMoney(earnings.bonusCents) }] : []),
+    ...(earnings.inviteCashCents > 0 ? [{ icon: "gift" as const, label: "Invite bonus", value: formatMoney(earnings.inviteCashCents) }] : []),
     ...(earnings.inviteCreditCents > 0 ? [{ icon: "gift" as const, label: "Invite bonus · store credit", value: formatMoney(earnings.inviteCreditCents) }] : []),
   ];
 
@@ -86,6 +89,7 @@ export default async function KeyHome() {
         />
         {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} />}
       </section>
+      {offerLive && <InviteBanner copy={inviteBonusCopy()} />}
       <PathStrip member={member} />
 
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>

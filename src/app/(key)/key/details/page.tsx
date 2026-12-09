@@ -10,14 +10,14 @@ import { memberRates, rateLabel } from "@/lib/key/rates";
 import { shopperOfferLabel } from "@/lib/key/prebuilt";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { inStoreBonusLabel } from "@/lib/key/instore";
-import { inviteBonusEndsLabel, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { inviteBonusCopy, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { FindYourStore } from "@/components/key/gift-key-points";
 
 export const dynamic = "force-dynamic";
 
-function Row({ title, children, first }: { title: string; children: ReactNode; first?: boolean }) {
+function Row({ title, children, first, id }: { title: string; children: ReactNode; first?: boolean; id?: string }) {
   return (
-    <div className="flex flex-col" style={{ gap: 4, padding: "14px 0", borderTop: first ? undefined : "1px solid #cfc6b8" }}>
+    <div id={id} className="flex flex-col" style={{ gap: 4, padding: "14px 0", borderTop: first ? undefined : "1px solid #cfc6b8" }}>
       <dt className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
         {title}
       </dt>
@@ -48,6 +48,7 @@ export default async function DetailsPage() {
   const path = pathCopy();
   const showScent = !member || scentOffered(member) || Boolean((await getShipRequests(member.id)).scent);
   const inviteLive = inviteOfferLive();
+  const invite = inviteBonusCopy();
   return (
     <KeyShell nav={isMember} loungeNew={lounge.count}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 14 }}>
@@ -114,11 +115,19 @@ export default async function DetailsPage() {
             <FindYourStore />
           </Row>
           {inviteLive && (
-            <Row title="Invite bonus · limited time">
+            <Row title="Invite bonus" id="invite-bonus">
               <span>
-                When a creator you invite with one of your Keys sells their first bottle, you get <b>{inviteBonusLabel()} in store credit</b>.
+                <b>{invite.headline}</b> {invite.sub}
               </span>
-              <span>One per invited creator. Approved by us first. Their first sale has to happen by {inviteBonusEndsLabel()}.</span>
+              <span>
+                A new customer is someone who has never bought from Laurel Bath House before. It counts on a laurelbathhouse.com order through their link or code. Ulta receipts do not count: a receipt does not tell us who bought.
+              </span>
+              <span>
+                It is their first sale to a new customer that counts. If their first sale goes to someone who has bought before, a later sale to a new customer still earns it.
+              </span>
+              <span>
+                One per creator you invite. Paid in cash with your payout (or as store credit, if that is how you get paid) after we approve it. Sales are checked for {c.pendingHoldDays} days first, and a refunded sale does not count.
+              </span>
             </Row>
           )}
           <Row title="Your code">

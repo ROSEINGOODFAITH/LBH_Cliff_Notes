@@ -117,11 +117,6 @@ export function HomeTiles({
 }
 
 /**
- * Three round buttons with one-word labels: Copy link, Post, Invite (with Keys left as a badge).
- * `inviteBonus` is set only while the limited-time invite bonus is on: the amount ("$50") shows as a
- * second gold badge on the other side of the orb, with a tiny "limited time" tag under the label.
- */
-/**
  * "Ulta receipt": one tap copies the receipt link (laurelbathhouse.com/r/word)
  * and opens a small sheet with the link, its QR code and a line to post.
  */
@@ -175,6 +170,11 @@ export function ReceiptAction({ info }: { info: ReceiptLinkInfo }) {
   );
 }
 
+/**
+ * Round buttons with one-word labels: Copy link, Post, Ulta receipt, Invite (with Keys left as a badge).
+ * `inviteBonus` is set only while the invite bonus is on: the amount ("$50") shows as a second gold
+ * badge on the other side of the orb (the full sentence is read to screen readers).
+ */
 export function QuickActions({ link, keys, inviteBonus, receipt }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null; receipt?: ReceiptLinkInfo | null }) {
   const [done, setDone] = useState(false);
   return (
@@ -223,12 +223,7 @@ export function QuickActions({ link, keys, inviteBonus, receipt }: { link: strin
           )}
         </span>
         Invite
-        {inviteBonus && (
-          <span style={{ marginTop: -4, fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 9, letterSpacing: ".1em", textTransform: "uppercase", color: "#e6c780", whiteSpace: "nowrap" }}>
-            <span aria-hidden="true">Limited time</span>
-            <span className="k-sr">{inviteBonus.line}</span>
-          </span>
-        )}
+        {inviteBonus && <span className="k-sr">{inviteBonus.line}</span>}
       </Link>
     </div>
   );

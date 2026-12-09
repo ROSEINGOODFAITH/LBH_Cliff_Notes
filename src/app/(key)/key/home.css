@@ -94,3 +94,21 @@
   display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; margin: -6px -8px 0 0; border: 0; border-radius: 9999px;
   background: none; color: var(--k-ink); font-size: 30px; line-height: 1; cursor: pointer;
 }
+
+/* ---- the invite offer banner (InviteBanner in home-cards.tsx): black and gold, one idea, one button ---- */
+.key-app .h-offer {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 12px 10px; margin: 18px 24px 0; padding: 18px 16px 16px 18px;
+  border-radius: 22px; background: radial-gradient(120% 90% at 100% 0%, #2e2210 0%, #0b0a09 58%); color: var(--k-cream);
+  border: 1.5px solid #c39a4c; box-shadow: 0 0 26px rgba(255,212,130,.32); overflow: hidden;
+}
+.key-app .h-offer-head { font-size: 32px; line-height: 33px; color: var(--k-cream); }
+.key-app .h-offer-head .k-goldt { display: inline-block; }
+.key-app .h-offer-sub { margin-top: 8px; font-size: 14px; line-height: 19px; color: #cfc5b4; }
+.key-app .h-offer-art { position: relative; align-self: center; width: 92px; height: 104px; }
+.key-app .h-offer-coin {
+  position: absolute; right: 0; top: 4px; display: flex; align-items: center; justify-content: center; width: 80px; height: 80px; border-radius: 9999px;
+  font-family: "Instrument Serif", Georgia, serif; font-size: 30px; line-height: 1; color: #2a1e08; box-shadow: 0 0 22px rgba(255,212,130,.55), inset 0 0 0 3px rgba(42,30,8,.25);
+}
+.key-app .h-offer-key { position: absolute; left: 0; bottom: -6px; transform: rotate(-28deg); transform-origin: 50% 50%; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); line-height: 0; }
+.key-app .h-offer-go { grid-column: 1 / -1; height: 48px; font-size: 15px; }
+.key-app a.h-offer-go, .key-app a.h-offer-go:hover { color: #2a1e08; }

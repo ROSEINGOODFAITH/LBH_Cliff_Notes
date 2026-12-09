@@ -1,5 +1,5 @@
 /**
- * The Key — limited-time invite bonus (server only). Rules live in invite-bonus.ts.
+ * The Key — invite bonus (server only). Rules live in invite-bonus.ts.
  *
  * There is no timer in this app, so bonuses are found when someone looks:
  * `syncInviteBonuses` runs when David opens the queue and when an inviter
@@ -13,18 +13,42 @@
  *  - the payout row is INSERT … ON CONFLICT DO NOTHING on the payouts table's
  *    unique (member, kind, period = invited creator): one per pair, so
  *    approving twice cannot pay twice.
- * Nothing here pays. The store credit goes out with the payout batch David signs off.
+ * Nothing here pays. The cash goes out with the payout batch David signs off.
  */
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyInviteBonuses, keyMembers, keyPayouts, keyReceipts } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { INVITE_BONUS_KIND, bottlesStillCounting, firstQualifyingSale, inviteBonusLabel, inviteBonusPayout, saleStillCounts, selfDealingSignals, type InviteSaleRow, type Person } from "./invite-bonus";
+import { INVITE_BONUS_KIND, bottlesStillCounting, firstQualifyingSale, inviteBonusLabel, inviteBonusPayout, inviteBonusWindow, newCustomerFromLookup, saleStillCounts, selfDealingSignals, type InviteSaleRow, type Person } from "./invite-bonus";
+import { keyShopify, type KeyShopifyAdapter } from "./adapters";
 import { handleOf, n } from "./service";
 
 export type KeyInviteBonus = typeof keyInviteBonuses.$inferSelect;
 
-const SALE_COLS = { id: keyAttributedOrders.id, memberId: keyAttributedOrders.memberId, source: keyAttributedOrders.source, status: keyAttributedOrders.status, bottles: keyAttributedOrders.bottles, orderedAt: keyAttributedOrders.orderedAt, shopifyOrderId: keyAttributedOrders.shopifyOrderId };
+const SALE_COLS = { id: keyAttributedOrders.id, memberId: keyAttributedOrders.memberId, source: keyAttributedOrders.source, status: keyAttributedOrders.status, bottles: keyAttributedOrders.bottles, orderedAt: keyAttributedOrders.orderedAt, shopifyOrderId: keyAttributedOrders.shopifyOrderId, newCustomer: keyAttributedOrders.newCustomer };
+
+/** At most this many Shopify lookups each time the Back Room queue opens (the rest wait for the next time). */
+const LOOKUPS_PER_SYNC = 10;
+
+/**
+ * Shopify sales whose buyer is not known yet as new or repeat (the webhook did
+ * not say and Shopify could not be asked then, or the sale is older than the
+ * rule): ask Shopify now, read only, and keep the answer on the sale. Only
+ * credited Shopify sales on or after the offer's start, of invited creators
+ * who have no bonus yet. Mock mode asks nothing (the answer stays unknown).
+ */
+async function fillNewCustomer(rows: InviteSaleRow[], shopify: Pick<KeyShopifyAdapter, "live" | "orderCustomerHistory">): Promise<void> {
+  if (!shopify.live) return;
+  const start = inviteBonusWindow().start.getTime();
+  const todo = rows.filter((r) => r.source === "shopify" && r.status === "credited" && r.newCustomer == null && r.shopifyOrderId && r.orderedAt.getTime() >= start).slice(0, LOOKUPS_PER_SYNC);
+  for (const r of todo) {
+    const h = await shopify.orderCustomerHistory(r.shopifyOrderId!).catch(() => null);
+    const known = h?.ok ? newCustomerFromLookup({ orderId: r.shopifyOrderId!, firstOrderId: h.firstOrderId, numberOfOrders: h.numberOfOrders, hasCustomer: h.hasCustomer }) : null;
+    if (known === null) continue;
+    await db.update(keyAttributedOrders).set({ newCustomer: known }).where(and(eq(keyAttributedOrders.id, r.id), isNull(keyAttributedOrders.newCustomer)));
+    r.newCustomer = known;
+  }
+}
 
 async function ledgerFor(memberIds: string[]): Promise<Map<string, InviteSaleRow[]>> {
   const out = new Map<string, InviteSaleRow[]>();
@@ -42,13 +66,15 @@ async function ledgerFor(memberIds: string[]): Promise<Map<string, InviteSaleRow
  * Find invite bonuses that are due, and drop pending ones whose sale stopped
  * counting. Pass `inviterId` to look at one creator's invites only.
  *  1. A pending bonus whose sale was refunded (or un-credited) is voided.
- *  2. An invited creator with no bonus row yet, whose first Bottle Sold
- *     qualifies (see firstQualifyingSale), gets one pending row for their
- *     inviter. House invites have no inviter and get nothing.
- * With the offer switched off no new rows are created; after the end date
- * only sales that happened inside the window can still qualify.
+ *  2. An invited creator with no bonus row yet, whose first qualifying sale
+ *     (a sale to a brand-new customer, see firstQualifyingSale) has passed its
+ *     check, gets one pending row for their inviter. House invites have no
+ *     inviter and get nothing.
+ * With the offer switched off no new rows are created. When the whole queue
+ * is synced (the Back Room, no `inviterId`), Shopify sales whose buyer is not
+ * known yet as new or repeat are looked up first (read only, a few at a time).
  */
-export async function syncInviteBonuses(now = new Date(), inviterId?: string): Promise<{ created: number; voided: number }> {
+export async function syncInviteBonuses(now = new Date(), inviterId?: string, shopify: Pick<KeyShopifyAdapter, "live" | "orderCustomerHistory"> = keyShopify()): Promise<{ created: number; voided: number }> {
   const invited = await db
     .select({ id: keyMembers.id, invitedById: keyMembers.invitedById, status: keyMembers.status })
     .from(keyMembers)
@@ -73,6 +99,7 @@ export async function syncInviteBonuses(now = new Date(), inviterId?: string): P
       row = null;
     }
     if (row || !KEY_CONFIG.inviteBonus.enabled) continue;
+    if (!inviterId) await fillNewCustomer(rows, shopify);
     const sale = firstQualifyingSale(rows, now);
     if (!sale) continue;
     const made = await db
@@ -89,8 +116,9 @@ export async function syncInviteBonuses(now = new Date(), inviterId?: string): P
  * Admin decision on a pending invite bonus.
  *  - Approve → the sale is checked once more (a sale refunded in the meantime
  *    earns nothing: the row is voided instead). Then the row is marked
- *    approved and ONE store-credit payout row is queued for the inviter, flat
- *    amount, no "+25%". It goes out with the payout batch David signs off.
+ *    approved and ONE cash payout row is queued for the inviter (David's
+ *    decision, Dec 8 2026), paid the way they get the rest of their money, in
+ *    the payout batch David signs off, under the same rules as commission.
  *  - Decline → the reason is recorded and nothing is added. A reason is required.
  * Pressing twice decides once; approving an already-approved row only makes
  * sure its payout row exists.
@@ -130,16 +158,17 @@ export async function reviewInviteBonus(id: string, approve: boolean, by: string
     }
   }
   const label = inviteBonusLabel(current.bonusCents);
+  const [inviter] = await db.select({ payoutMethod: keyMembers.payoutMethod, payoutHandle: keyMembers.payoutHandle }).from(keyMembers).where(eq(keyMembers.id, current.inviterId)).limit(1);
   const made = await db
     .insert(keyPayouts)
-    .values(inviteBonusPayout({ inviterId: current.inviterId, invitedId: current.invitedId, bonusCents: current.bonusCents, now }))
+    .values(inviteBonusPayout({ inviterId: current.inviterId, invitedId: current.invitedId, bonusCents: current.bonusCents, now, method: inviter?.payoutMethod, handle: inviter?.payoutHandle }))
     .onConflictDoNothing()
     .returning({ id: keyPayouts.id });
   const [payout] = made.length
     ? made
     : await db.select({ id: keyPayouts.id }).from(keyPayouts).where(and(eq(keyPayouts.memberId, current.inviterId), eq(keyPayouts.kind, INVITE_BONUS_KIND), eq(keyPayouts.period, current.invitedId))).limit(1);
   if (payout) await db.update(keyInviteBonuses).set({ payoutId: payout.id }).where(eq(keyInviteBonuses.id, id));
-  return made.length ? { ok: true, message: `Approved. ${label} store credit is queued for the inviter. It is issued with the next payout batch you sign off.` } : { ok: true, message: `Already approved. The ${label} store credit is queued or paid.` };
+  return made.length ? { ok: true, message: `Approved. ${label} is added to the inviter's next payout. It goes out with the next payout batch you sign off.` } : { ok: true, message: `Already approved. The ${label} is queued or paid.` };
 }
 
 const person = (m: { email: string | null; name: string | null; shipTo: unknown; payoutHandle: string | null }): Person => ({ email: m.email, name: m.name, shipTo: (m.shipTo ?? null) as Person["shipTo"], payoutHandle: m.payoutHandle });
@@ -167,7 +196,7 @@ export async function listInviteBonuses() {
           .where(inArray(keyAttributedOrders.id, saleIds))
       : Promise.resolve([]),
     ledgerFor(invitedIds),
-    payoutIds.length ? db.select({ id: keyPayouts.id, status: keyPayouts.status, batchId: keyPayouts.batchId, message: keyPayouts.message }).from(keyPayouts).where(inArray(keyPayouts.id, payoutIds)) : Promise.resolve([]),
+    payoutIds.length ? db.select({ id: keyPayouts.id, status: keyPayouts.status, batchId: keyPayouts.batchId, message: keyPayouts.message, cashCents: keyPayouts.cashCents, creditCents: keyPayouts.creditCents, kind: keyPayouts.kind }).from(keyPayouts).where(inArray(keyPayouts.id, payoutIds)) : Promise.resolve([]),
   ]);
   const byMember = new Map(members.map((m) => [m.id, m]));
   const bySale = new Map(sales.map((x) => [x.s.id, x]));
@@ -183,10 +212,12 @@ export async function listInviteBonuses() {
       b,
       inviter: inviter ? { handle: handleOf(inviter), memberNo: inviter.memberNo, email: inviter.email } : null,
       invited: invited ? { handle: handleOf(invited), memberNo: invited.memberNo, joinedAt: invited.joinedAt } : null,
-      sale: sale ? { source: sale.s.source, orderName: sale.s.orderName, receiptNumber: sale.receiptNumber, storeNumber: sale.storeNumber, orderedAt: sale.s.orderedAt, bottles: sale.s.bottles, netCents: sale.s.netCents, matchedBy: sale.s.matchedBy } : null,
+      sale: sale ? { source: sale.s.source, orderName: sale.s.orderName, receiptNumber: sale.receiptNumber, storeNumber: sale.storeNumber, orderedAt: sale.s.orderedAt, bottles: sale.s.bottles, netCents: sale.s.netCents, matchedBy: sale.s.matchedBy, newCustomer: sale.s.newCustomer } : null,
       signals: inviter && invited ? selfDealingSignals({ flags: sale ? ((sale.s.buyerFlags as string[] | null) ?? null) : null, invitedSaleCount: saleCount, inviter: person(inviter), invited: person(invited) }) : [],
-      /** Where the store credit stands once approved. */
+      /** Where the payout stands once approved. */
       credit: (b.status !== "approved" ? null : !payout ? "missing" : payout.batchId ? (payout.status === "sent" ? "issued" : "in_batch") : "queued") as "missing" | "queued" | "in_batch" | "issued" | null,
+      /** Approved before Dec 8 2026 as flat store credit (it stays that way); otherwise cash with the payout. */
+      legacyCredit: Boolean(payout && payout.cashCents <= 0 && payout.creditCents > 0),
     };
   });
 }

@@ -19,6 +19,7 @@
  */
 import { KEY_CONFIG } from "../config";
 import { pathFigures, type PathFigures } from "../path";
+import { headlineParts, inviteBonusCopy, inviteOfferLive, type InviteBonusCopy } from "../invite-bonus";
 import { envSet } from "./mode";
 
 export interface KeyEmailMessage {
@@ -103,10 +104,12 @@ export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigur
  * the money, the three stops of the path, the pot, The Big Win — stamped
  * "not available yet" while KEY_CONFIG.bigWin.stamp is set), one button,
  * it works once, when it expires. The only figures are the ones in
- * approvalEmailFigures; "if … is ever sold" stays conditional; "Terms apply."
+ * approvalEmailFigures, plus the invite bonus amount in its one highlighted
+ * line while that offer is on (`inviteOffer`, default: KEY_CONFIG.inviteBonus
+ * when inviteOfferLive(); pass null to leave it out); "if … is ever sold" stays conditional; "Terms apply."
  * is always there. The link appears once in each version.
  */
-export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number; prebuilt?: { code?: string | null; linkRate?: number | null; ultaRate?: number | null } | null }): { subject: string; text: string; html: string } {
+export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number; prebuilt?: { code?: string | null; linkRate?: number | null; ultaRate?: number | null } | null; inviteOffer?: InviteBonusCopy | null }): { subject: string; text: string; html: string } {
   const days = args.expiryDays ?? KEY_CONFIG.invites.expiryDays;
   const handle = (args.handle ?? "").replace(/^@/, "").replace(/[^A-Za-z0-9._]/g, "").slice(0, 40);
   // A pre-built account (added by the team, for someone already selling): a different opening, and their code stays theirs.
@@ -119,6 +122,9 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
   const steps = "It takes about a minute: make your login, pick your scent, and your link and your code are waiting.";
   const terms = "Terms apply.";
   const ignore = "If you didn't ask to join, you can ignore this email.";
+  // The invite bonus, while it is on: one highlighted line (headline + its one condition), the same words as every screen.
+  const offer = args.inviteOffer === undefined ? (inviteOfferLive() ? inviteBonusCopy() : null) : args.inviteOffer;
+  const [offerLead, offerGold] = offer ? headlineParts(offer.headline) : ["", ""];
 
   // The Big Win is not live: its line carries the stamp (KEY_CONFIG.bigWin.stamp), in both versions.
   const stamp = KEY_CONFIG.bigWin.stamp;
@@ -137,6 +143,7 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
     "",
     ...benefits.map(([lead, rest]) => textLine(lead, rest)),
     "",
+    ...(offer ? [`${offer.headline.toUpperCase()} ${offer.sub}`, ""] : []),
     "Open your Key:",
     args.link,
     "",
@@ -190,7 +197,11 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
 <p style="margin:0 0 10px;font-family:${sans};font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#8a6420;">${typeset(opensLabel)}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 ${rows}
-</table>
+</table>${
+    offer
+      ? `\n<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 14px;"><tr><td bgcolor="#0b0a09" style="border-radius:14px;background:#0b0a09;border:1.5px solid #c39a4c;padding:13px 16px;font-family:${sans};font-size:14px;line-height:20px;color:#cfc5b4;"><span style="font-family:${serif};font-size:21px;line-height:26px;color:#f2e8d5;">${typeset(offerLead)}${offerGold ? ` <span style="color:#e6c780;">${typeset(offerGold)}</span>` : ""}</span><br>${typeset(offer.sub)}</td></tr></table>`
+      : ""
+  }
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:9px;"><tr><td align="center" bgcolor="#0b0a09" style="border-radius:999px;background:#0b0a09;">
 <a href="${esc(args.link)}" style="display:block;padding:17px 20px;font-family:${sans};font-size:16px;font-weight:600;line-height:20px;color:#e6c780;text-decoration:none;border-radius:999px;">Open your Key</a>
 </td></tr></table>

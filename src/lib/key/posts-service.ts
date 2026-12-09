@@ -133,15 +133,17 @@ export async function memberMainStats(memberId: string): Promise<{ stats: PostSt
 /**
  * The two bonuses that are not sales and are not on the sales ledger, read
  * the way Home's "Earned" reads them (memberEarnings): Quarterly Bonus in
- * cash, the invite bonus in store credit.
+ * cash, the invite bonus in cash (since Dec 8 2026) and, for invite bonuses
+ * approved before that, in store credit.
  */
-export async function memberBonuses(memberId: string): Promise<{ quarterlyCents: number; inviteCreditCents: number }> {
+export async function memberBonuses(memberId: string): Promise<{ quarterlyCents: number; inviteCashCents: number; inviteCreditCents: number }> {
   const rows = await db
-    .select({ kind: keyPayouts.kind, cash: sql<number>`coalesce(sum(${keyPayouts.cashCents}), 0)`, credit: sql<number>`coalesce(sum(${keyPayouts.creditCents}), 0)` })
+    .select({ kind: keyPayouts.kind, cash: sql<number>`coalesce(sum(${keyPayouts.cashCents}), 0)`, credit: sql<number>`coalesce(sum(case when ${keyPayouts.cashCents} <= 0 then ${keyPayouts.creditCents} else 0 end), 0)` })
     .from(keyPayouts)
     .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"])))
     .groupBy(keyPayouts.kind);
-  return { quarterlyCents: n(rows.find((r) => r.kind === "quarterly_bonus")?.cash), inviteCreditCents: n(rows.find((r) => r.kind === "invite_bonus")?.credit) };
+  const invite = rows.find((r) => r.kind === "invite_bonus");
+  return { quarterlyCents: n(rows.find((r) => r.kind === "quarterly_bonus")?.cash), inviteCashCents: n(invite?.cash), inviteCreditCents: n(invite?.credit) };
 }
 
 /** "Live": the post has a link that is not switched off and has not reached its end date (the tracker's own check). */
@@ -256,7 +258,7 @@ export interface PostsOverview {
   all: PostsTotals;
   /** The Main link row. */
   main: { stats: PostStats; split: PostSplit };
-  bonuses: { quarterlyCents: number; inviteCreditCents: number };
+  bonuses: { quarterlyCents: number; inviteCashCents: number; inviteCreditCents: number };
   /** The header tiles for each tab: everything shown in that tab, added up. */
   header: { live: SalesTotals; all: SalesTotals };
 }
@@ -273,7 +275,7 @@ export interface PostsOverview {
  */
 export async function memberPostsOverview(memberId: string, now: Date = new Date()): Promise<PostsOverview> {
   const [sum, main, bonuses] = await Promise.all([memberPostsSummary(memberId, now), memberMainStats(memberId), memberBonuses(memberId)]);
-  const parts = { live: sum.live, all: sum.all, main: main.stats, bonusCents: bonuses.quarterlyCents + bonuses.inviteCreditCents };
+  const parts = { live: sum.live, all: sum.all, main: main.stats, bonusCents: bonuses.quarterlyCents + bonuses.inviteCashCents + bonuses.inviteCreditCents };
   return { live: sum.live, all: sum.all, main, bonuses, header: { live: postsHeader("live", parts), all: postsHeader("all", parts) } };
 }
 

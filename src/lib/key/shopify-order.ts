@@ -46,8 +46,13 @@ export interface ShopifyOrderPayload {
   name?: string;
   test?: boolean;
   cancelled_at?: string | null;
-  /** Read only to compare the buyer with the credited creator and their inviter (see buyerOf). Never stored. */
-  customer?: { email?: string | null; first_name?: string | null; last_name?: string | null } | null;
+  admin_graphql_api_id?: string;
+  /**
+   * Read only to compare the buyer with the credited creator and their inviter (see buyerOf), and to tell
+   * whether this was the buyer's first order (orders_count / number_of_orders, when the payload carries
+   * one; see newCustomerFromPayload in invite-bonus.ts). Never stored, only the yes/no.
+   */
+  customer?: { id?: number | string | null; email?: string | null; first_name?: string | null; last_name?: string | null; orders_count?: number | string | null; number_of_orders?: number | string | null } | null;
   shipping_address?: { name?: string | null; first_name?: string | null; last_name?: string | null; address1?: string | null; address2?: string | null; zip?: string | null } | null;
 }
 

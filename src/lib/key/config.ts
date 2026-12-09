@@ -149,30 +149,56 @@ export const KEY_CONFIG = {
     expiryDays: 7, // PLACEHOLDER
   },
 
-  /* -------------------------------------------- limited-time invite bonus */
+  /* ------------------------------------------------------- invite bonus */
 
   /**
-   * DAVID'S DECISION (Dec 2026), a limited-time offer: when a creator you
-   * invited with one of your Keys sells their first bottle, you get a flat
-   * store-credit bonus. David approves each one by hand (Back Room → Posts);
-   * it is issued as LBH store credit in the normal payout batch. It is a
-   * bonus, not a sale: no Bottle Sold, no rank, nothing into the pot, and the
-   * store-credit "+25%" does NOT apply on top of it.
+   * DAVID'S DECISIONS (Dec 2026; reworked Dec 8 2026): when a creator you
+   * invited with one of your Keys is accepted and sells 1 bottle to a NEW
+   * Laurel Bath House customer, you get a flat bonus. David approves each one
+   * by hand (Back Room → Posts).
    *
-   * To stop the offer: set `enabled` to false (badge and copy disappear, no
-   * new bonuses are created) or let `endsOn` pass. Bonuses already earned are
-   * still paid either way.
+   *  - CASH (Dec 8): it is added to the inviter's normal payout (PayPal/Venmo,
+   *    or store credit for a member who chose that, with the same "+25%" as
+   *    their commission), in the same batch and under the same rules. Bonuses
+   *    approved earlier as store credit stay store credit.
+   *  - NEW CUSTOMERS ONLY (Dec 8): the sale has to be a laurelbathhouse.com
+   *    order by someone who had never bought from Laurel Bath House before
+   *    (read from the Shopify order; see invite-bonus.ts). Ulta receipts do
+   *    not qualify: a receipt says nothing about the buyer's history. The
+   *    FIRST qualifying sale triggers it: if the invited creator's first sale
+   *    went to a repeat customer, a later sale to a new customer still counts.
+   *  - NO END DATE (Dec 8): `endsOn: null` keeps it on until `enabled` is
+   *    switched off. A date here (YYYY-MM-DD, Pacific) would end it again.
+   *
+   * It is a bonus, not a sale: no Bottle Sold, no rank, nothing into the pot.
+   * To stop the offer: set `enabled` to false (the banner, badge and copy
+   * disappear and no new bonuses are created). Bonuses already earned are
+   * still paid.
    */
   inviteBonus: {
     /** Master switch. */
     enabled: true,
-    /** Flat store credit to the inviter, per invited creator. DAVID'S DECISION (Dec 6 2026): $50 (first set at $100). */
+    /** Flat bonus to the inviter, per invited creator, in cents. DAVID'S DECISION (Dec 6 2026): $50 (first set at $100). */
     bonusCents: 5_000,
-    /** First day of the offer (a Pacific day, like every date in this file: see timeZone at the top). A first sale before this day earns nothing: the offer is not retroactive. */
+    /** First day of the offer (a Pacific day, like every date in this file: see timeZone at the top). A qualifying sale before this day earns nothing: the offer is not retroactive. */
     startsOn: "2026-12-06",
-    /** Last day of the offer: the invited creator's first sale must happen on or before the end of this day, Pacific time. Default: the end of Q4 2026. */
-    endsOn: "2026-12-31",
+    /** DAVID'S DECISION (Dec 8 2026): no end date. null = on until `enabled` is false. */
+    endsOn: null as string | null,
     maxDeclineReasonChars: 300,
+    /**
+     * The words, the same everywhere (Home banner, onboarding, Share Key,
+     * approval email, The details). "{amount}" is filled in from bonusCents.
+     */
+    copy: {
+      headline: "Invite a creator. Get {amount}.",
+      sub: "When they're accepted and sell 1 bottle to a new customer.",
+      /** Share Key: the three steps, then the payoff. */
+      steps: ["Invite", "They're accepted", "They sell 1 bottle to a new customer"] as readonly string[],
+      payoff: "You get {amount} cash",
+      terms: "Paid in cash with your payout after we approve it. New customers only. Terms apply.",
+      /** The button on the Home banner. */
+      button: "Invite",
+    },
   },
 
   /* --------------------------------------------------------------- codes */

@@ -22,7 +22,9 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   const [rows, batches] = await Promise.all([payoutPreview(), listBatches()]);
   const [items, split, ownRates] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds)), membersWithOwnRates(rows.map((r) => r.memberId))]);
   const cash = rows.reduce((s, r) => s + r.cashCents, 0);
-  const quarterly = rows.reduce((s, r) => s + r.bonusCents, 0);
+  const inviteCash = rows.reduce((s, r) => s + r.inviteCashCents, 0);
+  const inviteCount = rows.reduce((s, r) => s + r.bonusItems.filter((b) => b.kind === "invite_bonus").length, 0);
+  const quarterly = rows.reduce((s, r) => s + r.bonusCents, 0) - inviteCash;
   // What the batch is made of: link/code sales at the link rate, Ulta receipts at the receipt rate, in-store video bonuses, quarterly bonus.
   const parts = [
     // Each sale is paid at the rate it was credited at. With a member on their own rate in the batch, show the real total, not "15% of".
@@ -30,6 +32,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
     ...(split.receiptCents ? [`${formatMoney(split.receiptCents)} on ${formatMoney(split.receiptNetCents)} in Ulta receipts (${pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} on receipts approved since the change)`] : []),
     ...(split.videoCents ? [`${formatMoney(split.videoCents)} in-store video ${split.videoByMember.size === 1 ? "bonus" : "bonuses"}`] : []),
     ...(quarterly ? [`${formatMoney(quarterly)} quarterly bonus`] : []),
+    ...(inviteCash ? [`${formatMoney(inviteCash)} invite ${inviteCount === 1 ? "bonus" : "bonuses"}`] : []),
   ];
   const inviteCredit = rows.reduce((s, r) => s + r.inviteCreditCents, 0);
   const live = payoutsLive();
@@ -39,7 +42,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         <div className="flex flex-col" style={{ gap: 4 }}>
           <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
           <span style={{ fontSize: 18 }}>
-            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
+            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} older invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
           </span>
           <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
             {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
@@ -50,13 +53,13 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         </form>
       </section>
       <section className="flex flex-col" style={{ gap: 12 }}>
-        <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · approved in-store video bonuses · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
+        <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · approved in-store video bonuses · approved quarterly and invite bonuses · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
         {!rows.length ? (
           <Empty>Nothing payable right now.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ minWidth: 820 }}>
-              <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Earnings</th><th className="a-num">Quarterly bonus</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
+              <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Earnings</th><th className="a-num">Bonuses</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.memberId}>
@@ -70,11 +73,14 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                       {formatMoney(r.commissionCents)}
                       {split.videoByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</div> : null}
                     </td>
-                    <td className="a-num">{r.bonusCents ? formatMoney(r.bonusCents) : "—"}</td>
+                    <td className="a-num">
+                      {r.bonusCents ? formatMoney(r.bonusCents) : "—"}
+                      {r.inviteCashCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCashCents)} invite bonus</div> : null}
+                    </td>
                     <td className="a-num" style={{ fontWeight: 600 }}>{formatMoney(r.cashCents)}</td>
                     <td className="a-num">
                       {r.creditCents ? formatMoney(r.creditCents) : "—"}
-                      {r.inviteCreditCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCreditCents)} invite bonus, always store credit</div> : null}
+                      {r.inviteCreditCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCreditCents)} older invite bonus, store credit</div> : null}
                     </td>
                   </tr>
                 ))}
@@ -109,7 +115,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                     {mine.map(({ p, tiktokHandle, igHandle, vanity }) => (
                       <tr key={p.id}>
                         <td>@{tiktokHandle ?? igHandle ?? vanity}</td>
-                        <td className="a-mute" style={{ fontSize: 13 }}>{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : p.kind === "invite_bonus" ? "Invite bonus · store credit" : "Earnings"}</td>
+                        <td className="a-mute" style={{ fontSize: 13 }}>{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : p.kind === "invite_bonus" ? (p.cashCents > 0 ? "Invite bonus" : "Invite bonus · store credit") : "Earnings"}</td>
                         <td style={{ fontSize: 13 }}>{METHOD[p.method] ?? p.method}{p.handle && p.method !== "store_credit" ? ` · ${p.handle}` : ""}</td>
                         <td className="a-num">{p.method === "store_credit" ? `${formatMoney(p.creditCents)} credit` : formatMoney(p.cashCents)}</td>
                         <td className={p.status === "failed" ? "a-warn" : p.status === "sent" ? "a-gold" : ""} style={{ fontSize: 13 }}>

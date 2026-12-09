@@ -107,8 +107,9 @@ test("approval email: benefits first, the link once in the text and once in the 
     // The only figures: 15%, 25%, the pot's 5%, $200, "5 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
     assert.deepEqual(body.match(/\d+(?:\.\d+)?\s?%/g), ["15%", "25%", "5%"]);
     assert.equal(count(body, "%"), 3);
-    assert.deepEqual(body.match(/\$\s?[\d,.]+/g), ["$200"]);
-    assert.equal(count(body, "$"), 1);
+    // Plus, while it is on, the invite bonus amount in its one highlighted line (David, Dec 8 2026).
+    assert.deepEqual(body.match(/\$\s?[\d,]+/g), ["$200", "$50"]);
+    assert.equal(count(body, "$"), 2);
     assert.equal(count(body, "5 bottles"), 1);
     assert.equal(count(body, `top ${KEY_CONFIG.quarterlyBonus.topN} sellers`), 1);
     assert.doesNotMatch(body, /gift box|Traveler/i, "the gift box is now the VIP Ulta box, unlocked by selling");
@@ -128,8 +129,8 @@ test("approval email: benefits first, the link once in the text and once in the 
     assert.match(body, /Grow it together\.\s*Split it together\./);
     assert.match(body, /If you didn't ask to join, you can ignore this email\./);
   }
-  // Skimmable: the whole text version stays short.
-  assert.ok(m.text.split(/\s+/).length < 200, `text is ${m.text.split(/\s+/).length} words`);
+  // Skimmable: the whole text version stays short (the invite bonus line, while the offer is on, adds about 16 words).
+  assert.ok(m.text.split(/\s+/).length < 215, `text is ${m.text.split(/\s+/).length} words`);
 });
 
 test("approval email: the expiry date follows the link's own expiry, in Pacific time, and the handle is optional and cleaned", () => {

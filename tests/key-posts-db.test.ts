@@ -139,9 +139,11 @@ before(async () => {
   await sale(null, "jules", 2, { source: "ulta_receipt", commissionCents: 1_710 });
   await sale(null, "jules", -1, { source: "adjustment", netCents: -BOTTLE, commissionCents: -513 });
   await sale(null, "jules", 7, { status: "held" });
-  // Bonuses that are not sales: a Quarterly Bonus (cash) and an invite bonus (store credit), as the payout rows Home reads.
+  // Bonuses that are not sales: a Quarterly Bonus (cash), an older invite bonus (flat store credit) and a new one (cash since Dec 8 2026;
+  // she takes store credit, so its credit value carries the usual +25%, which must not be counted on top of the cash), as the payout rows Home reads.
   await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "quarterly_bonus", period: "2026-Q3", method: "paypal", cashCents: 5_000, status: "pending" });
   await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "invite_bonus", method: "store_credit", cashCents: 0, creditCents: 5_000, status: "pending" });
+  await db.insert(s.keyPayouts).values({ memberId: ids.jules, kind: "invite_bonus", period: "invited-creator", method: "store_credit", cashCents: 5_000, creditCents: 6_250, status: "pending" });
   // A creator with sales on her main link only (no post at all), and a brand-new one with nothing.
   await member(3, "solo");
   await sale(null, "solo", 3);
@@ -226,14 +228,14 @@ test("Main link row: everything not on a post, and the All header equals what Ho
   // 30 bottles ordered + 2 on a receipt with no post − 1 refunded; the held order counts nowhere.
   assert.deepEqual(over.main.stats, { ordered: 1, receipts: 1, bottles: 31, cashCents: 15_390 + 1_710 - 513, orderedCents: 15_390 - 513, receiptCents: 1_710, anyPaid: false });
   assert.deepEqual(over.main.split, { linkBottles: 29, receiptBottles: 2, videoCents: 0 });
-  assert.deepEqual(over.bonuses, { quarterlyCents: 5_000, inviteCreditCents: 5_000 });
+  assert.deepEqual(over.bonuses, { quarterlyCents: 5_000, inviteCashCents: 5_000, inviteCreditCents: 5_000 });
 
   const all = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "best", limit: 50, now: NOW });
   const live = await posts.listMemberPostRows(ids.jules, { tab: "live", sort: "best", limit: 50, now: NOW });
   const add = (rows: typeof all.rows) => ({ bottles: rows.reduce((t, r) => t + r.stats.bottles, 0), cashCents: rows.reduce((t, r) => t + r.stats.cashCents, 0) });
 
   // The header is the rows on screen, added up: Main link + posts (+ the Bonuses block, in All's Earned).
-  assert.deepEqual(over.header.all, { bottles: over.main.stats.bottles + add(all.rows).bottles, cashCents: over.main.stats.cashCents + add(all.rows).cashCents + 10_000 });
+  assert.deepEqual(over.header.all, { bottles: over.main.stats.bottles + add(all.rows).bottles, cashCents: over.main.stats.cashCents + add(all.rows).cashCents + 15_000 });
   assert.deepEqual(over.header.live, { bottles: over.main.stats.bottles + add(live.rows).bottles, cashCents: over.main.stats.cashCents + add(live.rows).cashCents });
 
   // …and All is exactly what Home shows this member: "All time" Bottles Sold, and "Earned".
@@ -244,6 +246,8 @@ test("Main link row: everything not on a post, and the All header equals what Ho
   // The Bonuses block is Home's own two bonus lines; the in-store video bonus stays on its post (it is on the sales ledger, as on the tracker).
   assert.equal(over.bonuses.quarterlyCents, home.bonusCents);
   assert.equal(over.bonuses.inviteCreditCents, home.inviteCreditCents);
+  assert.equal(over.bonuses.inviteCashCents, home.inviteCashCents);
+  assert.equal(home.inviteOnTheWayCents, 5_000, "approved, not paid yet: on the way");
   assert.equal(all.rows.find((r) => r.post.postNumber === 8)!.split.videoCents, 20_000);
 
   // The best post in the tab comes back even when it is not on the loaded page; the Main link (31) outsells it (12).

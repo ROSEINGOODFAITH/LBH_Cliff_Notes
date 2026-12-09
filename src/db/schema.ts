@@ -943,6 +943,9 @@ export const keyAttributedOrders = pgTable(
     orderName: text("order_name"),
     // BuyerFlag[] from invite-bonus.ts: did the buyer look like the credited creator or their inviter? Flags only; null = never compared.
     buyerFlags: jsonb("buyer_flags"),
+    // Shopify orders: was the buyer a brand-new Laurel Bath House customer (their first order)? Only the yes/no is kept.
+    // null = not known (Ulta receipts, rows from before Dec 8 2026, Shopify not asked yet). Read by the invite bonus (invite-bonus.ts).
+    newCustomer: boolean("new_customer"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     netCents: integer("net_cents").notNull(),

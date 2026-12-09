@@ -15,6 +15,7 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInstoreVideos, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
+import { isLegacyCreditBonus } from "./invite-bonus";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
 import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
 import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplication, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
@@ -556,15 +557,22 @@ export async function memberEarnings(memberId: string, now = new Date()) {
   ]);
   const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
   const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0);
-  /** Approved invite bonuses: flat LBH store credit (never cash, never the +25%). */
-  const inviteCreditCents = bonus.filter((b) => b.kind === "invite_bonus").reduce((t, b) => t + b.creditCents, 0);
+  const invite = bonus.filter((b) => b.kind === "invite_bonus");
+  /** Approved invite bonuses paid in cash with the payout (since Dec 8 2026). */
+  const inviteCashCents = invite.filter((b) => !isLegacyCreditBonus(b)).reduce((t, b) => t + b.cashCents, 0);
+  /** Of those, the ones not paid yet: they are "on the way" until the batch that pays them is sent. */
+  const inviteOnTheWayCents = invite.filter((b) => !isLegacyCreditBonus(b) && b.status !== "sent").reduce((t, b) => t + b.cashCents, 0);
+  /** Invite bonuses approved before Dec 8 2026: flat LBH store credit (never cash, never the +25%). */
+  const inviteCreditCents = invite.filter((b) => isLegacyCreditBonus(b)).reduce((t, b) => t + b.creditCents, 0);
   return {
-    /** "Total earned": commission net of refunds + quarterly bonuses awarded + invite bonus store credit. */
-    totalCents: s.totalCents + bonusCents + inviteCreditCents,
+    /** "Total earned": commission net of refunds + quarterly bonuses awarded + invite bonuses (cash, and older store credit). */
+    totalCents: s.totalCents + bonusCents + inviteCashCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
     paidCents: s.paidCents,
     bonusCents,
+    inviteCashCents,
+    inviteOnTheWayCents,
     inviteCreditCents,
     asCreditCents: storeCreditValue(Math.max(0, s.payableCents)),
   };

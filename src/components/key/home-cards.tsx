@@ -7,6 +7,7 @@ import { potRateLabel } from "@/lib/key/bonus";
 import { keyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
+import { headlineParts, type InviteBonusCopy } from "@/lib/key/invite-bonus";
 
 /**
  * Home dashboard cards. One idea per card: an icon, one number or status, and a
@@ -259,9 +260,43 @@ export function LoungeRow({ count, alert, faces, latest }: { count: number; aler
 /* ------------------------------------------------------------------- invite */
 
 /**
+ * The invite offer, as a banner high on Home (after the tiles and actions, before Your path), only
+ * while the offer is on: "Invite a creator. Get $50.", the one-line condition, the $50 coin with a
+ * key, and one button into Share Key. The words come from KEY_CONFIG.inviteBonus.copy.
+ */
+export function InviteBanner({ copy }: { copy: InviteBonusCopy }) {
+  const [lead, gold] = headlineParts(copy.headline);
+  return (
+    <section id="h-offer" aria-labelledby="h-offer-title" className="h-offer">
+      <div className="flex flex-col" style={{ minWidth: 0 }}>
+        <h2 id="h-offer-title" className="k-ser h-offer-head">
+          {lead}
+          {gold && (
+            <>
+              {" "}
+              <span className="k-goldt">{gold}</span>
+            </>
+          )}
+        </h2>
+        <p className="h-offer-sub">{copy.sub}</p>
+      </div>
+      <span className="h-offer-art" aria-hidden="true">
+        <span className="h-offer-coin k-gold">{copy.amount}</span>
+        <span className="h-offer-key">
+          <GoldKey width={34} vertical decorative id="hk-offer" />
+        </span>
+      </span>
+      <Link href="/key/share" id="h-offer-go" className="k-pill k-gold k-pill-gold h-offer-go">
+        <IconKey label="Invite a creator" quiet size={18} tone="current" />
+        {copy.button}
+      </Link>
+    </section>
+  );
+}
+
+/**
  * Invite row for a member who still sees Start here (the round Invite action takes over after their first sale).
- * `bonus` is set only while the limited-time invite bonus is on: a gold amount badge by the title and the one
- * full sentence underneath. Without it the row is exactly what it was.
+ * `bonus` is set only while the invite bonus is on: a gold amount badge by the title (the banner above says the rest).
  */
 export function InviteRow({ keys, bonus }: { keys: number; bonus?: { label: string; line: string } | null }) {
   return (
@@ -275,6 +310,7 @@ export function InviteRow({ keys, bonus }: { keys: number; bonus?: { label: stri
           {bonus && (
             <span className="k-gold" style={{ display: "inline-flex", alignItems: "center", height: 22, padding: "0 8px", borderRadius: 9999, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}>
               {bonus.label}
+              <span className="k-sr"> {bonus.line}</span>
             </span>
           )}
         </span>
@@ -285,7 +321,6 @@ export function InviteRow({ keys, bonus }: { keys: number; bonus?: { label: stri
         </span>
         <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
       </span>
-      {bonus && <span style={{ fontSize: 13, lineHeight: "18px", color: "#cfc5b4" }}>{bonus.line}</span>}
     </Link>
   );
 }

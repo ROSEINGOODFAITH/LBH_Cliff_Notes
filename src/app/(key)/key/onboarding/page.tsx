@@ -15,6 +15,8 @@ import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, ge
 import { findMonthScent, scentReachOut } from "@/lib/key/path";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { shopperOfferLabel } from "@/lib/key/prebuilt";
+import { inviteBonusCopy, inviteOfferLive } from "@/lib/key/invite-bonus";
+import { InviteOfferCard } from "@/components/key/invite-offer";
 import { changeWordAction, finishOnboardingAction, onboardCodeAction, onboardHandlesAction, onboardScentAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +83,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <div style={{ color: "#1a1714" }}>
             <PathStops state={path} scentImage={picked?.image} />
           </div>
+          {/* The invite offer, folded into the last step so onboarding stays four steps. */}
+          {inviteOfferLive() && <InviteOfferCard copy={inviteBonusCopy()} />}
           <div className="flex items-center justify-between" style={{ gap: 10, fontSize: 13, color: "#4f4840" }}>
             <Link href="/key/guide" className="k-u flex items-center" style={{ minHeight: 44, fontWeight: 600 }}>
               What not to do · the guide

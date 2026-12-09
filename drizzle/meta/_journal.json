@@ -127,6 +127,13 @@
       "when": 1796786400000,
       "tag": "0019_key_receipt_mini_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796875200000,
+      "tag": "0020_key_new_customer",
+      "breakpoints": true
     }
   ]
 }
