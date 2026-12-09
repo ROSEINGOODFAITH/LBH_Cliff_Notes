@@ -408,6 +408,13 @@ export const KEY_CONFIG = {
    * the 30-day pause lives here, so it is easy to edit. See filter.ts.
    */
   apply: {
+    /** DAVID'S DECISION (Dec 8 2026): the four "what you get" call-outs on the apply page. The Big Win one always shows the stamp. */
+    callouts: {
+      sale: "15% paid on every sale you make",
+      pot: "Top 5 sellers split the LBH Funded Bonus pot",
+      video: "$200 per approved Ulta video",
+      bigWin: "1–3% of sale proceeds if LBH is ever sold",
+    },
     /** The block BEFORE the form. */
     longTerm: {
       headline: "Built for the long term.",

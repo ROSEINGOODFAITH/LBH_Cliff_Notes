@@ -1,7 +1,7 @@
 import "./apply.css";
 import Link from "next/link";
-import { Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
-import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
+import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
+import { IconBanknote, IconBottle, IconClock, IconKey, IconMail, IconPot, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { trialShopUrl } from "@/lib/key/filter";
@@ -10,6 +10,9 @@ import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
 import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
+
+/** DAVID'S DECISION (Dec 8 2026): the four call-outs on the apply page. */
+const CALLOUTS = KEY_CONFIG.apply.callouts;
 import { HandleSniffer } from "./handle-sniffer";
 import { ProofGuard } from "./proof-guard";
 
@@ -109,15 +112,17 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <HandleSniffer />
             <ProofGuard message={GUARD} />
-            <ul aria-label="What you get" className="grid grid-cols-3" style={{ margin: 0, padding: "14px 8px", listStyle: "none", gap: 6, background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
+            <ul aria-label="What you get" className="grid grid-cols-2" style={{ margin: 0, padding: "16px 10px", listStyle: "none", gap: "16px 8px", background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
               {[
-                { icon: <IconBanknote label="Paid" quiet size={24} tone="deep" />, label: "Paid on every bottle" },
-                { icon: <IconBottle label="Scent" quiet size={24} tone="deep" />, label: "A free scent" },
-                { icon: <IconVideo label="Ulta video" quiet size={24} tone="deep" />, label: `${f.videoBonus} per approved Ulta video` },
+                { icon: <IconBanknote label="Paid" quiet size={26} tone="deep" />, label: CALLOUTS.sale },
+                { icon: <IconPot label="Pot" quiet size={26} tone="deep" />, label: CALLOUTS.pot },
+                { icon: <IconVideo label="Ulta video" quiet size={26} tone="deep" />, label: CALLOUTS.video },
+                { icon: <IconKey label="Big Win" quiet size={26} tone="deep" />, label: CALLOUTS.bigWin, stamp: true },
               ].map((b) => (
-                <li key={b.label} className="flex flex-col items-center" style={{ gap: 6, fontSize: 13, lineHeight: "17px", fontWeight: 600 }}>
+                <li key={b.label} className="flex flex-col items-center" style={{ gap: 6, fontSize: 14, lineHeight: "18px", fontWeight: 600 }}>
                   {b.icon}
                   {b.label}
+                  {b.stamp && <BigWinStamp size="sm" />}
                 </li>
               ))}
             </ul>
