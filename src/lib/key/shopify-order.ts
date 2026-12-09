@@ -83,8 +83,28 @@ export function toCents(v: string | number | null | undefined): number {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
+/** A gift card line (or a GIFT-prefixed SKU): never earns, never a bottle (see KEY_CONFIG.giftCardSkuPrefixes). */
+export function isGiftCardLine(li: ShopifyLineItem): boolean {
+  if (li.gift_card === true) return true;
+  const sku = (li.sku ?? "").toUpperCase();
+  return KEY_CONFIG.giftCardSkuPrefixes.some((p) => sku.startsWith(p));
+}
+
+/** What a line adds to the order's subtotal: price × quantity, less the discounts on it. */
+function lineSubtotalCents(li: ShopifyLineItem): number {
+  const gross = toCents(li.price) * Math.max(0, li.quantity || 0);
+  const off = li.discount_allocations?.length ? li.discount_allocations.reduce((s, d) => s + toCents(d.amount), 0) : toCents(li.total_discount);
+  return Math.max(0, gross - off);
+}
+
+/** True when every line is a gift card: buying gift cards is not a sale (the later order paid with one is). */
+export function isGiftCardOnlyOrder(order: ShopifyOrderPayload): boolean {
+  const lines = order.line_items ?? [];
+  return lines.length > 0 && lines.every(isGiftCardLine);
+}
+
 export function isBottleLine(li: ShopifyLineItem): boolean {
-  if (li.gift_card) return false;
+  if (isGiftCardLine(li)) return false;
   if (toCents(li.price) <= 0) return false;
   const sku = (li.sku ?? "").toUpperCase();
   return !KEY_CONFIG.nonBottleSkuPrefixes.some((p) => sku.startsWith(p));
@@ -94,9 +114,15 @@ export function bottlesInOrder(order: ShopifyOrderPayload): number {
   return (order.line_items ?? []).filter(isBottleLine).reduce((s, li) => s + Math.max(0, li.quantity || 0), 0);
 }
 
-/** Net value = subtotal after discounts, before shipping and tax. */
+/**
+ * Net value = subtotal after discounts, before shipping and tax, LESS any gift card lines
+ * (gift cards never earn: David, Dec 8 2026). Paying with a gift card is a payment, not a line,
+ * so an order paid with one still earns on its real products.
+ */
 export function orderNetCents(order: ShopifyOrderPayload): number {
-  return toCents(order.subtotal_price ?? order.current_subtotal_price);
+  const subtotal = toCents(order.subtotal_price ?? order.current_subtotal_price);
+  const gift = (order.line_items ?? []).filter(isGiftCardLine).reduce((s, li) => s + lineSubtotalCents(li), 0);
+  return Math.max(0, subtotal - gift);
 }
 
 export interface AttributionSignal {
@@ -155,6 +181,7 @@ export function refundTotals(refund: ShopifyRefundPayload): { netCents: number; 
   let net = 0;
   let bottles = 0;
   for (const r of refund.refund_line_items ?? []) {
+    if (r.line_item && isGiftCardLine(r.line_item)) continue; // gift cards never earned, so a refund of one takes nothing back
     net += toCents(r.subtotal);
     if (!r.line_item || isBottleLine(r.line_item)) bottles += Math.max(0, r.quantity || 0);
   }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { bottlesInOrder, extractAttribution, orderNetCents, refundTotals, verifyShopifyHmac } from "../src/lib/key/shopify-order";
+import { bottlesInOrder, extractAttribution, isGiftCardLine, isGiftCardOnlyOrder, orderNetCents, refundTotals, verifyShopifyHmac } from "../src/lib/key/shopify-order";
 import { codeFor, displayLink, slugFor, validatePostUrl, validateVanity, vanityCandidates } from "../src/lib/key/vanity";
 import { qrSvg } from "../src/lib/key/qr";
 
@@ -30,9 +30,29 @@ const order = {
   ],
 };
 
-test("net value = subtotal after discounts; bottles skip free, gift card and non-bottle SKUs", () => {
-  assert.equal(orderNetCents(order), 6_100);
+test("net value = subtotal after discounts, less gift card lines; bottles skip free, gift card and non-bottle SKUs", () => {
+  // Gift cards never earn (David, Dec 8 2026): the $25 gift card and the GIFT-prefixed $5 line come off the $61 subtotal.
+  assert.equal(orderNetCents(order), 3_100);
   assert.equal(bottlesInOrder(order), 2);
+  assert.equal(isGiftCardOnlyOrder(order), false);
+});
+
+test("gift cards: flagged lines and GIFT SKUs never earn; a gift-card-only order is not a sale; paying with one changes nothing", () => {
+  assert.equal(isGiftCardLine({ quantity: 1, price: "50.00", gift_card: true }), true);
+  assert.equal(isGiftCardLine({ quantity: 1, price: "50.00", sku: "gift-card-50" }), true);
+  assert.equal(isGiftCardLine({ quantity: 1, price: "38.00", sku: "LBH-NV-50" }), false);
+  assert.equal(isGiftCardLine({ quantity: 1, price: "5.00", sku: "SAMPLE-1" }), false, "other non-bottle SKUs keep earning as before");
+  const giftOnly = { id: 1, subtotal_price: "100.00", line_items: [{ quantity: 2, price: "50.00", gift_card: true }] };
+  assert.equal(isGiftCardOnlyOrder(giftOnly), true);
+  assert.equal(orderNetCents(giftOnly), 0);
+  assert.equal(bottlesInOrder(giftOnly), 0);
+  assert.equal(isGiftCardOnlyOrder({ id: 2, line_items: [] }), false);
+  // Paid with a gift card: a payment, not a line. The order earns on its products.
+  const paidWithCard = { id: 3, subtotal_price: "76.00", payment_gateway_names: ["gift_card"], line_items: [{ quantity: 2, price: "38.00", sku: "LBH-RM-50" }] };
+  assert.equal(orderNetCents(paidWithCard), 7_600);
+  assert.equal(bottlesInOrder(paidWithCard), 2);
+  // A discounted GIFT line comes off at what it actually added to the subtotal.
+  assert.equal(orderNetCents({ id: 4, subtotal_price: "40.00", line_items: [{ quantity: 1, price: "38.00", sku: "LBH-NV-50" }, { quantity: 1, price: "5.00", sku: "GIFT-WRAP", discount_allocations: [{ amount: "3.00" }] }] }), 3_800);
 });
 
 test("attribution signals: discount code + vanity cookie attribute", () => {
@@ -59,7 +79,8 @@ test("refund totals", () => {
       { quantity: 1, subtotal: 5, line_item: { quantity: 1, price: "5.00", sku: "GIFT-WRAP" } },
     ],
   });
-  assert.deepEqual(t, { netCents: 3_550, bottles: 1 });
+  // The GIFT-WRAP line never earned, so refunding it takes nothing back.
+  assert.deepEqual(t, { netCents: 3_050, bottles: 1 });
 });
 
 test("vanity words, codes and per-post links", () => {

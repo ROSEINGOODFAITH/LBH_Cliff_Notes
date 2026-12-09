@@ -11,6 +11,7 @@ import { IconGift, KeyIconDefs } from "@/components/key/key-icons";
 import { inviteBonusCopy, inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { InviteHeadline, InviteOfferSteps } from "@/components/key/invite-offer";
 import { inviteBonusStates, syncInviteBonuses } from "@/lib/key/invite-bonus-service";
+import { PausedNote } from "@/components/key/filter-parts";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,8 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const [invites, line, origin, lounge, bonusStates] = await Promise.all([listInvites(member.id), lineage(member), appOrigin(), loungeUnread(member), inviteBonusStates(member.id)]);
   // Same rule as Home: a trial member has no Keys until the VIP List, and a paused member's link is held, so the $50 offer waits.
   const offerLive = inviteOfferLive(now) && member.vip && member.status !== "paused";
+  /** Paused (David, Dec 8 2026): no new links and no sharing; the pause note stands where the buttons were. */
+  const paused = member.status === "paused";
   const offer = inviteBonusCopy();
   /** The offer leads the screen, so the key ring (and the dark-to-gold fade behind it) sits this much lower. */
   const lift = offerLive ? 340 : 0;
@@ -81,7 +84,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               Share your Key <span className="k-it">with another creator.</span>
             </h1>
             <div style={{ fontSize: 14, color: "#cfc5b4" }}>
-              {member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : noneLeft}
+              {paused ? "Your Keys wait until your link is back on." : member.keysAvailable ? `You have ${member.keysAvailable} left. Choose well.` : noneLeft}
             </div>
           </div>
         )}
@@ -106,6 +109,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
         </div>
 
         <div className="flex flex-col" style={{ color: "#1a1714", gap: 16 }}>
+          {paused && <PausedNote reason={member.pauseReason} />}
           {sp.err === "nokeys" && <Notice tone="warn">No Keys left. When a link expires unused, its Key comes back.</Notice>}
           <section aria-label="Why share your Key" style={{ background: "#ece6dc", borderRadius: 20, padding: "6px 16px" }}>
             <div className="k-cap k-cap-b" style={{ padding: "12px 0 4px" }}>
@@ -169,12 +173,14 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                     <div className="flex items-center" style={{ gap: 12 }}>
                       {num}
                       <div className="flex flex-1 flex-col" style={{ gap: 2 }}>
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>Link made · not presented yet</span>
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>{paused ? "Link made · paused" : "Link made · not presented yet"}</span>
                         <span style={{ fontSize: 12, color: "#4f4840" }}>
                           {keyDay(slot.invite.createdAt)} · expires {keyDay(slot.invite.expiresAt)}
                         </span>
                       </div>
                     </div>
+                    {!paused && (
+                    <>
                     <div className="flex items-center justify-between" style={{ gap: 8, minHeight: 44, padding: "0 14px", borderRadius: 12, background: "#f5f1ea", border: "1px solid #cfc6b8" }}>
                       <span className="k-mono" style={{ fontSize: 12, letterSpacing: ".02em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{url.replace(/^https?:\/\//, "")}</span>
                       <span className="k-cap" style={{ color: "#8a6420", letterSpacing: ".1em", flexShrink: 0 }}>
@@ -182,6 +188,8 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                       </span>
                     </div>
                     <ShareMenu url={url} text="I'm sending you my Key to the Laurel Bath House creator army. It works once." note={`Send it any way you like. Works once, expires in ${days} days.`} />
+                    </>
+                    )}
                   </div>
                 );
               }
@@ -189,9 +197,9 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
                 <div key={`ready-${i}`} className="flex items-center" style={{ gap: 12, minHeight: 58, borderTop: top }}>
                   {num}
                   <span className="flex-1" style={{ fontSize: 14, fontWeight: 600 }}>
-                    Ready to share
+                    {paused ? "Paused" : "Ready to share"}
                   </span>
-                  {slots.findIndex((x) => x.kind === "ready") === i && (
+                  {!paused && slots.findIndex((x) => x.kind === "ready") === i && (
                     <form action={createInviteAction}>
                       <SubmitOnce className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px" }}>
                         Make my link

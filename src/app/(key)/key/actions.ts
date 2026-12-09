@@ -108,7 +108,8 @@ export async function applyAction(fd: FormData) {
   );
   if (outcome.kind === "trial") redirect(`/key/apply?done=trial&t=${encodeURIComponent(outcome.token)}`);
   // Applying again with the same email is answered plainly, not silently dropped.
-  redirect(outcome.kind === "added" ? "/key/apply?done=1" : outcome.kind === "updated" ? "/key/apply?done=again" : "/key/apply?done=approved");
+  // An email that already has a trial: the neutral screen (their code and link are in their inbox, never on this page).
+  redirect(outcome.kind === "added" ? "/key/apply?done=1" : outcome.kind === "updated" ? "/key/apply?done=again" : outcome.kind === "already" ? "/key/apply?done=already" : "/key/apply?done=approved");
 }
 
 /* ------------------------------------------------------------ onboarding */
@@ -291,9 +292,10 @@ export async function claimVipBoxAction(fd: FormData) {
 
 export async function createInviteAction() {
   const { member } = await requireKeyMember();
-  const res = await createMemberInvite(member.id);
+  // Paused: refused on the server too (createMemberInvite checks the status in the same guarded update).
+  const res = member.status === "paused" ? ({ ok: false, code: "paused" } as const) : await createMemberInvite(member.id);
   revalidatePath("/key/share");
-  redirect(res.ok ? "/key/share?new=1" : "/key/share?err=nokeys");
+  redirect(res.ok ? "/key/share?new=1" : `/key/share?err=${res.code}`);
 }
 
 /* --------------------------------------------------------------- lounge */

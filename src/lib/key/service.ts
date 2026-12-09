@@ -626,14 +626,21 @@ export async function listInvites(memberId: string): Promise<KeyInvite[]> {
   return db.select().from(keyInvites).where(eq(keyInvites.inviterId, memberId)).orderBy(keyInvites.createdAt).limit(40);
 }
 
-/** Spend one Key → one-time invite link. Guarded decrement so Keys can't go negative. */
-export async function createMemberInvite(memberId: string): Promise<{ ok: true; invite: KeyInvite } | { ok: false; reason: string }> {
+/**
+ * Spend one Key → one-time invite link. Guarded decrement so Keys can't go negative.
+ * A paused member makes no invite links (David, Dec 8 2026): refused here, in the same guarded
+ * update, so a stale page or a replayed form can't get one either.
+ */
+export async function createMemberInvite(memberId: string): Promise<{ ok: true; invite: KeyInvite } | { ok: false; reason: string; code: "paused" | "nokeys" }> {
   const [spent] = await db
     .update(keyMembers)
     .set({ keysAvailable: sql`${keyMembers.keysAvailable} - 1` })
-    .where(and(eq(keyMembers.id, memberId), sql`${keyMembers.keysAvailable} > 0`))
+    .where(and(eq(keyMembers.id, memberId), sql`${keyMembers.keysAvailable} > 0`, ne(keyMembers.status, "paused")))
     .returning({ id: keyMembers.id });
-  if (!spent) return { ok: false, reason: "No Keys left." };
+  if (!spent) {
+    const [m] = await db.select({ status: keyMembers.status }).from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
+    return m?.status === "paused" ? { ok: false, reason: "Your Key is paused, so new invite links wait until it's back on.", code: "paused" } : { ok: false, reason: "No Keys left.", code: "nokeys" };
+  }
   const now = new Date();
   const [invite] = await db.insert(keyInvites).values({ inviterId: memberId, token: generateInviteToken(), expiresAt: inviteExpiry(now) }).returning();
   return { ok: true, invite };

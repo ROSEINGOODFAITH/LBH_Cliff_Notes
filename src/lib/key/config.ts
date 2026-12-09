@@ -562,6 +562,14 @@ export const KEY_CONFIG = {
 
   /** Line items that never count as a bottle (by SKU prefix). */
   nonBottleSkuPrefixes: ["GIFT", "SAMPLE", "SHIP"], // PLACEHOLDER
+
+  /**
+   * DAVID'S DECISION (Dec 8 2026): gift cards never earn. A line that is a Shopify gift card
+   * (gift_card: true) or whose SKU starts with one of these earns no commission and is never a
+   * bottle; an order of only such lines is not a sale. An order PAID WITH a gift card is a normal
+   * sale on its real products (paying with a gift card does not change the order's subtotal).
+   */
+  giftCardSkuPrefixes: ["GIFT"],
 } as const;
 
 export type PayoutMethod = (typeof KEY_CONFIG.payouts.methods)[number];

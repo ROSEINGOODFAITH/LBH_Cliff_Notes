@@ -12,7 +12,7 @@
  */
 import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { keyAttributedOrders, keyBonusPools, keyMembers, keyPayoutBatches, keyPayouts } from "@/db/schema";
+import { events, keyAttributedOrders, keyBonusPools, keyMembers, keyPayoutBatches, keyPayouts } from "@/db/schema";
 import { KEY_CONFIG, type PayoutMethod } from "./config";
 import { formatMoney, isPending, payableNow, settleMemberPayout, storeCreditValue } from "./money";
 import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdown, potFillLevel, potStanding, previousQuarter, quarterOf, rankSellers, splitTopSellers, type BonusAllocation, type PotBreakdown, type PotStanding, type Quarter, type SellerBottles } from "./bonus";
@@ -140,6 +140,31 @@ export async function setBonusAmount(period: string, amountCents: number, by: st
     .returning({ id: keyBonusPools.id });
   if (!rows.length) return { ok: false, message: `${q.label} is already approved — the pot is locked.` };
   return { ok: true, message: cents > 0 ? `Top-up for ${q.label} set to ${formatMoney(cents)}. It is added on top of the slice of sales.` : `No top-up for ${q.label}. The pot is the slice of sales only.` };
+}
+
+/**
+ * "Clear top-up" on the Command Center pot card (David, Dec 8 2026): sets the quarter's top-up back
+ * to none, so the pot is the slice of army sales only. An old typed pot amount now counts as a
+ * top-up, and this is the one-tap way to drop it. Guarded: only an OPEN quarter, and only while the
+ * top-up is still the amount the admin saw (a stale page or a second tap changes nothing). Logged to
+ * the events table as key.pot.topup_cleared (who, when, how much).
+ */
+export async function clearBonusTopup(period: string, expectedCents: number, by: string, now = new Date()): Promise<{ ok: boolean; message: string }> {
+  const q = parseQuarter(period);
+  if (!q) return { ok: false, message: "Bad quarter." };
+  if (!Number.isFinite(expectedCents) || expectedCents <= 0) return { ok: false, message: `No top-up to clear for ${q.label}.` };
+  const rows = await db
+    .update(keyBonusPools)
+    .set({ amountCents: null, setBy: by, setAt: now })
+    .where(and(eq(keyBonusPools.period, q.label), eq(keyBonusPools.status, "open"), eq(keyBonusPools.amountCents, Math.round(expectedCents))))
+    .returning({ id: keyBonusPools.id });
+  if (!rows.length) {
+    const pool = await getBonusPool(q.label);
+    if (pool?.status === "approved") return { ok: false, message: `${q.label} is already approved — the pot is locked.` };
+    return { ok: false, message: `The top-up for ${q.label} changed or is already cleared. Nothing was changed.` };
+  }
+  await db.insert(events).values({ type: "key.pot.topup_cleared", payload: { period: q.label, clearedCents: Math.round(expectedCents), by, at: now.toISOString() }, ts: now });
+  return { ok: true, message: `Top-up of ${formatMoney(Math.round(expectedCents))} cleared for ${q.label}. The pot is now ${Math.round(KEY_CONFIG.quarterlyBonus.potRateOfArmySales * 100)}% of army sales only.` };
 }
 
 export interface BonusPreview extends PotBreakdown {

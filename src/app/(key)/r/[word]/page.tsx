@@ -1,7 +1,7 @@
 import "./receipt.css";
 import { Cap, KeyShell, Notice } from "@/components/key/key-ui";
 import { KEY_CONFIG, scentImage } from "@/lib/key/config";
-import { receiptPostNumber } from "@/lib/key/receipts";
+import { receiptPageOpen, receiptPostNumber } from "@/lib/key/receipts";
 import { getMemberByVanity } from "@/lib/key/service";
 import { submitReceiptAction } from "./actions";
 import { ReceiptDropForm } from "./receipt-form";
@@ -49,7 +49,8 @@ export default async function ReceiptDropPage({ params, searchParams }: { params
   const member = word.length >= 3 ? await getMemberByVanity(word) : null;
   const name = member ? (member.name?.split(/\s+/)[0] ?? `@${member.tiktokHandle ?? member.igHandle ?? word}`) : null;
 
-  if (!member || member.status !== "active") {
+  // A paused creator's page still takes the shopper's receipt (it goes to David's review, never auto-approved).
+  if (!member || !receiptPageOpen(member.status)) {
     return (
       <Shell word={word || "…"} name={null} title={<>We can&apos;t find <span className="k-it">that page.</span></>} sub="Check the link from the creator who sent you.">
         <Notice>Ask them for their Laurel Bath House link and try again.</Notice>

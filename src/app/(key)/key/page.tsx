@@ -92,7 +92,7 @@ export default async function KeyHome() {
           bottleRows={bottleRows}
           earnedRows={earnedRows}
         />
-        {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} />}
+        {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} invitePaused={member.status === "paused"} />}
       </section>
       {offerLive && <InviteBanner copy={inviteBonusCopy()} />}
       <PathStrip member={member} />
@@ -100,7 +100,7 @@ export default async function KeyHome() {
       <main className="flex flex-1 flex-col" style={{ padding: "18px 24px 18px", gap: 14 }}>
         <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
         <LoungeRow count={lounge.count} alert={lounge.alert} faces={lounge.faces} latest={latest} />
-        {starting && member.vip && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
+        {starting && member.vip && member.status !== "paused" && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
         {/* Not live yet: last, quiet, and stamped. */}
         <BigWinRow />
       </main>

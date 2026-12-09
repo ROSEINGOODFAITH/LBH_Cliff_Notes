@@ -28,7 +28,12 @@ export interface ApplicationInput {
   proofs: { saleUrl: string | null; saleShot: string | null; lastSale: string | null; statsShot: string | null; count: number };
 }
 
-export type ApplyOutcome = { kind: "added" | "updated" | "approved" } | { kind: "trial"; token: string };
+/**
+ * "already" = this email already has a trial. PRIVACY (David, Dec 8 2026): the trial's code and
+ * one-time account link are never shown to whoever typed the email; they are in that person's inbox,
+ * and the trial screen opens only from the token link (?done=trial&t=…).
+ */
+export type ApplyOutcome = { kind: "added" | "updated" | "approved" | "already" } | { kind: "trial"; token: string };
 
 /** Trial codes made today (Pacific), for the daily cap. */
 async function trialsToday(now: Date): Promise<number> {
@@ -68,10 +73,8 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   }
   const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.email, v.email)).limit(1);
   if (!row) return { kind: "added" };
-  if (row.status === "trial") {
-    const token = await trialToken(row);
-    return token ? { kind: "trial", token } : { kind: "approved" };
-  }
+  // An email that already has a trial gets the neutral screen: never another applicant's code or link.
+  if (row.status === "trial") return { kind: "already" };
   if (row.status === "invited") return { kind: "approved" };
   // Applying again: the newest proofs and handle win; back in line for David (a "Not now" never turns into a trial).
   await db
@@ -79,13 +82,6 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
     .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, status: "new", ...proofCols })
     .where(and(eq(keyWaitlist.id, row.id), sql`${keyWaitlist.status} not in ('invited', 'trial')`));
   return { kind: "updated" };
-}
-
-/** The open house link of a trial application (null once it was used or replaced). */
-async function trialToken(row: KeyWaitlistRow): Promise<string | null> {
-  if (!row.inviteId) return null;
-  const [inv] = await db.select().from(keyInvites).where(eq(keyInvites.id, row.inviteId)).limit(1);
-  return inv && inviteValidity(inv) === "ok" ? inv.token : null;
 }
 
 /**

@@ -11,7 +11,7 @@ import { giftBoxCount, monthStart } from "@/lib/key/service";
 import { bigWinAdmin, bonusPreview, commandCenter, topSellers } from "@/lib/key/payout-service";
 import { loungeStats, pinnedPost } from "@/lib/key/lounge-service";
 import { quarterAlertSentAt, quarterAlertStatus } from "@/lib/key/quarter-alert-service";
-import { approveBonusAction, approvePayAllAction, sendTestAlertAction, setBonusAction } from "./actions";
+import { approveBonusAction, approvePayAllAction, clearTopupAction, sendTestAlertAction, setBonusAction } from "./actions";
 import { Card, H2, KeyAdminShell, Stat, no4 } from "./admin-shell";
 
 export const dynamic = "force-dynamic";
@@ -127,16 +127,6 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
               <div className="a-dim" style={{ fontSize: 11 }}>credited sales, net of refunds · held sales not counted</div>
             </div>
             <div>
-              <div className="a-mute" style={{ fontSize: 12 }}>From sales · {rate}</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.salesCents, { whole: true })}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked at approval" : "grows with every sale"} · admin only</div>
-            </div>
-            <div>
-              <div className="a-mute" style={{ fontSize: 12 }}>Your top-up</div>
-              <div className="k-ser" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.topupCents, { whole: true })}</div>
-              <div className="a-dim" style={{ fontSize: 11 }}>extra dollars you add · optional</div>
-            </div>
-            <div>
               <div className="a-mute" style={{ fontSize: 12 }}>The pot</div>
               <div className="k-ser k-goldt" style={{ fontSize: 30, lineHeight: "34px" }}>{formatMoney(bonus.potCents, { whole: true })}</div>
               <div className="a-dim" style={{ fontSize: 11 }}>{approved ? "locked" : bonus.timing.quarterOver ? "final · what gets split" : "live · what creators see"}</div>
@@ -155,6 +145,44 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
             </div>
           </div>
         </div>
+        {/* How the pot adds up, in plain words (David, Dec 8 2026): an old typed pot amount now counts as a
+            top-up ON TOP of the slice of sales, so it sits on its own line with a one-tap "Clear top-up". */}
+        <section id="cc-pot-sum" aria-label={`How the ${q.label} pot adds up`} className="flex flex-col" style={{ gap: 0, border: "1px solid #3a342d", borderRadius: 14, padding: "4px 16px" }}>
+          <div className="flex flex-wrap items-center justify-between" style={{ gap: 8, minHeight: 48 }}>
+            <span style={{ fontSize: 14 }}>
+              {rate} of army sales <span className="a-dim">({formatMoney(bonus.armyNetCents)} credited{approved ? ", locked" : ""})</span>
+            </span>
+            <b className="k-ser" style={{ fontSize: 22 }}>{formatMoney(bonus.salesCents)}</b>
+          </div>
+          <div className="flex flex-wrap items-center justify-between a-line" style={{ gap: 8, minHeight: 48, padding: "6px 0" }}>
+            <span className="flex flex-wrap items-center" style={{ gap: "6px 12px", fontSize: 14 }}>
+              + Top-up you added
+              {!approved && bonus.topupCents > 0 && (
+                <details id="cc-clear-topup">
+                  <summary className="a-btn a-btn-warn a-btn-sm" style={{ listStyle: "none" }}>
+                    Clear top-up
+                  </summary>
+                  <form action={clearTopupAction} className="flex flex-wrap items-center" style={{ gap: 8, paddingTop: 8 }}>
+                    <input type="hidden" name="period" value={q.label} />
+                    <input type="hidden" name="expectCents" value={bonus.topupCents} />
+                    <input type="hidden" name="confirm" value="yes" />
+                    <span className="a-warn" style={{ fontSize: 13 }}>
+                      Clear the {formatMoney(bonus.topupCents)} top-up for {q.label.replace("-", " ")}? The pot becomes {formatMoney(bonus.salesCents)}.
+                    </span>
+                    <button type="submit" className="a-btn a-btn-warn a-btn-sm">
+                      Yes, clear it
+                    </button>
+                  </form>
+                </details>
+              )}
+            </span>
+            <b className="k-ser" style={{ fontSize: 22 }}>{formatMoney(bonus.topupCents)}</b>
+          </div>
+          <div className="flex flex-wrap items-center justify-between a-line" style={{ gap: 8, minHeight: 48 }}>
+            <b style={{ fontSize: 14 }}>= Total, the pot</b>
+            <b className="k-ser k-goldt" style={{ fontSize: 26 }}>{formatMoney(bonus.potCents)}</b>
+          </div>
+        </section>
         <div className="flex flex-wrap items-end a-line" style={{ gap: 12, paddingTop: 16 }}>
           {!approved && (
             <form action={setBonusAction} className="flex flex-wrap items-end" style={{ gap: 10 }}>

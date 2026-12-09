@@ -14,7 +14,7 @@ import { addressKey, judgeReceipt, miniBudget, miniRoute, personKey, receiptDedu
 import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
 import { buildMiniClaimEmail, buildReceiptRejectedEmail } from "./receipt-emails";
 import { slugFor } from "./vanity";
-import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { bottlesInOrder, buyerOf, extractAttribution, isGiftCardOnlyOrder, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
 import { buyerFlags, newCustomerFromLookup, newCustomerFromPayload, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
@@ -128,6 +128,8 @@ export async function newCustomerOfOrder(order: ShopifyOrderPayload, ask: boolea
 
 export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise<{ status: "recorded" | "held" | "duplicate" | "unattributed" | "ignored"; memberId?: string }> {
   if (order.test || order.cancelled_at) return { status: "ignored" };
+  // Gift cards never earn (David, Dec 8 2026): an order of only gift cards is not a sale for anyone.
+  if (isGiftCardOnlyOrder(order)) return { status: "ignored" };
   const parsed = new Date(order.processed_at ?? order.created_at ?? Date.now());
   const orderedAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   const match = await resolveAttribution(order, orderedAt);
@@ -413,6 +415,7 @@ export async function submitReceipt(args: {
     budgetHasRoom: budget.hasRoom,
     ocrSawNoLbhItem: args.ocrSawNoLbhItem,
     ocrUnsure: args.ocrUnsure,
+    creatorPaused: args.member.status === "paused",
   });
   let postId: string | null = null;
   if (args.postNumber) {

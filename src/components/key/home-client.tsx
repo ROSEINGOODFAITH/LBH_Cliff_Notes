@@ -175,7 +175,7 @@ export function ReceiptAction({ info }: { info: ReceiptLinkInfo }) {
  * `inviteBonus` is set only while the invite bonus is on: the amount ("$50") shows as a second gold
  * badge on the other side of the orb (the full sentence is read to screen readers).
  */
-export function QuickActions({ link, keys, inviteBonus, receipt }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null; receipt?: ReceiptLinkInfo | null }) {
+export function QuickActions({ link, keys, inviteBonus, receipt, invitePaused = false }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null; receipt?: ReceiptLinkInfo | null; /** Paused member: no Invite action (the pause note above says why). */ invitePaused?: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <div className="flex justify-around" style={{ gap: 4 }}>
@@ -209,6 +209,7 @@ export function QuickActions({ link, keys, inviteBonus, receipt }: { link: strin
         Post
       </Link>
       {receipt && <ReceiptAction info={receipt} />}
+      {!invitePaused && (
       <Link href="/key/share" id="h-invite" className="h-act">
         <span className="h-orb">
           <IconKey label="Keys to invite a creator" quiet size={24} />
@@ -225,6 +226,7 @@ export function QuickActions({ link, keys, inviteBonus, receipt }: { link: strin
         Invite
         {inviteBonus && <span className="k-sr">{inviteBonus.line}</span>}
       </Link>
+      )}
     </div>
   );
 }

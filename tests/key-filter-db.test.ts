@@ -88,10 +88,20 @@ test("proofs route: 0 → trial (house link + one-time 50% code), 2 → waitlist
   const screen = await filter.trialByToken(inv.token);
   assert.equal(screen?.code, w.trialCode);
 
-  // Applying again with the same email: the same screen, the same code, no second code.
+  // Applying again with the same email (PRIVACY, Dec 8 2026): a neutral "already in" answer that carries
+  // no token, so the page can never show that person's code or one-time link. No second code either.
   const again = await filter.submitApplication(app("tara@example.com", 0), { origin });
-  assert.deepEqual(again, t);
+  assert.deepEqual(again, { kind: "already" });
+  assert.ok(!("token" in again), "no token rides back to whoever typed the email");
   assert.equal(log.filter((l) => l.op === "createTrialDiscount").length, 1);
+  // Even with proofs this time: still the neutral answer, the trial row untouched.
+  const again2 = await filter.submitApplication(app("tara@example.com", 3, { saleUrl: "https://x.co/t" }), { origin });
+  assert.deepEqual(again2, { kind: "already" });
+  const [w2] = await db.select().from(s.keyWaitlist).where(eq(s.keyWaitlist.email, "tara@example.com"));
+  assert.equal(w2.status, "trial");
+  assert.equal(w2.trialCode, w.trialCode);
+  // The trial screen still opens from the token link.
+  assert.equal((await filter.trialByToken(inv.token))?.code, w.trialCode);
 
   const two = await filter.submitApplication(app("pia@example.com", 2, { saleUrl: "https://www.tiktok.com/@pia/video/1", lastSale: "Lip oil, ~120" }), { origin });
   assert.equal(two.kind, "added");

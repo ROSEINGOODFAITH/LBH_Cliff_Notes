@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { mergeReceiptFields, ocr, receiptStorageKey, storage } from "@/lib/key/adapters";
-import { checkReceiptDrop, receiptPostNumber } from "@/lib/key/receipts";
+import { checkReceiptDrop, receiptPageOpen, receiptPostNumber } from "@/lib/key/receipts";
 import { getMemberByVanity } from "@/lib/key/service";
 import { submitReceipt } from "@/lib/key/sales-service";
 
@@ -34,7 +34,8 @@ export async function submitReceiptAction(fd: FormData) {
   const postNumber = receiptPostNumber(s(fd, "post"));
   const base = `/r/${encodeURIComponent(word)}${postNumber ? `/${postNumber}` : ""}`;
   const member = await getMemberByVanity(word);
-  if (!member || member.status !== "active") redirect(`${base}?err=creator`);
+  // Paused creators too: submitReceipt holds it for David ("Creator paused"), the shopper sees the usual thanks.
+  if (!member || !receiptPageOpen(member.status)) redirect(`${base}?err=creator`);
 
   const photo = photoOf(fd);
   const check = checkReceiptDrop({ photo: photo ? { size: photo.size, type: photo.type } : null, email: s(fd, "email"), mini: s(fd, "mini") });

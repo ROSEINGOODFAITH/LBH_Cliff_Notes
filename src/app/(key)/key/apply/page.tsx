@@ -43,7 +43,11 @@ const DONE: Record<string, string> = {
   "1": "If it's a fit, your Key lands in your inbox. Check spam too.",
   again: "You were already in line with this email, so we updated your handle. No need to apply again. If it's a fit, a Key lands in your inbox.",
   approved: "This email has already been approved. Your Key is in your inbox: look for an email from Laurel Bath House, and check spam.",
+  // PRIVACY: an email that already has a trial. Nothing about that trial (code, link) is shown here.
+  already: "You\u2019re already in \u2014 check your inbox (and spam) for your code and link.",
 };
+/** The "done" screens that mean "already in" (no "what happens next" steps). */
+const ALREADY_IN = new Set(["approved", "already"]);
 
 /** The waitlist: "Join the Creator Army." What it is, what you get (three icons), one form, one button. */
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; t?: string }> }) {
@@ -67,7 +71,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         <h1 className="k-ser text-center" style={{ fontSize: 48, lineHeight: "48px" }}>
           {sp.done ? (
             <>
-              You&apos;re <span className="k-it">{sp.done === "approved" ? "already in." : "in line."}</span>
+              You&apos;re <span className="k-it">{ALREADY_IN.has(sp.done) ? "already in." : "in line."}</span>
             </>
           ) : (
             <>
@@ -83,7 +87,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         </div>
         {sp.done ? (
           <div className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
-            {sp.done !== "approved" && (
+            {!ALREADY_IN.has(sp.done) && (
               <ol aria-label="What happens next" className="grid grid-cols-3" style={{ margin: 0, padding: "14px 10px", listStyle: "none", gap: 6, background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
                 {[
                   { icon: <Chk />, label: "Handle in", done: true },

@@ -10,7 +10,7 @@ import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
 import { changeMemberStatus, setVip } from "@/lib/key/filter-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
-import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
+import { approveAndPayAll, approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
 import { makeCodesReal, makeRealSummary } from "@/lib/key/shopify-check-service";
 import { announceDrop, cancelScheduled, createLbhPost, createReply, pinPost, reschedule, resolveFlagged, setPostHidden, unpinPost } from "@/lib/key/lounge-service";
@@ -122,6 +122,22 @@ export async function setBonusAction(fd: FormData) {
   const res = cents === null ? { message: "Enter a dollar amount." } : await setBonusAmount(period, cents, by);
   revalidatePath("/key-admin");
   go(`/key-admin?period=${encodeURIComponent(period)}`, res.message);
+}
+
+/**
+ * "Clear top-up" (pot card): team only (who() is the team gate), behind a confirm step (the
+ * form only posts from the "Yes, clear it" button, which sends confirm=yes), guarded on the amount
+ * the admin saw, and logged (clearBonusTopup writes key.pot.topup_cleared to events).
+ */
+export async function clearTopupAction(fd: FormData) {
+  const by = await who();
+  const period = s(fd, "period") ?? "";
+  const back = `/key-admin?period=${encodeURIComponent(period)}`;
+  if (s(fd, "confirm") !== "yes") go(back, "Not cleared: confirm first.");
+  const expected = Number.parseInt(s(fd, "expectCents") ?? "", 10);
+  const res = await clearBonusTopup(period, expected, by);
+  revalidatePath("/key-admin");
+  go(back, res.message);
 }
 
 export async function approveBonusAction(fd: FormData) {
