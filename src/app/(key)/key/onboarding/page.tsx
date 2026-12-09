@@ -84,8 +84,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <div style={{ color: "#1a1714" }}>
             <PathStops state={path} scentImage={picked?.image} />
           </div>
-          {/* The invite offer, folded into the last step so onboarding stays four steps. */}
-          {inviteOfferLive() && <InviteOfferCard copy={inviteBonusCopy()} />}
+          {/* The invite offer, folded into the last step so onboarding stays four steps. Not for a trial member: no Keys to give until the VIP List. */}
+          {inviteOfferLive() && member.vip !== false && <InviteOfferCard copy={inviteBonusCopy()} />}
           <div className="flex items-center justify-between" style={{ gap: 10, fontSize: 13, color: "#4f4840" }}>
             <Link href="/key/guide" className="k-u flex items-center" style={{ minHeight: 44, fontWeight: 600 }}>
               What not to do · the guide

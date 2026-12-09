@@ -9,6 +9,7 @@ import { listDrops } from "@/lib/key/service";
 import { adminLoungeFeed, listScheduled, loungeStats, type FeedPost } from "@/lib/key/lounge-service";
 import { loungeModerateAction, loungePostAction } from "../actions";
 import { H2, KeyAdminShell } from "../admin-shell";
+import { SubmitOnce } from "@/components/key/key-client";
 
 export const dynamic = "force-dynamic";
 
@@ -236,7 +237,7 @@ export default async function AdminLoungePage({ searchParams }: { searchParams: 
               Schedule for later (optional, Pacific time)
               <input className="a-input" type="datetime-local" name="scheduledFor" />
             </label>
-            <button type="submit" className="k-pill k-gold k-pill-gold" style={{ height: 60, fontSize: 16 }}>Post</button>
+            <SubmitOnce className="k-pill k-gold k-pill-gold" style={{ height: 60, fontSize: 16 }}>Post</SubmitOnce>
             <span className="a-dim text-center" style={{ fontSize: 12 }}>Leave the time empty to post now.</span>
           </form>
 

@@ -162,11 +162,15 @@ export async function promoteTrialIfEarned(memberId: string, now: Date = new Dat
   return Boolean(won);
 }
 
-/** Back Room: Add to VIP / Remove from VIP. */
+/**
+ * Back Room: Add to VIP / Remove from VIP. Added by hand gets the same Keys as
+ * joining with a first sale (a trial member has 0 until the VIP List); removing
+ * does not take Keys back.
+ */
 export async function setVip(memberId: string, vip: boolean, now: Date = new Date()): Promise<boolean> {
   const rows = await db
     .update(keyMembers)
-    .set({ vip, vipSource: vip ? "team" : "team_removed", vipChangedAt: now })
+    .set({ vip, vipSource: vip ? "team" : "team_removed", vipChangedAt: now, ...(vip ? { keysAvailable: sql`greatest(${keyMembers.keysAvailable}, ${KEY_CONFIG.invites.keysPerMember})` } : {}) })
     .where(eq(keyMembers.id, memberId))
     .returning({ id: keyMembers.id });
   return rows.length > 0;

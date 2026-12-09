@@ -8,7 +8,7 @@ import { isWellFormedToken } from "@/lib/key/invites";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
-import { applyStorageKey, loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
+import { applyStorageKey, loungeStorageKey, recipientFor, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import {
@@ -229,6 +229,8 @@ export async function saveCardAction(fd: FormData) {
     const okMethod = method && (KEY_CONFIG.payouts.methods as readonly string[]).includes(method) ? method : (member.payoutMethod as PayoutMethod);
     const dest = s(fd, "payoutHandle");
     if (okMethod === "paypal" && dest && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dest)) redirect("/key/card?err=paypal");
+    // Venmo pays to a US phone or a Venmo @handle: refuse anything the payout would bounce (e.g. the old PayPal email left in the box).
+    if (okMethod === "venmo" && dest && !recipientFor("venmo", dest).ok) redirect("/key/card?err=venmo");
     await updateMember(member.id, { payoutMethod: okMethod, payoutHandle: okMethod === "store_credit" ? member.payoutHandle : dest ?? member.payoutHandle });
   } else if (section === "handles") {
     const tiktok = handle(s(fd, "tiktok"));
