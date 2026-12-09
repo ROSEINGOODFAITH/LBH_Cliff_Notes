@@ -120,6 +120,13 @@
       "when": 1796700000000,
       "tag": "0018_reapply_creators_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796786400000,
+      "tag": "0019_key_receipt_mini_claim",
+      "breakpoints": true
     }
   ]
 }

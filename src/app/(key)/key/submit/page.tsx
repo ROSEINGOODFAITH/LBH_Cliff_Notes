@@ -7,7 +7,7 @@ import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } fr
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { memberPostByNumber } from "@/lib/key/posts-service";
 import type { AdCheck } from "@/lib/key/adapters";
-import { displayLink, fullLink } from "@/lib/key/vanity";
+import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
 import { InStoreVideo, type InStoreView } from "./instore-video";
@@ -17,7 +17,6 @@ import { inStoreBonusLabel } from "@/lib/key/instore";
 import { memberInStore } from "@/lib/key/instore-service";
 import Link from "next/link";
 import { KeyIconDefs } from "@/components/key/key-icons";
-import { appOrigin } from "@/lib/key/session";
 import { memberRates } from "@/lib/key/rates";
 import { PostTracker } from "./tracker";
 
@@ -36,7 +35,7 @@ function StepNo({ n, dark }: { n: number; dark?: boolean }) {
 export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string }> }) {
   const { member } = await requireKeyMember();
   const post = (await memberPostByNumber(member.id, (await searchParams).post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
-  const [link, stats, drop, lounge, inStore, origin] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id), appOrigin()]);
+  const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
   const inStoreView: InStoreView = inStore.live
     ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
     : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
@@ -161,7 +160,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           </ol>
         )}
 
-        <PostTracker draft={!anyLocked && post.status === "draft"} stats={stats} receiptUrl={`${origin}/r/${word}?p=${post.postNumber}`} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
+        <PostTracker draft={!anyLocked && post.status === "draft"} stats={stats} receiptUrl={receiptLink(word, post.postNumber)} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
         <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
         {!(post.status === "draft" && !anyLocked) && (
           <form action={newPostLinkAction} style={{ marginTop: "auto" }}>

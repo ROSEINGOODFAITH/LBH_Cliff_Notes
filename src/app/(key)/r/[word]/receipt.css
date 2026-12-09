@@ -1,0 +1,40 @@
+/* Receipt Drop (/r/[word]): the shopper's one screen. Scoped under .key-app. */
+.key-app .r-form { gap: 22px; }
+.key-app .r-snap {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  min-height: 168px; padding: 20px; box-sizing: border-box; border-radius: 22px; cursor: pointer;
+  background: #0b0a09; color: var(--k-cream); border: 1.5px solid #c39a4c; box-shadow: 0 0 22px rgba(255, 212, 130, .28);
+  -webkit-tap-highlight-color: transparent;
+}
+.key-app .r-snap:active { transform: scale(.99); }
+.key-app .r-snap:focus-within { outline: 2px solid #c39a4c; outline-offset: 3px; }
+.key-app .r-snap.is-missing { border-color: #a8321f; box-shadow: 0 0 0 3px rgba(168, 50, 31, .25); }
+.key-app .r-snap.is-done { flex-direction: row; justify-content: flex-start; min-height: 112px; padding: 14px; gap: 14px; }
+.key-app .r-cam {
+  display: flex; align-items: center; justify-content: center; width: 68px; height: 68px; border-radius: 9999px;
+  background: #141210; border: 1px solid #c39a4c; box-shadow: 0 0 16px rgba(255, 212, 130, .3);
+}
+.key-app .r-snap-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.key-app .r-snap-title { display: flex; align-items: center; gap: 8px; font-family: "Instrument Serif", Georgia, serif; font-size: 28px; line-height: 30px; color: var(--k-cream); }
+.key-app .r-snap-sub { font-size: 14px; line-height: 20px; color: #b3a998; }
+.key-app .r-shot { width: 64px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid #6b5526; flex-shrink: 0; background: #1a1714; }
+.key-app .r-alt {
+  display: flex; align-items: center; justify-content: center; align-self: center; min-height: 44px; padding: 0 14px;
+  color: var(--k-gold-deep); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.key-app .r-alt:focus-within { outline: 2px solid #c39a4c; outline-offset: 2px; border-radius: 8px; }
+.key-app .r-field { display: flex; flex-direction: column; gap: 8px; }
+.key-app .r-legend { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--k-mute); }
+/* 16px+ so phones never zoom in on focus. */
+.key-app .r-input { height: 56px; font-size: 17px; border-radius: 16px; }
+.key-app .r-minis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.key-app .r-mini-wrap { display: block; }
+.key-app .r-mini {
+  display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 8px 12px; box-sizing: border-box; border-radius: 16px; cursor: pointer;
+  background: var(--k-greige-2); border: 2px solid transparent; font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-size: 19px; line-height: 21px; color: var(--k-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+.key-app .r-mini img { width: 30px; height: 46px; object-fit: contain; flex-shrink: 0; }
+.key-app input:checked + .r-mini { border-color: #b48a3e; background: #f5efe3; box-shadow: 0 0 0 3px rgba(212, 170, 90, .3); }
+.key-app input:focus-visible + .r-mini { outline: 2px solid #c39a4c; outline-offset: 2px; }
+.key-app .r-err { margin: 0; font-size: 13px; line-height: 18px; color: #a8321f; font-weight: 600; }

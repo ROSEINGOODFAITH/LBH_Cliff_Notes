@@ -888,7 +888,15 @@ export const keyReceipts = pgTable(
     bottles: integer("bottles").notNull().default(1),
     dedupeKey: text("dedupe_key"),
     miniPick: text("mini_pick"),
-    miniStatus: text("mini_status").notNull().default("none"), // none | to_ship | shipped
+    miniStatus: text("mini_status").notNull().default("none"), // none | to_ship | invited (claim link made) | shipped
+    /** The $0 Shopify draft order for the shopper's mini (one per receipt), its name (#D12) and checkout link. */
+    miniDraftOrderId: text("mini_draft_order_id"),
+    miniDraftOrderName: text("mini_draft_order_name"),
+    miniInvoiceUrl: text("mini_invoice_url"),
+    /** When the "claim your free mini" email went out (null = not sent). */
+    miniEmailedAt: timestamp("mini_emailed_at", { withTimezone: true }),
+    /** The last thing that went wrong (or the mock note) making the claim link or sending its email. */
+    miniNote: text("mini_note"),
     shopperEmail: text("shopper_email").notNull(),
     personKey: text("person_key"), // normalized email — one mini per person
     addressKey: text("address_key"), // normalized street + zip — one mini per address
@@ -908,6 +916,7 @@ export const keyReceipts = pgTable(
     memberIdx: index("key_receipts_member_idx").on(t.memberId),
     personIdx: index("key_receipts_person_idx").on(t.personKey),
     addressIdx: index("key_receipts_address_idx").on(t.addressKey),
+    miniDraftUnique: uniqueIndex("key_receipts_mini_draft_unique").on(t.miniDraftOrderId),
   }),
 );
 

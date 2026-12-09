@@ -134,7 +134,7 @@ test("row words: the day is Pacific, captions are cut to a few words, only http 
   assert.equal(captionSnippet({ tiktok: { tags: ["#ad"] } }), null);
   assert.equal(captionSnippet(null), null);
   assert.ok((captionSnippet({ tiktok: { caption: "x".repeat(300) } }) ?? "").length <= 29);
-  assert.equal(receiptPath("jules", 3), "/r/jules?p=3");
+  assert.equal(receiptPath("jules", 3), "/r/jules/3");
   assert.equal(safePostUrl("https://www.tiktok.com/@jules/video/1"), "https://www.tiktok.com/@jules/video/1");
   assert.equal(safePostUrl("javascript:alert(1)"), null);
   assert.equal(safePostUrl("tiktok.com/x"), null);

@@ -53,7 +53,8 @@ test("creator text fields are never styled under 16px (no zoom on iPhone)", () =
       }
     }
   }
-  assert.ok(seen >= 20, `expected to find the creator fields, found ${seen}`);
+  // The shopper's Receipt Drop went from ten typed fields to one (email) in Dec 2026, so the floor is lower.
+  assert.ok(seen >= 12, `expected to find the creator fields, found ${seen}`);
 });
 
 test("the stylesheet keeps the 16px floor for creator fields", () => {

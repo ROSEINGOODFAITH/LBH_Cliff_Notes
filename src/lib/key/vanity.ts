@@ -70,6 +70,37 @@ export function fullLink(word: string, postNumber?: number | null): string {
   return `https://${displayLink(word, postNumber)}`;
 }
 
+/* ------------------------------------------------------ Ulta receipt link */
+
+/**
+ * The shopper's Ulta receipt page, on our own domain: laurelbathhouse.com/r/jules
+ * (and /r/jules/3 for one post). The storefront 302s /r/... (query string
+ * kept) to this app, which serves the same paths: /r/[word] and /r/[word]/[n]
+ * (and still takes the older /r/jules?p=3). One switch falls back to this
+ * app's own host: KEY_CONFIG.receipts.useStorefrontLink.
+ */
+export function receiptSlug(word: string, postNumber?: number | null): string {
+  return `r/${slugFor(word, postNumber)}`;
+}
+
+/** laurelbathhouse.com, or this app's own host when KEY_CONFIG.receipts.useStorefrontLink is off. */
+export function receiptHost(cfg: { useStorefrontLink: boolean; appHost: string } = KEY_CONFIG.receipts, storefrontHost: string = KEY_CONFIG.storefrontHost): string {
+  return cfg.useStorefrontLink ? storefrontHost : cfg.appHost;
+}
+
+export function receiptDisplayLink(word: string, postNumber?: number | null, host: string = receiptHost()): string {
+  return `${host}/${receiptSlug(word, postNumber)}`;
+}
+
+export function receiptLink(word: string, postNumber?: number | null, host: string = receiptHost()): string {
+  return `https://${receiptDisplayLink(word, postNumber, host)}`;
+}
+
+/** A ready-to-post line for a caption or a comment. */
+export function receiptPostLine(word: string, postNumber?: number | null, host: string = receiptHost()): string {
+  return `Bought it at Ulta? Snap your receipt → free mini 👉 ${receiptDisplayLink(word, postNumber, host)}`;
+}
+
 /** Validate a submitted post URL per platform. */
 export function validatePostUrl(platform: "tiktok" | "instagram", url: string): boolean {
   let u: URL;

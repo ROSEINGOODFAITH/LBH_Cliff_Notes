@@ -6,11 +6,11 @@ import { CopyButton } from "@/components/key/key-client";
 import { IconBottle, IconCamera, IconCheck, IconChevron, IconClips, IconClock, IconCoin, IconGift, IconInstagram, IconLink, IconOpen, IconPencil, IconPot, IconPower, IconReceipt, IconTag, IconTikTok, KeyIconDefs } from "@/components/key/key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
-import { appOrigin, requireKeyMember } from "@/lib/key/session";
+import { requireKeyMember } from "@/lib/key/session";
 import { keyDay } from "@/lib/key/time";
 import { loungeUnread } from "@/lib/key/lounge-service";
-import { displayLink, fullLink } from "@/lib/key/vanity";
-import { canEndLink, canResumeLink, captionSnippet, mainIsBest, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, receiptPath, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
+import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
+import { canEndLink, canResumeLink, captionSnippet, mainIsBest, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
 import { listMemberPostRows, memberPostByNumber, memberPostsOverview, type MemberPostRow, type PostSplit, type PostStats } from "@/lib/key/posts-service";
 import { mainLink, type KeyLink } from "@/lib/key/service";
 import { resumePostLinkAction } from "./actions";
@@ -123,7 +123,7 @@ function CopyLine({ icon, label, shown, text }: { icon: ReactNode; label: string
 }
 
 /** One post: a compact row (platforms, date, status, Bottles Sold, earned) that opens in place. */
-function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; word: string; origin: string; view: PostsView; now: Date; open: boolean }) {
+function PostRow({ row, word, view, now, open }: { row: MemberPostRow; word: string; view: PostsView; now: Date; open: boolean }) {
   const { post, link, stats, split, inStore } = row;
   const state = postLinkState(link, now);
   const live = state === "live";
@@ -134,7 +134,7 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
   const what = caption ? `“${caption}”` : row.dropName;
   const longCaption = captionSnippet(post.adCheck, 90);
   const stage = reviewStage({ anyPaid: stats.anyPaid, bottles: stats.bottles, status: post.status, adFlag: post.adFlag, anyLocked: post.tiktokLocked || post.igLocked });
-  const receiptUrl = `${origin}${receiptPath(word, post.postNumber)}`;
+  const receiptUrl = receiptLink(word, post.postNumber);
   const hidden = { tab: view.tab, sort: view.sort, n: view.n };
   const stops = !link
     ? null
@@ -292,13 +292,13 @@ function PostRow({ row, word, origin, view, now, open }: { row: MemberPostRow; w
  * main link or code, and Ulta receipts sent on her general receipt page. Not
  * a post, so no review steps, no Edit and no End link.
  */
-function MainRow({ word, link, stats, split, origin, best, now, open }: { word: string; link: KeyLink | null; stats: PostStats; split: PostSplit; origin: string; best: boolean; now: Date; open: boolean }) {
+function MainRow({ word, link, stats, split, best, now, open }: { word: string; link: KeyLink | null; stats: PostStats; split: PostSplit; best: boolean; now: Date; open: boolean }) {
   // No live row for the main link means Laurel Bath House switched the code off (or is replacing it).
   const state = link ? postLinkState(link, now) : "ended";
   const live = state === "live";
   // Shown only while there is a live main code: a carried-over code is not the word in capitals, so there is nothing safe to guess once it is off.
   const code = link?.code ?? null;
-  const receiptUrl = `${origin}/r/${word}`;
+  const receiptUrl = receiptLink(word);
   return (
     <details id="post-main" name="post-row" className={`p-row is-main ${best ? "is-best" : ""}`} open={open}>
       <summary>
@@ -378,7 +378,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const now = new Date();
-  const [over, lounge, origin, main] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), appOrigin(), mainLink(member)]);
+  const [over, lounge, main] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), mainLink(member)]);
   // No tab asked for: open on Live, or on All when no post is live.
   const view = postsView(sp, over.live.count > 0 ? "live" : "all");
   const [{ rows, more, top }, endedPost] = await Promise.all([listMemberPostRows(member.id, { tab: view.tab, sort: view.sort, limit: view.n, now }), sp.ended ? memberPostByNumber(member.id, sp.ended) : Promise.resolve(null)]);
@@ -492,9 +492,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
         {(word || rows.length > 0) && (
           <section aria-label={view.tab === "live" ? "Main link and live posts" : "Main link and all posts"} className="p-list">
-            {word && <MainRow word={word} link={main} stats={over.main.stats} split={over.main.split} origin={origin} best={mainBest} now={now} open={sp.open === "main"} />}
+            {word && <MainRow word={word} link={main} stats={over.main.stats} split={over.main.split} best={mainBest} now={now} open={sp.open === "main"} />}
             {rows.map((r) => (
-              <PostRow key={r.post.id} row={mainBest ? { ...r, best: false } : r} word={word} origin={origin} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
+              <PostRow key={r.post.id} row={mainBest ? { ...r, best: false } : r} word={word} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
             ))}
           </section>
         )}

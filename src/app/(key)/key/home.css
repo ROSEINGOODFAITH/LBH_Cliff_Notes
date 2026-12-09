@@ -81,3 +81,16 @@
   .key-app .h-chev { transition: none; }
   .key-app .h-act:active .h-orb { transform: none; }
 }
+
+/* "Ulta receipt": the sheet that opens from Home (a native <dialog>), and the QR inside it and on My Card. */
+.key-app .k-qr svg { display: block; width: 100%; height: 100%; }
+.key-app .h-sheet {
+  width: 100%; max-width: 440px; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 26px 26px 0 0;
+  background: var(--k-greige-2); color: var(--k-ink); box-shadow: 0 -10px 40px rgba(0,0,0,.4); overflow-y: auto;
+}
+.key-app .h-sheet::backdrop { background: rgba(11,10,9,.62); }
+.key-app .h-sheet-body { display: flex; flex-direction: column; gap: 16px; padding: 22px 22px calc(24px + env(safe-area-inset-bottom)); }
+.key-app .h-sheet-x {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; margin: -6px -8px 0 0; border: 0; border-radius: 9999px;
+  background: none; color: var(--k-ink); font-size: 30px; line-height: 1; cursor: pointer;
+}

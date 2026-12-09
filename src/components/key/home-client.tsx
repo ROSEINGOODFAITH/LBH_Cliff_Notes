@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ReceiptLinkPanel, type ReceiptLinkInfo } from "./receipt-link";
 import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconGift, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, type IconProps } from "./key-icons";
 
 /** Home dashboard pieces that need a tap handler: the two big tiles, the quick actions and the Start here strip. */
@@ -120,10 +121,64 @@ export function HomeTiles({
  * `inviteBonus` is set only while the limited-time invite bonus is on: the amount ("$50") shows as a
  * second gold badge on the other side of the orb, with a tiny "limited time" tag under the label.
  */
-export function QuickActions({ link, keys, inviteBonus }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null }) {
+/**
+ * "Ulta receipt": one tap copies the receipt link (laurelbathhouse.com/r/word)
+ * and opens a small sheet with the link, its QR code and a line to post.
+ */
+export function ReceiptAction({ info }: { info: ReceiptLinkInfo }) {
+  const [done, setDone] = useState(false);
+  const sheet = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        id="h-receipt"
+        className="h-act"
+        aria-haspopup="dialog"
+        onClick={async () => {
+          sheet.current?.showModal();
+          if (await copyText(info.link)) {
+            setDone(true);
+            setTimeout(() => setDone(false), 1800);
+          }
+        }}
+      >
+        <span className="h-orb">{done ? <IconCheck label="Copied" quiet size={24} /> : <IconReceipt label="Ulta receipt link" quiet size={24} />}</span>
+        <span aria-live="polite">{done ? "Copied" : "Ulta receipt"}</span>
+      </button>
+      <dialog
+        ref={sheet}
+        className="h-sheet"
+        aria-labelledby="h-sheet-title"
+        onClick={(e) => {
+          // A tap on the dimmed backdrop closes it.
+          if (e.target === sheet.current) sheet.current?.close();
+        }}
+      >
+        <div className="h-sheet-body">
+          <div className="flex items-start justify-between" style={{ gap: 12 }}>
+            <span className="flex flex-col" style={{ gap: 2 }}>
+              <h2 id="h-sheet-title" className="k-ser" style={{ fontSize: 30, lineHeight: "32px", color: "#1a1714" }}>
+                Receipt <span className="k-it">link.</span>
+              </h2>
+              <span style={{ fontSize: 14, lineHeight: "20px", color: "#4f4840" }}>{done ? "Copied. " : ""}Bought it at Ulta? They snap the receipt, get a free mini, you earn.</span>
+            </span>
+            <button type="button" className="h-sheet-x" onClick={() => sheet.current?.close()}>
+              <span aria-hidden="true">×</span>
+              <span className="k-sr">Close</span>
+            </button>
+          </div>
+          <ReceiptLinkPanel info={info} qrId="h-receipt-qr" />
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+export function QuickActions({ link, keys, inviteBonus, receipt }: { link: string | null; keys: number; inviteBonus?: { label: string; line: string } | null; receipt?: ReceiptLinkInfo | null }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="flex justify-around" style={{ gap: 8 }}>
+    <div className="flex justify-around" style={{ gap: 4 }}>
       {link ? (
         <button
           type="button"
@@ -153,6 +208,7 @@ export function QuickActions({ link, keys, inviteBonus }: { link: string | null;
         </span>
         Post
       </Link>
+      {receipt && <ReceiptAction info={receipt} />}
       <Link href="/key/share" id="h-invite" className="h-act">
         <span className="h-orb">
           <IconKey label="Keys to invite a creator" quiet size={24} />

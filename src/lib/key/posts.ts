@@ -155,9 +155,9 @@ export function captionSnippet(adCheck: unknown, max = 28): string | null {
   return `${cut.slice(0, at > 10 ? at : max).replace(/[\s.,;:!?#-]+$/, "")}…`;
 }
 
-/** The public Ulta receipt page for one post: /r/jules?p=3 (the `p` is what ties a receipt to the post). */
+/** The public Ulta receipt page for one post: /r/jules/3 (the post number is what ties a receipt to the post). The older /r/jules?p=3 still works. */
 export function receiptPath(word: string, postNumber: number): string {
-  return `/r/${word}?p=${postNumber}`;
+  return `/r/${word}/${postNumber}`;
 }
 
 /** Only http(s) links are ever rendered as links. */

@@ -6,6 +6,7 @@
  *  - create the creator's discount code and per-post codes (10% off, per-post expiry)
  *  - deactivate a code (disable / rotate / a creator ending a post's link) and turn it back on
  *  - create the gift-box draft order
+ *  - create the $0 mini draft order for an approved Ulta receipt (never completed here)
  *  - issue store credit
  *
  * The request builders and response parsers are pure and unit tested with
@@ -211,6 +212,61 @@ export function parseDraftOrder(json: unknown): ParsedMutation & { name: string 
   return { ok: Boolean(id), id, name: p.draftOrder?.name ?? null, message: id ? "ok" : "Shopify returned no draft order." };
 }
 
+/* ------------------------------------------------------- Ulta receipt mini */
+
+export interface MiniDraftInput {
+  /** The shopper's email: the draft order's customer email (Shopify checkout collects the address). */
+  email: string;
+  /** The mini they picked ("Rocket Man"). */
+  mini: string;
+  /** Its Shopify variant GID (KEY_CONFIG.receipts.miniVariants). Without one a custom $0 line with the mini's name is used. */
+  variantId?: string | null;
+  receiptId: string;
+  /** The creator's link word, for the note. */
+  word: string | null;
+}
+
+/**
+ * The $0 draft order an approved Ulta receipt gets: the mini at 100% off, free
+ * shipping, tagged and noted with the receipt and the creator. No address: the
+ * shopper adds it at Shopify checkout (Shop Pay fills it in). Never completed here.
+ */
+export function miniDraftOrderRequest(m: MiniDraftInput): GqlRequest {
+  const free = { title: "Free mini · Ulta receipt", value: 100, valueType: "PERCENTAGE" };
+  const zero = { amount: "0.00", currencyCode: KEY_CONFIG.payouts.currency };
+  const line = m.variantId
+    ? { variantId: variantGid(m.variantId), quantity: 1, appliedDiscount: free }
+    : { title: `${m.mini} mini`, quantity: 1, originalUnitPriceWithCurrency: zero, requiresShipping: true, appliedDiscount: free };
+  return {
+    query: `mutation KeyMiniDraftOrder($input: DraftOrderInput!) {
+  draftOrderCreate(input: $input) {
+    draftOrder { id name invoiceUrl }
+    userErrors { field message }
+  }
+}`,
+    variables: {
+      input: {
+        email: m.email,
+        note: `The Key · free ${m.mini} mini for an Ulta receipt · receipt ${m.receiptId}${m.word ? ` · creator /${m.word}` : ""}`,
+        tags: [...KEY_CONFIG.receipts.miniDraftTags],
+        lineItems: [line],
+        shippingLine: { title: "Free shipping", priceWithCurrency: zero },
+      },
+    },
+  };
+}
+
+export function parseMiniDraftOrder(json: unknown): ParsedMutation & { name: string | null; invoiceUrl: string | null } {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, name: null, invoiceUrl: null, message: top };
+  const p = payloadOf<{ draftOrder?: { id?: string; name?: string; invoiceUrl?: string } | null; userErrors?: UserError[] }>(json, "draftOrderCreate");
+  if (!p) return { ok: false, id: null, name: null, invoiceUrl: null, message: "Empty response from Shopify." };
+  if (p.userErrors?.length) return { ok: false, id: null, name: null, invoiceUrl: null, message: p.userErrors.map((e) => e.message).join("; ") };
+  const id = p.draftOrder?.id ?? null;
+  const invoiceUrl = p.draftOrder?.invoiceUrl ?? null;
+  return { ok: Boolean(id && invoiceUrl), id, name: p.draftOrder?.name ?? null, invoiceUrl, message: !id ? "Shopify returned no draft order." : invoiceUrl ? "ok" : "Shopify returned no checkout link." };
+}
+
 /* -------------------------------------------------------------- store credit */
 
 export function customerLookupRequest(email: string): GqlRequest {
@@ -328,6 +384,8 @@ export interface KeyShopifyAdapter {
   /** Undo a deactivate; `endsAt` is the code's own end date (null = none), restored after the activate. */
   reactivateDiscountCode(discountId: string, endsAt: Date | null): Promise<AdapterResult>;
   createGiftBoxDraftOrder(g: GiftBoxInput): Promise<AdapterResult & { name: string | null }>;
+  /** The $0 mini draft order for an approved Ulta receipt. `invoiceUrl` is the checkout link the shopper gets. */
+  createMiniDraftOrder(m: MiniDraftInput): Promise<AdapterResult & { name: string | null; invoiceUrl: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
 }
 
@@ -351,6 +409,11 @@ export const mockShopify: KeyShopifyAdapter = {
   async createGiftBoxDraftOrder(g) {
     mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: g.item ? `${g.memberNo}:${g.item.title}` : String(g.memberNo) });
     return { ok: true, ref: null, name: null, message: "Mock: no draft order created — send the box by hand.", mock: true };
+  },
+  async createMiniDraftOrder(m) {
+    mockShopifyLog.push({ op: "createMiniDraftOrder", detail: `${m.receiptId}:${m.mini}` });
+    // No fake checkout link: nothing may email a shopper a link that does not exist.
+    return { ok: false, ref: null, name: null, invoiceUrl: null, message: "Mock: Shopify is on hold, so no claim link was made.", mock: true };
   },
   async issueStoreCredit(input) {
     mockShopifyLog.push({ op: "issueStoreCredit", detail: `${input.email}:${input.cents}` });
@@ -437,6 +500,14 @@ export const realShopify: KeyShopifyAdapter = {
         return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
       },
       (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
+    ),
+  createMiniDraftOrder: (m) =>
+    safely(
+      async () => {
+        const r = parseMiniDraftOrder(await gql(miniDraftOrderRequest(m)));
+        return { ok: r.ok, ref: r.id, name: r.name, invoiceUrl: r.invoiceUrl, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, name: null, invoiceUrl: null, message, mock: false }),
     ),
   issueStoreCredit: (input) =>
     safely(

@@ -1,7 +1,9 @@
 # The Key — setup
 
 The creator army app, inside CLIFF NOTES. Creator screens live at `/key`, your Back Room at
-`/key-admin` (team allowlist only), the shopper Receipt Drop at `/r/[word]`.
+`/key-admin` (team allowlist only), the shopper Receipt Drop at `/r/[word]` and `/r/[word]/[n]`
+(shared as `laurelbathhouse.com/r/[word]`, which the storefront sends here; switch back to this app's
+own address with `receipts.useStorefrontLink: false`).
 
 Every program number is a placeholder in **`src/lib/key/config.ts`**. Change it there and
 every screen, calculator and ledger follows.
@@ -85,9 +87,10 @@ default, and always in tests). The Command Center shows which is which at the bo
 | Shopify order + refund webhooks | `SHOPIFY_WEBHOOK_SECRET` | Webhook returns 503, so no sales are attributed |
 | Shopify discount codes (creator + per-post, 10% off; disable / rotate) | `SHOPIFY_STORE_DOMAIN` + either `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`, or `SHOPIFY_ADMIN_TOKEN` | Code is saved in the app only. Codes list says "mock" / "not yet" |
 | Draft order for a scent or a VIP box | same Shopify vars (+ optional `KEY_GIFT_BOX_VARIANT_ID` for the box; a scent uses the variant ID saved with it in "This month's scents") | No draft order, nothing created in Shopify. Ship from the Ship list and mark sent |
+| Free mini for an approved Ulta receipt ($0 draft order + "Your free mini — claim it" email with its checkout link; Shopify checkout collects the address) | same Shopify vars (`write_draft_orders`) + the email values below; mini variants live in `receipts.miniVariants` | No draft order and no email. The receipt shows under Receipts → Minis with "Make link + email" for when Shopify is live |
 | Store credit payouts | same Shopify vars **and** live payouts on | Item is "ready — pay by hand" |
 | PayPal + Venmo payouts | `KEY_PAYOUTS_LIVE=true` + `PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET` | Every item is "ready — pay by hand" |
-| Receipt reader | `ANTHROPIC_API_KEY` | Shopper types the receipt details. Incomplete ones go to review |
+| Receipt reader | `ANTHROPIC_API_KEY` | The shopper sends only a photo, an email and a mini, so every receipt goes to review (Bottles and LBH $ can be set as you approve) |
 | #ad check, TikTok | on by default (public, no key). `KEY_AD_CHECK=off` turns it off | You mark #ad by hand in Posts |
 | #ad check, Instagram | `KEY_INSTAGRAM_OEMBED_TOKEN` | You mark #ad by hand in Posts |
 | Photo storage (receipts, Lounge) | `BLOB_READ_WRITE_TOKEN` | Photo isn't kept. The row still saves |

@@ -241,8 +241,39 @@ export const KEY_CONFIG = {
     miniCostCents: 700, // PLACEHOLDER
     /** Monthly cap on thank-you minis. Past it, receipts stop auto-approving. 0 = no cap. */
     monthlyMiniBudgetCents: 150_000, // PLACEHOLDER
-    /** OCR must be at least this sure before its fields override what the shopper typed. */
+    /**
+     * OCR must be at least this sure to trust what it read. The shopper types
+     * nothing now (photo, email, mini): an unsure read sends the receipt to the
+     * Back Room for review instead of auto-approving.
+     */
     ocrMinConfidence: 0.8, // PLACEHOLDER
+    /**
+     * The Shopify variant each mini ships as, in the $0 draft order an approved
+     * receipt gets ("claim your free mini"). Looked up read-only in the store
+     * admin on Dec 8 2026: each scent's "5ml Mini" variant ($18 retail).
+     * null = no mini variant found: the draft order uses a custom $0 line with
+     * the mini's name instead (no inventory is taken from Shopify for it).
+     */
+    miniVariants: {
+      /** TODO(David): CONTACT SPORTS has only a 50ml Bottle variant in Shopify (plus a $12 "Contact Sports Sampler", LBH-SMP-CONTACT-2, size unknown). Add its 5ml mini variant GID here once it exists. */
+      "Contact Sports": null,
+      /** E-Mochi EDP · 5ml Mini · SKU EMOCH-Mini */
+      "E-Mochi": "gid://shopify/ProductVariant/52936041759029",
+      /** Not Vanilla EDP · 5ml Mini · SKU NOTVAN-mini */
+      "Not Vanilla": "gid://shopify/ProductVariant/52936041464117",
+      /** Rocket Man Eau de Parfum · 5ml Mini · SKU RKTMAN-Fine-Mini */
+      "Rocket Man": "gid://shopify/ProductVariant/52937487188277",
+    } as Record<string, string | null>,
+    /**
+     * Receipt links show on our own domain (laurelbathhouse.com/r/word), which
+     * the storefront sends on to this app. Set false to show this app's own
+     * address (appHost) instead, e.g. while the storefront redirect is not live.
+     */
+    useStorefrontLink: true,
+    /** This app's public host: the fallback receipt link host, and where laurelbathhouse.com/r/... lands. */
+    appHost: "lbh-cliff-notes.vercel.app",
+    /** Tags on the $0 mini draft order, so the team can find them in Shopify. */
+    miniDraftTags: ["the-key", "key-receipt-mini"],
   },
 
   /* ------------------------------------------------ in-store video bonus */

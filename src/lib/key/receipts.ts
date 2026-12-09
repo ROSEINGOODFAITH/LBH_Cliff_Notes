@@ -98,7 +98,7 @@ export function miniBudget(
 /* ------------------------------------------------------------ the decision */
 
 export type ReceiptDecision = "auto_approve" | "review" | "duplicate";
-export type ReviewReason = "missing_details" | "over_auto_limit" | "repeat_person" | "repeat_address" | "mini_budget" | "no_lbh_item";
+export type ReviewReason = "missing_details" | "over_auto_limit" | "repeat_person" | "repeat_address" | "mini_budget" | "no_lbh_item" | "ocr_unsure";
 
 export interface ReceiptVerdict {
   decision: ReceiptDecision;
@@ -124,6 +124,8 @@ export function judgeReceipt(args: {
   budgetHasRoom?: boolean;
   /** OCR read the receipt and found no Laurel Bath House line. */
   ocrSawNoLbhItem?: boolean;
+  /** The shopper typed nothing and the receipt reader was off or unsure: a person checks the photo. */
+  ocrUnsure?: boolean;
   autoApproveMaxCents?: number;
 }): ReceiptVerdict {
   if (args.isDuplicate) return { decision: "duplicate", reasons: [], sendMini: false };
@@ -135,6 +137,7 @@ export function judgeReceipt(args: {
   if (args.repeatAddress) reasons.push("repeat_address");
   if (args.budgetHasRoom === false) reasons.push("mini_budget");
   if (args.ocrSawNoLbhItem) reasons.push("no_lbh_item");
+  if (args.ocrUnsure) reasons.push("ocr_unsure");
   const repeat = Boolean(args.repeatPerson || args.repeatAddress);
   return { decision: reasons.length ? "review" : "auto_approve", reasons, sendMini: !repeat && args.budgetHasRoom !== false };
 }
@@ -146,4 +149,43 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   repeat_address: "This address already got a mini",
   mini_budget: "This month's mini budget is used up",
   no_lbh_item: "The receipt reader found no LBH item",
+  ocr_unsure: "The receipt reader was off or unsure: check the photo",
 };
+
+/* ------------------------------------------------- the shopper's one screen */
+
+export type ReceiptDropError = "photo" | "email" | "mini";
+
+/**
+ * The shopper's form is a photo, an email and a mini tile. Nothing else is
+ * asked: the receipt reader fills in store, date, total and bottles, and when
+ * it can't, the receipt goes to review. Returns the first thing to fix.
+ */
+export function checkReceiptDrop(
+  f: { photo: { size: number; type: string } | null; email: string | null; mini: string | null },
+  cfg: { maxUploadBytes: number; minis: readonly string[] } = KEY_CONFIG.receipts,
+): { ok: true; email: string; mini: string } | { ok: false; err: ReceiptDropError } {
+  if (!f.photo || f.photo.size === 0 || f.photo.size > cfg.maxUploadBytes || !f.photo.type.startsWith("image/")) return { ok: false, err: "photo" };
+  const email = (f.email ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { ok: false, err: "email" };
+  const mini = (f.mini ?? "").trim();
+  if (!cfg.minis.includes(mini)) return { ok: false, err: "mini" };
+  return { ok: true, email, mini };
+}
+
+/** A post number from the page path or the older ?p=: 1..9999, else null. */
+export function receiptPostNumber(raw: string | null | undefined): number | null {
+  if (!raw || !/^\d{1,4}$/.test(raw.trim())) return null;
+  const n = Number.parseInt(raw.trim(), 10);
+  return n > 0 ? n : null;
+}
+
+/**
+ * How an approved receipt's mini reaches the shopper. Older receipts carry a
+ * ship-to address (the shopper typed one), and the team ships those by hand.
+ * New receipts have none: they get a $0 Shopify claim link by email instead.
+ */
+export function miniRoute(shipTo: unknown): "hand_ship" | "claim_link" {
+  const s = (shipTo ?? null) as { address1?: string | null; city?: string | null; zip?: string | null } | null;
+  return s && s.address1?.trim() && s.city?.trim() && s.zip?.trim() ? "hand_ship" : "claim_link";
+}

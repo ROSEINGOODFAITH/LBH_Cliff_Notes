@@ -4,7 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
-import { IconAt, IconBag, IconBanknote, IconBottle, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, KeyIconDefs } from "@/components/key/key-icons";
+import { IconAt, IconBag, IconBanknote, IconBottle, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, IconReceipt, KeyIconDefs } from "@/components/key/key-icons";
+import { ReceiptLinkPanel } from "@/components/key/receipt-link";
+import { qrSvg } from "@/lib/key/qr";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney, storeCreditValue } from "@/lib/key/money";
@@ -12,7 +14,7 @@ import { requireKeyMember } from "@/lib/key/session";
 import { getMonthScents, getPath, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
 import { CopyButton } from "@/components/key/key-client";
 import { GuideIcon } from "@/components/key/guide-icons";
-import { displayLink, fullLink } from "@/lib/key/vanity";
+import { displayLink, fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { claimVipBoxAction, pickScentAction, saveCardAction } from "../actions";
 import { ClaimBoxForm, ScentPickForm } from "@/components/key/path-parts";
@@ -79,7 +81,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
     { id: "venmo", label: "Venmo", note: "Cash", icon: <IconPhone label="Paid to your phone" quiet size={22} tone="current" /> },
     { id: "store_credit", label: "Store credit", note: `+${bonus} in credit`, icon: <IconBag label="Store credit" quiet size={22} tone="current" /> },
   ];
-  const openRow = sp.err ? ERR_ROW[sp.err] : sp.open === "c-scent" || sp.open === "c-box" ? sp.open : undefined;
+  const openRow = sp.err ? ERR_ROW[sp.err] : sp.open === "c-scent" || sp.open === "c-box" || sp.open === "c-receipt" ? sp.open : undefined;
   const methodLabel = opts.find((o) => o.id === method)?.label ?? "Store credit";
   const handles = [member.tiktokHandle, member.igHandle].filter((h): h is string => Boolean(h)).map((h) => `@${h}`);
   const address = hasAddress ? `${ship.address1}, ${ship.city}` : null;
@@ -96,6 +98,20 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{link ? `Code ${link.code} · the link gives you the credit` : "Your code is being replaced. Your link still works."}</span>
             <CopyButton text={fullLink(member.vanity)} label="Copy" className="k-pill k-pill-sm" style={{ height: 44, padding: "0 16px", flexShrink: 0 }} />
           </div>
+        </Row>
+      ),
+    });
+  }
+
+  // The Ulta receipt link: link + Copy, a QR to screenshot for in-store videos, a line to post.
+  if (member.vanity) {
+    const info = { link: receiptLink(member.vanity), shown: receiptDisplayLink(member.vanity), postLine: receiptPostLine(member.vanity), qr: await qrSvg(receiptLink(member.vanity), { light: "#ffffff" }) };
+    rows.push({
+      key: "receipt",
+      state: "none",
+      node: (
+        <Row key="receipt" id="c-receipt" icon={<IconReceipt label="Ulta receipt link" quiet size={20} />} label="Ulta receipt link" value={<LinkText link={info.shown} />} state="none" open={openRow === "c-receipt"}>
+          <ReceiptLinkPanel info={info} qrId="c-receipt-qr" />
         </Row>
       ),
     });

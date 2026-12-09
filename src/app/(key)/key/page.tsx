@@ -12,7 +12,8 @@ import { leaderboard, listMemberPosts, memberBottles, memberEarnings, memberNoLa
 import { memberPot } from "@/lib/key/payout-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
-import { fullLink } from "@/lib/key/vanity";
+import { fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
+import { qrSvg } from "@/lib/key/qr";
 import { inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export default async function KeyHome() {
   ]);
   const me = standing(board, member.id);
   const link = member.vanity ? fullLink(member.vanity) : null;
+  /** The Ulta receipt link (laurelbathhouse.com/r/word), its QR and a line to post: the "Ulta receipt" action. */
+  const receipt = member.vanity ? { link: receiptLink(member.vanity), shown: receiptDisplayLink(member.vanity), postLine: receiptPostLine(member.vanity), qr: await qrSvg(receiptLink(member.vanity), { light: "#ffffff" }) } : null;
   /** No sale yet, ever: lead with Start here. It goes away with the first Bottle Sold. */
   const starting = lifetime <= 0;
   const addedPost = posts.some((p) => p.status !== "draft");
@@ -81,7 +84,7 @@ export default async function KeyHome() {
           bottleRows={bottleRows}
           earnedRows={earnedRows}
         />
-        {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} />}
+        {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} />}
       </section>
       <PathStrip member={member} />
 

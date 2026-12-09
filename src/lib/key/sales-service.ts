@@ -10,7 +10,9 @@ import { KEY_CONFIG } from "./config";
 import { adjustmentStatus, bottlesSold, refundReversal } from "./money";
 import { memberCommissionCents, memberRate } from "./rates";
 import { codeEarnsCredit, codeStateAt, judgeAttribution, spikeTimeline, type DayCount, type HoldReason } from "./leak";
-import { addressKey, judgeReceipt, miniBudget, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
+import { addressKey, judgeReceipt, miniBudget, miniRoute, personKey, receiptDedupeKey, type ReviewReason } from "./receipts";
+import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
+import { buildMiniClaimEmail, buildReceiptRejectedEmail } from "./receipt-emails";
 import { slugFor } from "./vanity";
 import { bottlesInOrder, buyerOf, extractAttribution, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
 import { buyerFlags, type Person } from "./invite-bonus";
@@ -329,7 +331,7 @@ async function minisThisMonth(now = new Date()): Promise<number> {
   const [row] = await db
     .select({ c: sql<number>`count(*)` })
     .from(keyReceipts)
-    .where(and(gte(keyReceipts.createdAt, monthStart(now)), inArray(keyReceipts.miniStatus, ["to_ship", "shipped"]), inArray(keyReceipts.status, ["pending", "approved"])));
+    .where(and(gte(keyReceipts.createdAt, monthStart(now)), inArray(keyReceipts.miniStatus, ["to_ship", "invited", "shipped"]), inArray(keyReceipts.status, ["pending", "approved"])));
   return n(row?.c);
 }
 
@@ -347,9 +349,12 @@ export async function submitReceipt(args: {
   totalCents: number | null;
   bottles: number;
   ocrSawNoLbhItem: boolean;
+  /** The reader was off or unsure and the shopper typed nothing: review, never auto-approve. */
+  ocrUnsure?: boolean;
   miniPick: string | null;
   shopperEmail: string;
-  shipTo: Record<string, string | null>;
+  /** Older receipts only: the shopper's address. New receipts leave it out (Shopify checkout collects it). */
+  shipTo?: Record<string, string | null> | null;
   ocr: unknown;
 }): Promise<{ status: "approved" | "pending" | "duplicate"; sendMini: boolean }> {
   const dedupeKey = receiptDedupeKey(args);
@@ -371,6 +376,7 @@ export async function submitReceipt(args: {
     repeatAddress: address.length > 0,
     budgetHasRoom: budget.hasRoom,
     ocrSawNoLbhItem: args.ocrSawNoLbhItem,
+    ocrUnsure: args.ocrUnsure,
   });
   let postId: string | null = null;
   if (args.postNumber) {
@@ -395,7 +401,7 @@ export async function submitReceipt(args: {
       shopperEmail: args.shopperEmail,
       personKey: pKey,
       addressKey: aKey,
-      shipTo: args.shipTo,
+      shipTo: args.shipTo ?? null,
       ocr: args.ocr as object,
       reviewReasons: verdict.reasons,
       status: isDupe ? "duplicate" : "pending",
@@ -415,10 +421,13 @@ export async function submitReceipt(args: {
  * one Bottle Sold. The creator earns the Ulta receipt rate on the receipt
  * amount (the link rate applies only to link and code sales). Idempotent.
  */
-export async function approveReceipt(id: string, reviewer: string, auto = false): Promise<boolean> {
+export async function approveReceipt(id: string, reviewer: string, auto = false, fix?: { bottles?: number | null; totalCents?: number | null }, deps?: MiniClaimDeps): Promise<boolean> {
+  // The shopper no longer types the receipt details: the reviewer can set bottles and the LBH amount as they approve.
+  const bottlesFix = fix?.bottles != null && Number.isFinite(fix.bottles) ? Math.min(Math.max(Math.round(fix.bottles), 1), 20) : null;
+  const totalFix = fix?.totalCents != null && Number.isFinite(fix.totalCents) && fix.totalCents > 0 ? Math.round(fix.totalCents) : null;
   const [r] = await db
     .update(keyReceipts)
-    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: new Date(), autoApproved: auto })
+    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: new Date(), autoApproved: auto, ...(bottlesFix ? { bottles: bottlesFix } : {}), ...(totalFix ? { totalCents: totalFix } : {}) })
     .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")))
     .returning();
   if (!r) return false;
@@ -450,14 +459,87 @@ export async function approveReceipt(id: string, reviewer: string, auto = false)
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
   if (inserted.length) await announceSale(r.memberId, bottles);
+  // The shopper's free mini: a $0 claim link by email (older receipts with an address are shipped by hand).
+  if (r.miniStatus === "to_ship" && miniRoute(r.shipTo) === "claim_link") {
+    try {
+      await sendMiniClaim(r.id, deps);
+    } catch {
+      /* never undo an approval over the mini; the Back Room shows it and can retry */
+    }
+  }
   return true;
 }
 
-export async function rejectReceipt(id: string, reviewer: string): Promise<void> {
-  await db
+export interface MiniClaimDeps {
+  shopify: KeyShopifyAdapter;
+  email: KeyEmailAdapter;
+}
+
+export type MiniClaimResult = { state: "emailed" | "made_not_emailed" | "not_made" | "skipped"; message: string };
+
+/** A "making it now" marker older than this is treated as a crash and may be retried. */
+const CLAIM_LOCK_STALE_MS = 2 * 60_000;
+const lockAt = (v: string | null) => (v?.startsWith("pending:") ? Number(v.split(":")[1]) || 0 : null);
+
+/**
+ * An approved receipt's free mini, the new way: ONE $0 Shopify draft order
+ * (the mini at 100% off, free shipping, tagged key-receipt-mini, noted with the
+ * receipt and the creator) and ONE "claim it" email with its checkout link.
+ * Shopify checkout collects the address. The draft order is never completed
+ * here. Safe to call again (the Back Room's Retry): a receipt that already has
+ * its draft order is not given another, and a sent email is not sent twice.
+ * While Shopify is mocked no link is made and no email goes out.
+ */
+export async function sendMiniClaim(id: string, deps: MiniClaimDeps = { shopify: keyShopify(), email: keyEmail() }): Promise<MiniClaimResult> {
+  const [row] = await db.select({ r: keyReceipts, vanity: keyMembers.vanity }).from(keyReceipts).innerJoin(keyMembers, eq(keyReceipts.memberId, keyMembers.id)).where(eq(keyReceipts.id, id)).limit(1);
+  const r = row?.r;
+  if (!r || r.status !== "approved" || !r.miniPick || !["to_ship", "invited"].includes(r.miniStatus) || miniRoute(r.shipTo) === "hand_ship") return { state: "skipped", message: "No claim link for this receipt." };
+
+  let url = r.miniInvoiceUrl;
+  if (!url) {
+    // Take the slot first, so two taps never make two draft orders.
+    const held = lockAt(r.miniDraftOrderId);
+    if (r.miniDraftOrderId && (held === null || Date.now() - held < CLAIM_LOCK_STALE_MS)) return { state: "skipped", message: "The claim link is already being made." };
+    const lock = `pending:${Date.now()}:${r.id}`;
+    const [got] = await db
+      .update(keyReceipts)
+      .set({ miniDraftOrderId: lock })
+      .where(and(eq(keyReceipts.id, r.id), r.miniDraftOrderId ? eq(keyReceipts.miniDraftOrderId, r.miniDraftOrderId) : isNull(keyReceipts.miniDraftOrderId)))
+      .returning({ id: keyReceipts.id });
+    if (!got) return { state: "skipped", message: "The claim link is already being made." };
+    const variantId = KEY_CONFIG.receipts.miniVariants[r.miniPick] ?? null;
+    const made = await deps.shopify.createMiniDraftOrder({ email: r.shopperEmail, mini: r.miniPick, variantId, receiptId: r.id, word: row.vanity ?? null });
+    if (!made.ok || !made.ref || !made.invoiceUrl) {
+      await db.update(keyReceipts).set({ miniDraftOrderId: null, miniNote: made.message }).where(and(eq(keyReceipts.id, r.id), eq(keyReceipts.miniDraftOrderId, lock)));
+      return { state: "not_made", message: made.message };
+    }
+    await db
+      .update(keyReceipts)
+      .set({ miniDraftOrderId: made.ref, miniDraftOrderName: made.name, miniInvoiceUrl: made.invoiceUrl, miniStatus: "invited", miniNote: variantId ? null : `No Shopify variant saved for ${r.miniPick}: the draft order has a custom $0 line.` })
+      .where(and(eq(keyReceipts.id, r.id), eq(keyReceipts.miniDraftOrderId, lock)));
+    url = made.invoiceUrl;
+  }
+
+  if (r.miniEmailedAt) return { state: "emailed", message: "Already emailed." };
+  const [claimed] = await db.update(keyReceipts).set({ miniEmailedAt: new Date() }).where(and(eq(keyReceipts.id, r.id), isNull(keyReceipts.miniEmailedAt))).returning({ id: keyReceipts.id });
+  if (!claimed) return { state: "emailed", message: "Already emailed." };
+  const sent = await deps.email.send(buildMiniClaimEmail({ to: r.shopperEmail, mini: r.miniPick, claimUrl: url }));
+  if (!sent.sent) {
+    const note = `Claim link made, email not sent: ${sent.reason}`;
+    await db.update(keyReceipts).set({ miniEmailedAt: null, miniNote: note }).where(eq(keyReceipts.id, r.id));
+    return { state: "made_not_emailed", message: note };
+  }
+  return { state: "emailed", message: "Claim link emailed." };
+}
+
+export async function rejectReceipt(id: string, reviewer: string, deps: Pick<MiniClaimDeps, "email"> = { email: keyEmail() }): Promise<void> {
+  const [r] = await db
     .update(keyReceipts)
     .set({ status: "rejected", miniStatus: "none", dedupeKey: null, reviewedBy: reviewer, reviewedAt: new Date() })
-    .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")));
+    .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")))
+    .returning({ email: keyReceipts.shopperEmail });
+  // A short, kind note to the shopper. Off with KEY_EMAIL=off like every Key email.
+  if (r?.email) await deps.email.send(buildReceiptRejectedEmail({ to: r.email })).catch(() => null);
 }
 
 export async function setMiniStatus(id: string, status: "to_ship" | "shipped" | "none"): Promise<void> {
@@ -489,11 +571,12 @@ export async function listReceipts(status: "pending" | "approved" | "rejected" |
   });
 }
 
+/** Approved minis still owed (hand-ship, or no claim link yet) and the claim links already made, newest first for the latter. */
 export async function minisToShip() {
   return db
     .select()
     .from(keyReceipts)
-    .where(and(eq(keyReceipts.status, "approved"), eq(keyReceipts.miniStatus, "to_ship")))
+    .where(and(eq(keyReceipts.status, "approved"), inArray(keyReceipts.miniStatus, ["to_ship", "invited"])))
     .orderBy(keyReceipts.createdAt)
     .limit(200);
 }

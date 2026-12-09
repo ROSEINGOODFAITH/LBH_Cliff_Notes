@@ -8,7 +8,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents, setMemberStatus } from "@/lib/key/service";
-import { approveReceipt, rejectReceipt, reviewHeldSale, setMiniStatus } from "@/lib/key/sales-service";
+import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
 import { makeCodesReal, makeRealSummary } from "@/lib/key/shopify-check-service";
@@ -73,11 +73,22 @@ export async function reviewReceiptAction(fd: FormData) {
     if (s(fd, "decision") === "approve") {
       if (fd.get("mini") === "ship") await setMiniStatus(id, "to_ship");
       else if (fd.get("mini") === "none") await setMiniStatus(id, "none");
-      await approveReceipt(id, by);
+      // The shopper types nothing now: the reviewer can set bottles and the LBH amount from the photo.
+      const bottles = Number.parseInt(s(fd, "bottles") ?? "", 10);
+      await approveReceipt(id, by, false, { bottles: Number.isFinite(bottles) ? bottles : null, totalCents: dollars(s(fd, "total")) });
     } else await rejectReceipt(id, by);
   }
   revalidatePath("/key-admin/receipts");
   go("/key-admin/receipts");
+}
+
+/** Make the mini's $0 claim link and email it (again). One draft order per receipt, one email. */
+export async function miniClaimAction(fd: FormData) {
+  await who();
+  const id = rowId(fd);
+  const res = id ? await sendMiniClaim(id) : { message: "Missing receipt." };
+  revalidatePath("/key-admin/receipts");
+  go("/key-admin/receipts?tab=minis", res.message);
 }
 
 export async function miniShippedAction(fd: FormData) {
