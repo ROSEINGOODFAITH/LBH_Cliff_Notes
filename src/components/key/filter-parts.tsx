@@ -22,7 +22,7 @@ export function LongTermBlock() {
         {c.headline.replace(/\.$/, "")}
         <span className="k-it k-goldt">.</span>
       </h2>
-      <p style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>{c.line}</p>
+      {c.line && <p style={{ fontSize: 14, lineHeight: "20px", color: "#cfc5b4" }}>{c.line}</p>}
       <ul aria-label="Who it is for" className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 6 }}>
         {c.yes.map((t) => (
           <li key={t} className="flex items-start" style={{ gap: 10, fontSize: 15, lineHeight: "20px", fontWeight: 600 }}>
@@ -46,7 +46,7 @@ export function LongTermBlock() {
           </li>
         ))}
       </ul>
-      <p style={{ fontSize: 16, lineHeight: "20px", fontWeight: 700 }}>{c.bold}</p>
+      {c.bold && <p style={{ fontSize: 16, lineHeight: "20px", fontWeight: 700 }}>{c.bold}</p>}
     </section>
   );
 }

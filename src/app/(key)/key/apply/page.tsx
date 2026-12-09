@@ -1,7 +1,7 @@
 import "./apply.css";
 import Link from "next/link";
 import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
-import { IconBanknote, IconBottle, IconClock, IconKey, IconMail, IconPot, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
+import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { trialShopUrl } from "@/lib/key/filter";
@@ -112,17 +112,17 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <HandleSniffer />
             <ProofGuard message={GUARD} />
-            <ul aria-label="What you get" className="grid grid-cols-2" style={{ margin: 0, padding: "16px 10px", listStyle: "none", gap: "16px 8px", background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
+            <ul aria-label="What you get" className="grid grid-cols-2" style={{ margin: 0, padding: "14px 10px", listStyle: "none", gap: "14px 8px", background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
               {[
-                { icon: <IconBanknote label="Paid" quiet size={26} tone="deep" />, label: CALLOUTS.sale },
-                { icon: <IconPot label="Pot" quiet size={26} tone="deep" />, label: CALLOUTS.pot },
-                { icon: <IconVideo label="Ulta video" quiet size={26} tone="deep" />, label: CALLOUTS.video },
-                { icon: <IconKey label="Big Win" quiet size={26} tone="deep" />, label: CALLOUTS.bigWin, stamp: true },
+                { ...CALLOUTS.sale, stamp: false },
+                { ...CALLOUTS.pot, stamp: false },
+                { ...CALLOUTS.video, stamp: false },
+                { ...CALLOUTS.bigWin, stamp: true },
               ].map((b) => (
-                <li key={b.label} className="flex flex-col items-center" style={{ gap: 6, fontSize: 14, lineHeight: "18px", fontWeight: 600 }}>
-                  {b.icon}
-                  {b.label}
-                  {b.stamp && <BigWinStamp size="sm" />}
+                <li key={b.big} className="flex flex-col items-center" style={{ gap: 2 }}>
+                  <span className="k-ser" style={{ fontSize: 34, lineHeight: "36px", color: "#8a6420" }}>{b.big}</span>
+                  <span style={{ fontSize: 14, lineHeight: "18px", fontWeight: 600 }}>{b.small}</span>
+                  {b.stamp && <BigWinStamp size="sm" style={{ marginTop: 6 }} />}
                 </li>
               ))}
             </ul>

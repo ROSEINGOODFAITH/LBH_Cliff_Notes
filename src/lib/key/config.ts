@@ -410,18 +410,18 @@ export const KEY_CONFIG = {
   apply: {
     /** DAVID'S DECISION (Dec 8 2026): the four "what you get" call-outs on the apply page. The Big Win one always shows the stamp. */
     callouts: {
-      sale: "15% paid on every sale you make",
-      pot: "Top 5 sellers split the LBH Funded Bonus pot",
-      video: "$200 per approved Ulta video",
-      bigWin: "1–3% of sale proceeds if LBH is ever sold",
+      sale: { big: "15%", small: "of every sale" },
+      pot: { big: "Top 5", small: "split the bonus pot" },
+      video: { big: "$200", small: "per Ulta video" },
+      bigWin: { big: "1–3%", small: "if LBH is sold" },
     },
     /** The block BEFORE the form. */
     longTerm: {
-      headline: "Built for the long term.",
-      line: "The Key is for creators who love to create and to sell. We're a small, self-funded brand, so we grow best together.",
-      yes: ["You've sold something to your audience before", "Your followers trust what you recommend", "You want a real, ongoing partnership"] as readonly string[],
-      no: ["Looking mostly for free product", "Still building engagement", "Content made just for content's sake (UGC)"] as readonly string[],
-      bold: "If that's you, we'd love to meet you.",
+      headline: "For creators who sell.",
+      line: "",
+      yes: ["Your audience buys what you share", "You want a real partnership"] as readonly string[],
+      no: ["Just here for free product", "UGC only"] as readonly string[],
+      bold: "",
       /** Required to submit (checked on the server too). */
       checkbox: "I'm here to grow together, not just to post.",
     },
