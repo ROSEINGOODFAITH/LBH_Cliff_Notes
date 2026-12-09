@@ -7,6 +7,9 @@ export const sourceDaily = inngest.createFunction(
   { id: "pulse-source-daily" },
   { cron: "TZ=America/Los_Angeles 0 7 * * *" },
   async ({ step }) => {
+    // DAVID'S DECISION (Dec 8 2026): Modash is no longer paid — the daily search is OFF.
+    // Set PULSE_MODASH_DAILY=on in Vercel to turn it back on.
+    if (process.env.PULSE_MODASH_DAILY !== "on") return { skipped: "modash off" };
     let inserted = 0;
     for (let page = 0; page < 20 && inserted < 300; page++) {
       const res = await step.run(`search-p${page}`, () => modashSearch(page));
