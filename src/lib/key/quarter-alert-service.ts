@@ -14,6 +14,7 @@
  * Email goes out through the existing plain-text Gmail sender, unchanged.
  */
 import { and, desc, eq, sql } from "drizzle-orm";
+import { fixedAppUrl } from "./canonical-host";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { brandConfig } from "@/lib/brand";
@@ -50,7 +51,7 @@ function gate(): AlertGate {
 
 /** The app's public address for the Back Room link: KEY_APP_URL, else Vercel's production address, else what the caller knows. */
 function publicOrigin(fallback?: string | null): string | null {
-  const fixed = process.env.KEY_APP_URL?.trim();
+  const fixed = fixedAppUrl();
   if (fixed) return fixed;
   const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   if (vercel) return `https://${vercel}`;

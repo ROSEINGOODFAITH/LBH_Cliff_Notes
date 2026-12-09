@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { primaryEmailOf } from "@/lib/clerk-email";
 import { resolveAppOrigin } from "./approval";
+import { fixedAppUrl } from "./canonical-host";
 import { clerkUserExistsVia, memberForLogin } from "./relink";
 import { findMembersByEmailForRelink, getMemberByClerkId, swapMemberClerkId, type KeyMember } from "./service";
 
@@ -69,7 +70,7 @@ export async function appOrigin(): Promise<string> {
     h = null; // no request in scope (a background job)
   }
   return resolveAppOrigin({
-    fixed: process.env.KEY_APP_URL,
+    fixed: fixedAppUrl(),
     forwardedHost: h?.get("x-forwarded-host"),
     host: h?.get("host"),
     forwardedProto: h?.get("x-forwarded-proto"),

@@ -1,7 +1,8 @@
 import { clerkClient, clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { brandConfig } from "../brand.config";
 import { isTeamEmail } from "./lib/clerk-email";
+import { canonicalRedirect } from "./lib/key/canonical-host";
 
 /**
  * Public routes — everything else requires a signed-in user.
@@ -52,7 +53,7 @@ async function isTeamUser(userId: string): Promise<boolean> {
   return team;
 }
 
-export default clerkMiddleware(async (auth, req) => {
+const clerk = clerkMiddleware(async (auth, req) => {
   if (isPublicRoute(req)) return NextResponse.next();
   const { userId } = await auth.protect();
   if (isCreatorRoute(req)) return NextResponse.next();
@@ -64,6 +65,18 @@ export default clerkMiddleware(async (auth, req) => {
   }
   return NextResponse.next();
 });
+
+/** Live pages on the old vercel.app address move to key.laurelbathhouse.com first (Clerk production only works there). */
+export default function middleware(req: NextRequest, ev: NextFetchEvent) {
+  const to = canonicalRedirect({
+    vercelEnv: process.env.VERCEL_ENV,
+    host: req.headers.get("x-forwarded-host") ?? req.headers.get("host"),
+    pathname: req.nextUrl.pathname,
+    search: req.nextUrl.search,
+  });
+  if (to) return NextResponse.redirect(to, 308);
+  return clerk(req, ev);
+}
 
 export const config = {
   matcher: [

@@ -297,7 +297,7 @@ export const KEY_CONFIG = {
      */
     useStorefrontLink: true,
     /** This app's public host: the fallback receipt link host, and where laurelbathhouse.com/r/... lands. */
-    appHost: "lbh-cliff-notes.vercel.app",
+    appHost: "key.laurelbathhouse.com",
     /** Tags on the $0 mini draft order, so the team can find them in Shopify. */
     miniDraftTags: ["the-key", "key-receipt-mini"],
   },

@@ -74,9 +74,9 @@ test("one switch falls back to the app's own host for receipt links", () => {
   assert.equal(KEY_CONFIG.receipts.useStorefrontLink, true);
   assert.equal(receiptHost(), "laurelbathhouse.com");
   const off = receiptHost({ useStorefrontLink: false, appHost: KEY_CONFIG.receipts.appHost });
-  assert.equal(off, "lbh-cliff-notes.vercel.app");
-  assert.equal(receiptLink("jules", 3, off), "https://lbh-cliff-notes.vercel.app/r/jules/3");
-  assert.equal(receiptPostLine("jules", null, off), "Bought it at Ulta? Snap your receipt → free mini 👉 lbh-cliff-notes.vercel.app/r/jules");
+  assert.equal(off, "key.laurelbathhouse.com");
+  assert.equal(receiptLink("jules", 3, off), "https://key.laurelbathhouse.com/r/jules/3");
+  assert.equal(receiptPostLine("jules", null, off), "Bought it at Ulta? Snap your receipt → free mini 👉 key.laurelbathhouse.com/r/jules");
 });
 
 /* ------------------------------------------------ the $0 mini draft order */
