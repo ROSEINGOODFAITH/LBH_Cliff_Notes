@@ -10,6 +10,7 @@ import {
   discountDeactivateRequest,
   findDisclosure,
   giftBoxDraftOrderRequest,
+  toProvinceCode,
   instagramOembedUrl,
   isRenderableImage,
   keyMockMode,
@@ -120,7 +121,7 @@ test("Shopify: gift box draft order — LBH TRAVELER GIFT BOX, free, shipped to 
   const custom = giftBoxDraftOrderRequest({ email: "jules@sample.com", shipTo, memberNo: 418, handle: "jules.wears.it" });
   const input = custom.variables.input as Record<string, any>;
   assert.equal(input.email, "jules@sample.com");
-  assert.deepEqual(input.lineItems, [{ title: "LBH TRAVELER GIFT BOX", quantity: 1, originalUnitPrice: "0.00", requiresShipping: true }]);
+  assert.deepEqual(input.lineItems, [{ title: "LBH TRAVELER GIFT BOX", quantity: 1, originalUnitPriceWithCurrency: { amount: "0.00", currencyCode: "USD" }, requiresShipping: true }]);
   assert.deepEqual(input.appliedDiscount, { title: "Creator gift", value: 100, valueType: "PERCENTAGE" });
   assert.deepEqual(input.shippingAddress, { firstName: "Jules", lastName: "Park", address1: "1234 Sample St", address2: "Apt 5", city: "Los Angeles", provinceCode: "CA", zip: "90000", countryCode: "US" });
   assert.match(input.note, /5 traveler sprays \+ 1 stick fragrance/);
@@ -132,6 +133,23 @@ test("Shopify: gift box draft order — LBH TRAVELER GIFT BOX, free, shipped to 
   assert.deepEqual(parseDraftOrder(okRes), { ok: true, id: "gid://shopify/DraftOrder/7", name: "#D7", message: "ok" });
   const errRes = { data: { draftOrderCreate: { draftOrder: null, userErrors: [{ field: ["shippingAddress"], message: "Zip is invalid" }] } } };
   assert.equal(parseDraftOrder(errRes).message, "Zip is invalid");
+});
+
+test("Shopify: gift box draft order only uses fields the current Admin schema has", () => {
+  const base = { name: "Jules Park", address1: "1 Sample St", address2: "", city: "Austin", zip: "78701", country: "US" };
+  const named = giftBoxDraftOrderRequest({ email: null, shipTo: { ...base, province: "Texas" }, memberNo: 2, handle: null });
+  const input = named.variables.input as Record<string, any>;
+  // DraftOrderLineItemInput.originalUnitPrice and MailingAddressInput.province are deprecated (hidden from the schema).
+  assert.equal(JSON.stringify(input).includes('"originalUnitPrice"'), false);
+  assert.equal("province" in input.shippingAddress, false);
+  assert.equal(input.shippingAddress.provinceCode, "TX");
+  const odd = giftBoxDraftOrderRequest({ email: null, shipTo: { ...base, province: "Somewhere" }, memberNo: 3, handle: null });
+  const oddAddr = (odd.variables.input as Record<string, any>).shippingAddress;
+  assert.equal(oddAddr.province, "Somewhere");
+  assert.equal("provinceCode" in oddAddr, false);
+  assert.equal(toProvinceCode("new  york"), "NY");
+  assert.equal(toProvinceCode(" ca "), "CA");
+  assert.equal(toProvinceCode(""), null);
 });
 
 test("Shopify: store credit request + responses", () => {

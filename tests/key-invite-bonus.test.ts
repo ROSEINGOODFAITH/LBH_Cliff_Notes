@@ -126,8 +126,14 @@ test("new customer, from the order webhook: the customer's order count, this ord
   assert.equal(newCustomerFromPayload({ customer: { orders_count: "lots" } }), null);
 });
 
-test("new customer, from Shopify (read only): this order is the customer's earliest order", () => {
-  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: "4" }), true, "first order: new, even if they ordered again since");
+test("new customer, from Shopify (read only): the lifetime order count decides, the earliest visible order only breaks a tie", () => {
+  // read_orders shows 60 days: a repeat buyer whose older orders are past 60 days looks like "earliest order = this one". The count wins.
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: "4" }), false, "older orders hidden past 60 days: still a repeat buyer");
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: 1 }), true);
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/4000", numberOfOrders: "1" }), true, "the count decides first");
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: null }), true, "no count: the earliest order breaks the tie");
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/4000" }), false, "no count, an earlier order: repeat");
+  assert.equal(newCustomerFromLookup({ orderId: "5001", firstOrderId: "gid://shopify/Order/5001", numberOfOrders: "lots" }), null, "a count it can't read: unknown");
   assert.equal(newCustomerFromLookup({ orderId: "gid://shopify/Order/5002", firstOrderId: "gid://shopify/Order/4100", numberOfOrders: "2" }), false);
   assert.equal(newCustomerFromLookup({ orderId: "5003", firstOrderId: null, numberOfOrders: "1" }), true, "no order list: the count decides");
   assert.equal(newCustomerFromLookup({ orderId: "5003", firstOrderId: null, numberOfOrders: 2 }), false);

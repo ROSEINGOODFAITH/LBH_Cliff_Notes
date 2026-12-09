@@ -70,19 +70,24 @@ export function reservedOnStorefront(word: string): boolean {
   return STOREFRONT_RESERVED_WORDS.has(word.trim().toLowerCase());
 }
 
-export type StorefrontVerdict = "free" | "key" | "taken";
+export type StorefrontVerdict = "free" | "key" | "taken" | "unknown";
 
 /**
  * What one response from laurelbathhouse.com/<word> says about the word:
- *   404                          → free
- *   302 to "/" or "/?…"          → The Key's own link (free for whoever owns it; the database decides who that is)
- *   anything else (200, 301, 302 elsewhere, 401, 403, 5xx…) → taken
+ *   404                               → free
+ *   302 to "/" or "/?…"               → The Key's own link (free for whoever owns it; the database decides who that is)
+ *   200, or 301/302/307/308 elsewhere → taken (a real page or a Shopify URL redirect)
+ *   anything else → unknown: the storefront sits behind Cloudflare, which can answer a
+ *   server request with a 403/429 challenge (cf-mitigated header) or a 5xx. That says
+ *   nothing about the word, so the static list and the redirect snapshot decide instead.
  */
-export function classifyStorefrontResponse(status: number, location: string | null | undefined): StorefrontVerdict {
+export function classifyStorefrontResponse(status: number, location: string | null | undefined, cfMitigated?: string | null): StorefrontVerdict {
+  if (cfMitigated && cfMitigated.trim()) return "unknown";
   if (status === 404) return "free";
   const loc = (location ?? "").trim();
   if (status === 302 && (loc === "/" || loc.startsWith("/?"))) return "key";
-  return "taken";
+  if (status === 200 || [301, 302, 307, 308].includes(status)) return "taken";
+  return "unknown";
 }
 
 export interface StorefrontCheckOptions {
@@ -98,7 +103,7 @@ export interface StorefrontCheckOptions {
 
 export interface StorefrontCheck {
   taken: boolean;
-  /** static = storefront's own word; live = the storefront answered; snapshot = it didn't, so the snapshot decided. */
+  /** static = storefront's own word; live = the storefront answered; snapshot = it didn't (or only with a challenge/error), so the snapshot decided. */
   source: "static" | "live" | "snapshot";
   verdict?: StorefrontVerdict;
 }
@@ -161,17 +166,24 @@ export async function checkWordOnStorefront(input: string, opts: StorefrontCheck
   const origin = (opts.origin ?? storefrontOrigin()).replace(/\/+$/, "");
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const path = `/${word}`;
+  const unreachable = (why: string): StorefrontCheck => {
+    livePausedUntil = Date.now() + LIVE_PAUSE_MS;
+    (opts.warn ?? console.warn)(`[key] storefront word check failed (${why}); using the static list and the ${URL_REDIRECT_SNAPSHOT_DATE} redirect snapshot.`);
+    return fallback();
+  };
   try {
     let res = await fetchManual(f, `${origin}${path}`, timeoutMs);
     const hop = [301, 302, 307, 308].includes(res.status) ? sameSiteHop(res.headers.get("location"), origin, path) : null;
     if (hop) res = await fetchManual(f, hop, timeoutMs);
-    const verdict = classifyStorefrontResponse(res.status, res.headers.get("location"));
+    const verdict = classifyStorefrontResponse(res.status, res.headers.get("location"), res.headers.get("cf-mitigated"));
+    if (verdict === "unknown") {
+      // A Cloudflare challenge, rate limit or server error: blocked, not taken. Same as a failed fetch.
+      const cf = res.headers.get("cf-mitigated");
+      return unreachable(`HTTP ${res.status}${cf ? `, cf-mitigated: ${cf}` : ""}`);
+    }
     return { taken: verdict === "taken", source: "live", verdict };
   } catch (err) {
-    livePausedUntil = Date.now() + LIVE_PAUSE_MS;
-    const why = err instanceof Error ? err.name : "error";
-    (opts.warn ?? console.warn)(`[key] storefront word check failed (${why}); using the static list and the ${URL_REDIRECT_SNAPSHOT_DATE} redirect snapshot.`);
-    return fallback();
+    return unreachable(err instanceof Error ? err.name : "error");
   }
 }
 

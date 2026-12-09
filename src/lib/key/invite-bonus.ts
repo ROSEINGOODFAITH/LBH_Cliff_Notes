@@ -104,18 +104,23 @@ export function newCustomerFromPayload(order: { customer?: { orders_count?: numb
 
 /**
  * The Shopify lookup's answer (adapters/shopify.ts, read only): the customer's
- * earliest order and their order count. New = this order IS their earliest
- * one (true at any time, even long after the sale); without that, an order
- * count of 1 or less, this order included. null = Shopify could not say
- * (no customer on the order, mock mode, an error).
+ * lifetime order count and their earliest VISIBLE order. The app only has
+ * read_orders, which shows the last 60 days, so "this is their earliest order"
+ * can be wrong for a repeat buyer whose older orders are past 60 days. So the
+ * lifetime count decides first: 1 or less (this order included) = new, more =
+ * repeat. Only when Shopify gives no count does the earliest-order comparison
+ * break the tie. null = Shopify could not say (no customer on the order, mock
+ * mode, an error, a count it can't read): unknown never counts as new.
  */
 export function newCustomerFromLookup(args: { orderId: string; firstOrderId?: string | null; numberOfOrders?: number | string | null; hasCustomer?: boolean }): boolean | null {
   if (args.hasCustomer === false) return null;
+  if (args.numberOfOrders != null && args.numberOfOrders !== "") {
+    const count = Number(args.numberOfOrders);
+    return Number.isFinite(count) && count >= 0 ? count <= 1 : null;
+  }
   const tail = (id: string | null | undefined) => (id ? String(id).split("/").pop() ?? null : null);
   if (args.firstOrderId) return tail(args.firstOrderId) === tail(args.orderId);
-  if (args.numberOfOrders == null || args.numberOfOrders === "") return null;
-  const count = Number(args.numberOfOrders);
-  return Number.isFinite(count) && count >= 0 ? count <= 1 : null;
+  return null;
 }
 
 /* --------------------------------------------------- the qualifying sale */

@@ -21,7 +21,7 @@ import { validateVanity, vanityCandidates } from "../src/lib/key/vanity";
 beforeEach(() => resetStorefrontCheck());
 
 /** A fake fetch: each path answers with a status and an optional Location. */
-function fakeFetch(answers: Record<string, { status: number; location?: string } | "throw" | "timeout">, seen: string[] = []): typeof fetch {
+function fakeFetch(answers: Record<string, { status: number; location?: string; cf?: string } | "throw" | "timeout">, seen: string[] = []): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     seen.push(url.toString());
@@ -36,6 +36,7 @@ function fakeFetch(answers: Record<string, { status: number; location?: string }
     }
     const headers = new Headers();
     if (a.location) headers.set("location", a.location);
+    if (a.cf) headers.set("cf-mitigated", a.cf);
     return new Response(null, { status: a.status, headers });
   }) as typeof fetch;
 }
@@ -71,7 +72,7 @@ test("snapshot: lowercased single words, letters only", () => {
   for (const w of URL_REDIRECT_SNAPSHOT) assert.match(w, /^[a-z]+$/);
 });
 
-test("classifier: 404 free, 302 to / is The Key, everything else taken", () => {
+test("classifier: 404 free, 302 to / is The Key, 200 and redirects elsewhere taken, the rest unknown", () => {
   assert.equal(classifyStorefrontResponse(404, null), "free");
   assert.equal(classifyStorefrontResponse(302, "/"), "key");
   assert.equal(classifyStorefrontResponse(302, "/?utm_source=x"), "key");
@@ -80,8 +81,14 @@ test("classifier: 404 free, 302 to / is The Key, everything else taken", () => {
   assert.equal(classifyStorefrontResponse(302, "/collections/all"), "taken");
   assert.equal(classifyStorefrontResponse(302, "https://www.example.com/"), "taken");
   assert.equal(classifyStorefrontResponse(200, null), "taken");
-  assert.equal(classifyStorefrontResponse(401, null), "taken");
-  assert.equal(classifyStorefrontResponse(403, null), "taken");
+  assert.equal(classifyStorefrontResponse(308, "/pages/x"), "taken");
+  // Cloudflare in front of the storefront: a challenge, a rate limit or a server error says nothing about the word.
+  assert.equal(classifyStorefrontResponse(403, null), "unknown");
+  assert.equal(classifyStorefrontResponse(429, null), "unknown");
+  assert.equal(classifyStorefrontResponse(503, null), "unknown");
+  assert.equal(classifyStorefrontResponse(401, null), "unknown");
+  assert.equal(classifyStorefrontResponse(200, null, "challenge"), "unknown");
+  assert.equal(classifyStorefrontResponse(404, null, ""), "free");
 });
 
 test("live check: 404 free, 301 taken, 200 taken, 302 to / free", async () => {
@@ -193,4 +200,21 @@ test("mock mode (tests, KEY_MOCK=1): no network without an injected fetch", asyn
     if (keep.mock === undefined) delete process.env.KEY_MOCK;
     else process.env.KEY_MOCK = keep.mock;
   }
+});
+
+test("Cloudflare blocks the check (403/429/5xx/challenge): unknown, so the snapshot decides, a warning is logged, and the clash list doesn't flag everyone", async () => {
+  for (const blocked of [{ status: 403 }, { status: 429 }, { status: 503 }, { status: 200, cf: "challenge" }]) {
+    resetStorefrontCheck();
+    const warnings: string[] = [];
+    const snapWord = [...URL_REDIRECT_SNAPSHOT][0];
+    const f = fakeFetch({ "/brandnewword": blocked, [`/${snapWord}`]: blocked, "/otherfresh": blocked });
+    const opts = { fetch: f, origin: "https://www.example.com", warn: (m: string) => warnings.push(m) };
+    assert.deepEqual(await checkWordOnStorefront("brandnewword", opts), { taken: false, source: "snapshot" }, JSON.stringify(blocked));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /storefront word check failed \(HTTP/);
+    resetStorefrontCheck();
+    // The Back Room warning: only the snapshot's words are flagged, not every member.
+    assert.deepEqual(await wordsTakenOnStorefront(["brandnewword", snapWord, "otherfresh"], opts), [snapWord]);
+  }
+  resetStorefrontCheck();
 });
