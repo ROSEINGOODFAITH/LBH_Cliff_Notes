@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
-import { IconAt, IconBag, IconBanknote, IconBottle, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, IconReceipt, KeyIconDefs } from "@/components/key/key-icons";
+import { IconAt, IconBag, IconBanknote, IconBottle, IconCamera, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, IconReceipt, KeyIconDefs } from "@/components/key/key-icons";
 import { ReceiptLinkPanel } from "@/components/key/receipt-link";
 import { qrSvg } from "@/lib/key/qr";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
@@ -14,6 +14,7 @@ import { requireKeyMember } from "@/lib/key/session";
 import { getMonthScents, getPath, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
 import { CopyButton } from "@/components/key/key-client";
 import { GuideIcon } from "@/components/key/guide-icons";
+import { FIRST_BRIEF } from "@/lib/key/briefs";
 import { displayLink, fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { claimVipBoxAction, pickScentAction, saveCardAction } from "../actions";
@@ -385,9 +386,19 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             {rest.map((r) => r.node)}
           </section>
         )}
-        {/* The "What not to do" guide: a link row in the same style as the rows above. */}
-        <section aria-label="The guide" className="c-group">
-          <Link href="/key/guide?from=card" className="k-plain flex items-center" style={{ gap: 12, minHeight: 66, padding: "4px 0" }}>
+        {/* The first brief and the "What not to do" guide: link rows in the same style as the rows above. */}
+        <section aria-label="The brief and the guide" className="c-group">
+          <Link href="/key/brief" className="k-plain flex items-center" style={{ gap: 12, minHeight: 66, padding: "4px 0" }}>
+            <span className="h-orb c-orb">
+              <IconCamera label="Your first brief" quiet size={20} />
+            </span>
+            <span className="c-text">
+              <span className="c-label">Your first brief</span>
+              <span className="c-val">{FIRST_BRIEF.title}</span>
+            </span>
+            <IconChevron label="Open the brief" quiet size={18} tone="current" style={{ color: "#8a6420", transform: "rotate(-90deg)" }} />
+          </Link>
+          <Link href="/key/guide?from=card" className="k-plain flex items-center" style={{ gap: 12, minHeight: 66, padding: "4px 0", borderTop: "1px solid var(--k-line-2)" }}>
             <span className="h-orb c-orb">
               <GuideIcon name="book" size={20} />
             </span>

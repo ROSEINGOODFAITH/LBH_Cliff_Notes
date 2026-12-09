@@ -41,12 +41,16 @@ export async function getMemberForUser(user: KeyUser): Promise<KeyMember | null>
   });
 }
 
-/** Creator pages: signed in + a finished member record, else route to onboarding. */
-export async function requireKeyMember(): Promise<{ user: KeyUser; member: KeyMember }> {
+/**
+ * Creator pages: signed in + a finished member record, else route to onboarding.
+ * `allowOnboarding` lets a member who is still in onboarding through (the brief,
+ * linked from onboarding's last step); without a member record it still routes to onboarding.
+ */
+export async function requireKeyMember(opts?: { allowOnboarding?: boolean }): Promise<{ user: KeyUser; member: KeyMember }> {
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
   const member = await getMemberForUser(user);
-  if (!member || member.status === "onboarding") redirect("/key/onboarding");
+  if (!member || (member.status === "onboarding" && !opts?.allowOnboarding)) redirect("/key/onboarding");
   if (member.status === "removed") redirect("/key/apply");
   return { user, member };
 }

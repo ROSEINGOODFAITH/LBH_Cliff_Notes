@@ -84,6 +84,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <div style={{ color: "#1a1714" }}>
             <PathStops state={path} scentImage={picked?.image} />
           </div>
+          <Link href="/key/brief" className="k-u flex items-center justify-center" style={{ minHeight: 44, marginTop: -6, fontSize: 14, fontWeight: 600, color: "#8a6420" }}>
+            Read your first brief
+          </Link>
           {/* The invite offer, folded into the last step so onboarding stays four steps. Not for a trial member: no Keys to give until the VIP List. */}
           {inviteOfferLive() && member.vip !== false && <InviteOfferCard copy={inviteBonusCopy()} />}
           <div className="flex items-center justify-between" style={{ gap: 10, fontSize: 13, color: "#4f4840" }}>

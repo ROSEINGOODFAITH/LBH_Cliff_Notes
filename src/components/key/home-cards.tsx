@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Avatar, BigWinStamp, GoldKey, RankKey } from "./key-ui";
-import { IconBanknote, IconBottle, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy } from "./key-icons";
+import { IconBanknote, IconBottle, IconCamera, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { potRateLabel } from "@/lib/key/bonus";
 import { keyDay } from "@/lib/key/time";
@@ -253,6 +253,28 @@ export function LoungeRow({ count, alert, faces, latest }: { count: number; aler
         </span>
       </span>
       <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#8a6420" }} />
+    </Link>
+  );
+}
+
+/* ---------------------------------------------------------------- the brief */
+
+/** "Your first brief": one line and "Read the brief →", in the Lounge row's style. Evergreen; it opens /key/brief. */
+export function BriefRow({ title }: { title: string }) {
+  return (
+    <Link href="/key/brief" id="h-brief" className="k-plain flex items-center" style={{ gap: 12, minHeight: 68, padding: "12px 14px 12px 16px", background: "#ece6dc", color: "#1a1714", borderRadius: 20 }}>
+      <span className="h-orb" style={{ width: 44, height: 44, boxShadow: "none" }}>
+        <IconCamera label="Your first brief" size={22} />
+      </span>
+      <span className="flex flex-1 flex-col" style={{ gap: 3, minWidth: 0 }}>
+        <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
+          Your first brief
+        </span>
+        <b className="k-ser k-it" style={{ fontSize: 21, lineHeight: "24px", fontWeight: 400 }}>
+          {title}
+        </b>
+        <span style={{ fontSize: 13, fontWeight: 600, color: "#8a6420" }}>Read the brief →</span>
+      </span>
     </Link>
   );
 }
