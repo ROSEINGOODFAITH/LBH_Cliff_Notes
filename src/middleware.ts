@@ -1,6 +1,7 @@
 import { clerkClient, clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { brandConfig } from "../brand.config";
+import { isTeamEmail } from "./lib/clerk-email";
 
 /**
  * Public routes — everything else requires a signed-in user.
@@ -34,7 +35,6 @@ const isPublicRoute = createRouteMatcher([
  */
 const isCreatorRoute = createRouteMatcher(["/key", "/key/(.*)", "/r/(.*)", "/not-authorized"]);
 
-const TEAM = new Set(brandConfig.teamEmails.map((e) => e.toLowerCase()));
 const teamCache = new Map<string, { team: boolean; at: number }>();
 const CACHE_MS = 5 * 60_000;
 
@@ -43,9 +43,8 @@ async function isTeamUser(userId: string): Promise<boolean> {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.team;
   let team = false;
   try {
-    const user = await (await clerkClient()).users.getUser(userId);
-    const email = user.primaryEmailAddress?.emailAddress?.toLowerCase() ?? (user.emailAddresses[0]?.emailAddress ?? "").toLowerCase();
-    team = Boolean(email && TEAM.has(email));
+    // By verified primary email, never by Clerk user id (ids change when the Clerk instance changes).
+    team = isTeamEmail(await (await clerkClient()).users.getUser(userId), brandConfig.teamEmails);
   } catch {
     team = false;
   }

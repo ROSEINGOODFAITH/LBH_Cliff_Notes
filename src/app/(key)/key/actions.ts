@@ -7,7 +7,7 @@ import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
-import { appOrigin, getKeyUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
+import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
 import { applyStorageKey, loungeStorageKey, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
@@ -116,7 +116,7 @@ export async function applyAction(fd: FormData) {
 async function onboardingMember() {
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
-  let member = await getMemberByClerkId(user.userId);
+  let member = await getMemberForUser(user);
   if (!member) {
     const token = (await cookies()).get(INVITE_COOKIE)?.value;
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");

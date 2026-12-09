@@ -4,8 +4,8 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { bigWinWhatIf, compactDollars, pctLabel } from "@/lib/key/bigwin";
 import { potRateLabel } from "@/lib/key/bonus";
 import { pathCopy, scentOffered } from "@/lib/key/path";
-import { getKeyUser } from "@/lib/key/session";
-import { getMemberByClerkId, getShipRequests, mainLink } from "@/lib/key/service";
+import { getKeyUser, getMemberForUser } from "@/lib/key/session";
+import { getShipRequests, mainLink } from "@/lib/key/service";
 import { memberRates, rateLabel } from "@/lib/key/rates";
 import { shopperOfferLabel } from "@/lib/key/prebuilt";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -35,7 +35,7 @@ function Row({ title, children, first, id }: { title: string; children: ReactNod
  */
 export default async function DetailsPage() {
   const user = await getKeyUser();
-  const member = user ? await getMemberByClerkId(user.userId) : null;
+  const member = user ? await getMemberForUser(user) : null;
   const isMember = Boolean(member && member.status === "active");
   const lounge = isMember ? await loungeUnread(member!) : { count: 0 };
   // A member sees their own rates here (the standard ones unless the team set theirs). Everyone else sees the standard rates.

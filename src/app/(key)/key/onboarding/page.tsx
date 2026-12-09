@@ -10,7 +10,7 @@ import { pctLabel } from "@/lib/key/bigwin";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
 import { memberSeedFromApplication, onboardingHandleFields, onboardingSteps } from "@/lib/key/approval";
-import { getKeyUser, INVITE_COOKIE } from "@/lib/key/session";
+import { getKeyUser, getMemberForUser, INVITE_COOKIE } from "@/lib/key/session";
 import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getMemberByClerkId, getMonthScents, getPath, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
 import { findMonthScent, scentReachOut } from "@/lib/key/path";
 import { displayLink, fullLink } from "@/lib/key/vanity";
@@ -34,7 +34,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
-  let member = await getMemberByClerkId(user.userId);
+  let member = await getMemberForUser(user);
   if (member && member.status !== "onboarding") redirect("/key");
   let inviteToken: string | null = null;
   if (!member) {

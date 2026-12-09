@@ -54,6 +54,25 @@ export async function getMemberByClerkId(clerkUserId: string): Promise<KeyMember
   return m ?? null;
 }
 
+/** Clerk relink (src/lib/key/relink.ts): up to two members with this email, case-insensitive. */
+export async function findMembersByEmailForRelink(email: string): Promise<Array<{ id: string; clerkUserId: string | null }>> {
+  return db
+    .select({ id: keyMembers.id, clerkUserId: keyMembers.clerkUserId })
+    .from(keyMembers)
+    .where(sql`lower(trim(${keyMembers.email})) = ${email.trim().toLowerCase()}`)
+    .limit(2);
+}
+
+/** Clerk relink: the single guarded swap. Moves the row only if its Clerk id is still the one we checked. */
+export async function swapMemberClerkId(memberId: string, oldClerkUserId: string | null, newClerkUserId: string): Promise<boolean> {
+  const moved = await db
+    .update(keyMembers)
+    .set({ clerkUserId: newClerkUserId })
+    .where(and(eq(keyMembers.id, memberId), sql`${keyMembers.clerkUserId} is not distinct from ${oldClerkUserId}::text`))
+    .returning({ id: keyMembers.id });
+  return moved.length === 1;
+}
+
 export async function getMemberByVanity(word: string): Promise<KeyMember | null> {
   const [m] = await db.select().from(keyMembers).where(eq(keyMembers.vanity, word.toLowerCase())).limit(1);
   return m ?? null;

@@ -4,8 +4,7 @@ import { BackLink, Cap, KeyShell, heroGradient } from "@/components/key/key-ui";
 import { CopyButton } from "@/components/key/key-client";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
 import { GUIDE } from "@/lib/key/guide";
-import { getKeyUser } from "@/lib/key/session";
-import { getMemberByClerkId } from "@/lib/key/service";
+import { getKeyUser, getMemberForUser } from "@/lib/key/session";
 import { loungeUnread } from "@/lib/key/lounge-service";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +38,7 @@ export default async function GuidePage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
-  const member = await getMemberByClerkId(user.userId);
+  const member = await getMemberForUser(user);
   const isMember = Boolean(member && member.status !== "onboarding" && member.status !== "removed");
   const lounge = isMember ? await loungeUnread(member!) : { count: 0 };
   const back = isMember ? BACK[sp.from ?? ""] ?? { href: "/key", label: "Back to Home" } : { href: "/key/onboarding?step=4", label: "Back to your path" };
