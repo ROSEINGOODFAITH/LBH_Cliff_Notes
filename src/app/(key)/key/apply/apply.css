@@ -14,3 +14,11 @@
 .key-app .f-agree { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border-radius: 16px; border: 1.5px solid #1a1714; font-size: 16px; line-height: 21px; font-weight: 600; color: #1a1714; cursor: pointer; background: #f4efe7; }
 .key-app .f-agree:has(input:checked) { border-color: #8a6420; box-shadow: 0 0 0 3px rgba(212,170,90,.3); }
 .key-app .f-code { font-family: "Geist Mono", monospace; font-size: 24px; letter-spacing: .08em; color: #e6c780; overflow-wrap: anywhere; }
+
+/* The trial screen: three numbered steps, buy first, then sell. */
+.key-app .t-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.key-app .t-step { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: #f4efe7; border: 1px solid #c9bfae; color: #1a1714; }
+.key-app .t-step-dark { background: #0b0a09; border: 1.5px solid #5a4a2c; color: #f2e8d5; }
+.key-app .t-step-h { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 18px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.key-app .t-step-n { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 999px; border: 1.5px solid #b08a3e; color: #b08a3e; font-family: "Instrument Serif", serif; font-style: italic; font-size: 20px; line-height: 1; letter-spacing: 0; text-transform: none; }
+.key-app .t-pill-wrap { flex-direction: column; white-space: normal; text-align: center; height: auto; min-height: 56px; padding-top: 12px; padding-bottom: 12px; line-height: 20px; }

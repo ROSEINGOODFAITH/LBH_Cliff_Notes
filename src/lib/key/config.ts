@@ -436,12 +436,19 @@ export const KEY_CONFIG = {
     /** All three skipped: the trial screen (C). */
     trial: {
       headline: "You're in the trial!",
+      /** The trial screen is three numbered steps, in order (David, Dec 9 2026): buy first, then sell. */
+      stepsIntro: "Three steps to prove you can sell.",
+      step1: "Order your bottle",
+      step1Why: "Know it before you sell it.",
       codeTitle: "$39 off your first bottle.",
+      step2: "Start selling",
+      step3: "Make a sale within 30 days",
       vipLine: "Make a sale within 30 days and you're on the VIP List — every future drop sent to you free.",
+      step3Line: "You're on the VIP List — every future drop sent to you free.",
       note: "No free scent or VIP box until your first sale.",
       shopButton: "Shop now",
-      accountButton: "Get your link",
-      accountLine: "Set up your account to get your own link and code. You earn on every sale like any member.",
+      accountButton: "Get your commission link and code: earn 15%",
+      accountLine: "Your own link and code. Every bottle sold through them pays you 15%.",
       codeMissing: "Your code is on its way by email.",
       benefitsTitle: "What members get",
     },

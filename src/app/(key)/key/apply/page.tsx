@@ -264,6 +264,21 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
  * with Shop now (code already applied), the VIP List line, the link to set up
  * their account, then what every member gets (The Big Win stamped).
  */
+/** A trial step's number and title: a gold serif numeral, then the step in plain words. */
+function TrialStepHead({ n, title, dark = false }: { n: number; title: string; dark?: boolean }) {
+  return (
+    <span className="t-step-h" style={{ color: dark ? "#f2e8d5" : "#1a1714" }}>
+      <span className="t-step-n" aria-hidden="true">
+        {n}
+      </span>
+      <span>
+        <span className="k-sr">Step {n}: </span>
+        {title}
+      </span>
+    </span>
+  );
+}
+
 function TrialScreen({ code, token }: { code: string | null; token: string }) {
   const t = KEY_CONFIG.apply.trial;
   return (
@@ -277,36 +292,48 @@ function TrialScreen({ code, token }: { code: string | null; token: string }) {
         <h1 className="k-ser text-center" style={{ fontSize: 46, lineHeight: "46px" }}>
           You&apos;re in <span className="k-it">the trial!</span>
         </h1>
-        <section aria-label="Your first bottle" className="flex flex-col" style={{ gap: 12, padding: 16, borderRadius: 20, background: "#0b0a09", border: "1.5px solid #5a4a2c" }}>
-          <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
-          {code ? (
-            <>
-              <span className="flex flex-col" style={{ gap: 2 }}>
-                <span className="k-cap" style={{ color: "#b3a998" }}>
-                  Your code · one use
+        <p className="text-center" style={{ fontSize: 15, lineHeight: "20px", color: "#cfc5b4", marginTop: -6 }}>
+          {t.stepsIntro}
+        </p>
+        <ol className="t-steps" aria-label={t.stepsIntro}>
+          <li className="t-step t-step-dark">
+            <TrialStepHead n={1} title={t.step1} dark />
+            <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
+            {code ? (
+              <>
+                <span className="flex flex-col" style={{ gap: 2 }}>
+                  <span className="k-cap" style={{ color: "#b3a998" }}>
+                    Your code · one use
+                  </span>
+                  <span className="f-code">{code}</span>
                 </span>
-                <span className="f-code">{code}</span>
-              </span>
-              <a className="k-pill k-gold k-pill-gold" href={trialShopUrl(code)}>
-                {t.shopButton}
-              </a>
-            </>
-          ) : (
-            <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
-          )}
-        </section>
-        <div className="flex flex-col" style={{ gap: 4, color: "#1a1714" }}>
-          <p style={{ fontSize: 16, lineHeight: "22px", fontWeight: 600 }}>{t.vipLine}</p>
-          <p style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{t.note}</p>
-        </div>
-        <div className="flex flex-col" style={{ gap: 6, color: "#1a1714" }}>
-          <Link href={`/key/i/${token}`} className="k-pill">
-            {t.accountButton}
-          </Link>
-          <span className="text-center" style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>
-            {t.accountLine}
-          </span>
-        </div>
+                <a className="k-pill k-gold k-pill-gold" href={trialShopUrl(code)}>
+                  {t.shopButton}
+                </a>
+              </>
+            ) : (
+              <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
+            )}
+            <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>{t.step1Why}</span>
+          </li>
+          <li className="t-step">
+            <TrialStepHead n={2} title={t.step2} />
+            <Link href={`/key/i/${token}`} className="k-pill t-pill-wrap">
+              {/* "Get your commission link and code: earn 15%" breaks after the colon on a phone. */}
+              {t.accountButton.split(/(?<=:) /).map((part, i) => (
+                <span key={i} className="block">
+                  {part}
+                </span>
+              ))}
+            </Link>
+            <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{t.accountLine}</span>
+          </li>
+          <li className="t-step">
+            <TrialStepHead n={3} title={t.step3} />
+            <span style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600 }}>{t.step3Line}</span>
+            <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>{t.note}</span>
+          </li>
+        </ol>
         <div style={{ color: "#1a1714" }}>
           <MemberBenefits />
         </div>

@@ -212,10 +212,11 @@ export function buildTrialEmail(args: { code: string | null; shopUrl: string | n
   const t = KEY_CONFIG.apply.trial;
   const lines = [
     t.headline,
-    args.code ? `${t.codeTitle} Your code: ${args.code}${args.codeEndsAt ? ` (works once, for this email, until ${args.codeEndsAt.toISOString().slice(0, 10)})` : ""}.` : t.codeMissing,
+    t.stepsIntro,
+    `Step 1: ${t.step1}. ` + (args.code ? `${t.codeTitle} Your code: ${args.code}${args.codeEndsAt ? ` (works once, for this email, until ${args.codeEndsAt.toISOString().slice(0, 10)})` : ""}.` : t.codeMissing),
     ...(args.shopUrl ? [`${t.shopButton}: ${args.shopUrl}`] : []),
-    t.vipLine,
-    `${t.accountLine} ${args.accountUrl}`,
+    `Step 2: ${t.accountButton}. ${t.accountLine} ${args.accountUrl}`,
+    `Step 3: ${t.step3}. ${t.step3Line} ${t.note}`,
     "Laurel Bath House",
   ];
   return { subject: "You're in the trial. $39 off your first bottle inside.", text: lines.join("\n\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") };
