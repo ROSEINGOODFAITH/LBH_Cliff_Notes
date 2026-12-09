@@ -93,7 +93,7 @@ test("the 50% code: random, one use, their email only, 30 days, and the Shop now
   const c = trialCode("TRIAL", Buffer.from([0, 1, 2, 3, 4, 5]));
   assert.equal(c, "TRIAL-ABCDEF");
   assert.match(trialCode(), /^TRIAL-[A-HJ-NP-Z2-9]{6}$/);
-  assert.equal(trialShopUrl("TRIAL-ABCDEF"), "https://laurelbathhouse.com/discount/TRIAL-ABCDEF?redirect=%2Fcollections%2Fall");
+  assert.equal(trialShopUrl("TRIAL-ABCDEF"), "https://laurelbathhouse.com/discount/TRIAL-ABCDEF?redirect=%2Fcollections%2Ffull-size-bottles");
 
   const start = new Date("2026-12-10T18:00:00Z");
   const req = trialDiscountCreateRequest({ code: c, email: "a@example.com", percentOff: 0.5, startsAt: start, endsAt: new Date(start.getTime() + 30 * DAY), collectionId: "gid://shopify/Collection/1" }, "gid://shopify/Customer/7");

@@ -218,5 +218,5 @@ export function buildTrialEmail(args: { code: string | null; shopUrl: string | n
     `${t.accountLine} ${args.accountUrl}`,
     "Laurel Bath House",
   ];
-  return { subject: "You're in the trial. Your 50% bottle is inside.", text: lines.join("\n\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") };
+  return { subject: "You're in the trial. $39 off your first bottle inside.", text: lines.join("\n\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") };
 }

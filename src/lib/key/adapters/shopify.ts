@@ -151,6 +151,8 @@ export interface TrialDiscountInput {
   endsAt: Date;
   /** Shopify collection GID the code is limited to (the full-size bottles); null = any product. */
   collectionId?: string | null;
+  /** Fixed amount off one item, in cents. When set it wins over percentOff. */
+  amountOffCents?: number | null;
 }
 
 /**
@@ -173,7 +175,10 @@ export function trialDiscountCreateRequest(d: TrialDiscountInput, customerId: st
         startsAt: d.startsAt.toISOString(),
         endsAt: d.endsAt.toISOString(),
         customerSelection: customerId ? { customers: { add: [customerId] } } : { all: true },
-        customerGets: { value: { percentage: d.percentOff }, items: d.collectionId ? { collections: { add: [d.collectionId] } } : { all: true } },
+        // DAVID'S DECISION (Dec 8 2026): a fixed amount off ONE bottle (appliesOnEachItem false = once per order), not a % off the whole cart.
+        customerGets: d.amountOffCents
+          ? { value: { discountAmount: { amount: (d.amountOffCents / 100).toFixed(2), appliesOnEachItem: false } }, items: d.collectionId ? { collections: { add: [d.collectionId] } } : { all: true } }
+          : { value: { percentage: d.percentOff }, items: d.collectionId ? { collections: { add: [d.collectionId] } } : { all: true } },
         usageLimit: 1,
         appliesOncePerCustomer: true,
         combinesWith: { shippingDiscounts: true, orderDiscounts: false, productDiscounts: false },

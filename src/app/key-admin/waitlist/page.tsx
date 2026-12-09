@@ -112,7 +112,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                     {w.status === "trial" ? (
                       <div className="flex flex-col items-end" style={{ gap: 4, fontSize: 12 }}>
                         <span className="a-tag">Trial · skipped all proof</span>
-                        <span className="a-mute k-mono">{w.trialCode ?? "no 50% code"}</span>
+                        <span className="a-mute k-mono">{w.trialCode ?? "no trial code"}</span>
                         {w.trialCodeNote && <span className="a-warn" style={{ maxWidth: 220, textAlign: "right" }}>{w.trialCodeNote}</span>}
                         <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
                       </div>

@@ -411,10 +411,10 @@ export const KEY_CONFIG = {
     /** The block BEFORE the form. */
     longTerm: {
       headline: "Built for the long term.",
-      line: "The Key is for creators who can create AND sell product. We're a small, self-funded brand and can't afford a one-way deal.",
-      yes: ["You know you've been able to sell before", "Your audience buys what you recommend", "You want a real partnership"] as readonly string[],
-      no: ["Free PR or free product", "Low engagement", "Content that doesn't turn into sales"] as readonly string[],
-      bold: "We don't want UGC.",
+      line: "The Key is for creators who love to create and to sell. We're a small, self-funded brand, so we grow best together.",
+      yes: ["You've sold something to your audience before", "Your followers trust what you recommend", "You want a real, ongoing partnership"] as readonly string[],
+      no: ["Looking mostly for free product", "Still building engagement", "Content made just for content's sake (UGC)"] as readonly string[],
+      bold: "If that's you, we'd love to meet you.",
       /** Required to submit (checked on the server too). */
       checkbox: "I'm here to grow together, not just to post.",
     },
@@ -428,7 +428,7 @@ export const KEY_CONFIG = {
     /** All three skipped: the trial screen (C). */
     trial: {
       headline: "You're in the trial!",
-      codeTitle: "Your first bottle, 50% off.",
+      codeTitle: "$39 off your first bottle.",
       vipLine: "Make a sale within 30 days and you're on the VIP List — every future drop sent to you free.",
       note: "No free scent or VIP box until your first sale.",
       shopButton: "Shop now",
@@ -448,6 +448,8 @@ export const KEY_CONFIG = {
    */
   trial: {
     percentOff: 0.5,
+    /** DAVID'S DECISION (Dec 8 2026): $39 off ONE full-size bottle (half of $78), once per order. Wins over percentOff. */
+    amountOffCents: 3_900,
     /** The 50% code stops working this many days after it is made. */
     codeDays: 30,
     /** A credited sale within this many days of joining puts a trial member on the VIP List. */
@@ -458,9 +460,9 @@ export const KEY_CONFIG = {
      * TODO(David): set it to the full-size bottles collection. null = the code
      * works on any product. Either way it is one use, for their email only.
      */
-    bottleCollectionId: null as string | null,
+    bottleCollectionId: "gid://shopify/Collection/659958464821" as string | null, // "Full Size Bottles" (handle full-size-bottles), read Dec 8 2026
     /** Where "Shop now" lands, with the code already applied: laurelbathhouse.com/discount/CODE?redirect=… */
-    shopPath: "/collections/all",
+    shopPath: "/collections/full-size-bottles",
     /** Safety valve: at most this many trial codes a day (Pacific). Past it, all-skipped applicants join the normal waitlist. 0 = no cap. */
     maxPerDay: 25,
   },

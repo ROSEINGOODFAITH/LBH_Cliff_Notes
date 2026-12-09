@@ -108,7 +108,7 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
 
   const code = trialCode();
   const endsAt = trialCodeEndsAt(deps.now);
-  const made = await deps.shopify.createTrialDiscount({ code, email: row.email, name: row.name, percentOff: KEY_CONFIG.trial.percentOff, startsAt: deps.now, endsAt, collectionId: KEY_CONFIG.trial.bottleCollectionId });
+  const made = await deps.shopify.createTrialDiscount({ code, email: row.email, name: row.name, percentOff: KEY_CONFIG.trial.percentOff, amountOffCents: KEY_CONFIG.trial.amountOffCents, startsAt: deps.now, endsAt, collectionId: KEY_CONFIG.trial.bottleCollectionId });
   const ok = made.ok;
   await db
     .update(keyWaitlist)
