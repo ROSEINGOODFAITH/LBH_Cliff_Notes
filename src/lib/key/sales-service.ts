@@ -192,7 +192,8 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
     .returning({ id: keyAttributedOrders.id });
   if (!inserted.length) return { status: "duplicate", memberId: member.id };
   if (match.status === "held") return { status: "held", memberId: member.id };
-  await announceSale(member.id, bottles);
+  // The sale's own time picks the quarter the rank shout-out is about (a late webhook must not rank it in the next quarter).
+  await announceSale(member.id, bottles, orderedAt);
   await promoteTrialIfEarned(member.id).catch(() => false); // a trial member's first sale: onto the VIP List
   return { status: "recorded", memberId: member.id };
 }
@@ -302,7 +303,7 @@ export async function reviewHeldSale(id: string, approve: boolean, by: string, n
       .select({ b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` })
       .from(keyAttributedOrders)
       .where(and(eq(keyAttributedOrders.status, "credited"), sale.shopifyOrderId ? eq(keyAttributedOrders.shopifyOrderId, sale.shopifyOrderId) : eq(keyAttributedOrders.id, sale.id)));
-    await announceSale(sale.memberId, n(net?.b));
+    await announceSale(sale.memberId, n(net?.b), sale.orderedAt);
     const heldForPause = ((sale.holdReasons ?? []) as HoldReason[]).some((r) => r.kind === "paused");
     const unpaused = heldForPause ? await unpauseMember(sale.memberId, now).catch(() => false) : false;
     await promoteTrialIfEarned(sale.memberId, now, mailer).catch(() => false);
@@ -488,6 +489,7 @@ export async function approveReceipt(id: string, reviewer: string, auto = false,
   const ship = (r.shipTo ?? null) as { name?: string | null; address1?: string | null; address2?: string | null; zip?: string | null } | null;
   const flags = creator ? buyerFlags({ email: r.shopperEmail, name: ship?.name ?? null, address: ship }, creator as Person, (inviter ?? null) as Person | null) : null;
   const when = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00Z`) : r.createdAt;
+  const orderedAt = Number.isNaN(when.getTime()) || when.getTime() < r.createdAt.getTime() - 60 * DAY ? r.createdAt : new Date(Math.max(when.getTime(), r.createdAt.getTime()));
   const inserted = await db
     .insert(keyAttributedOrders)
     .values({
@@ -502,13 +504,13 @@ export async function approveReceipt(id: string, reviewer: string, auto = false,
       netCents: net,
       bottles,
       commissionCents: memberCommissionCents(net, "ulta_receipt", creator),
-      // The 3-day hold runs from approval, not from the purchase date on the receipt.
-      orderedAt: Number.isNaN(when.getTime()) || when.getTime() < r.createdAt.getTime() - 60 * DAY ? r.createdAt : new Date(Math.max(when.getTime(), r.createdAt.getTime())),
+      // The 3-day hold runs from when the shopper sent the receipt (never earlier), not from the purchase date on it.
+      orderedAt,
     })
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
   if (inserted.length) {
-    await announceSale(r.memberId, bottles);
+    await announceSale(r.memberId, bottles, orderedAt);
     await promoteTrialIfEarned(r.memberId).catch(() => false);
   }
   // The shopper's free mini: a $0 claim link by email (older receipts with an address are shipped by hand).

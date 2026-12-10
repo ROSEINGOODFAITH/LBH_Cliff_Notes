@@ -569,3 +569,27 @@ test("13 · the quarter's pot is approved after it ends; a refund of a sale that
   // Posts header (All) still equals Home.
   assert.equal(after.overview.header.all.cashCents, after.earnings.totalCents);
 });
+
+test("14 · banners and the rest of the House for an approved member with sales: no trial line, no 'You made it', never paused, the Lounge named her rank, Big Win counts", { skip }, async () => {
+  const fp = require("../src/lib/key/filter") as typeof import("../src/lib/key/filter");
+  const m = (await svc.getMemberById(remyId))!;
+  assert.equal(m.vip, true);
+  assert.notEqual(m.vipSource, "first_sale", "her first sale did not re-award the VIP List (she was on it from approval)");
+  assert.equal(fp.showVipCelebration(m, at(1)), false, "no 'You made it' banner for an approved member");
+  assert.equal(!m.vip && m.trialStartedAt ? fp.daysLeftForVip(m, at(1)) : 0, 0, "no trial line");
+  assert.equal(m.status, "active");
+  // Day 31 and later: the daily job never pauses a member who sold.
+  const mail = { live: true, sent: 0, async send() { this.sent++; return { sent: true, ref: "x" }; } };
+  const run = await filter.runUseItOrLoseIt(at(40), mail as never);
+  assert.equal(run.paused.includes(remyId), false);
+  assert.equal(mail.sent, 0);
+  // Keys: an approved member has her 3 and the invite offer shows (not paused, on the VIP List).
+  assert.equal(m.keysAvailable, 3);
+  // The Lounge: her first sale moved her to No. 1 (a system post), and no post shows anyone's dollars.
+  const lounge = await db.select().from(s.keyLoungePosts);
+  assert.ok(lounge.some((p: { systemType: string | null; body: string }) => p.systemType === "rank_change" && p.body.startsWith("@remy just moved up to No. 1")));
+  assert.equal(lounge.some((p: { body: string }) => /\$\d/.test(p.body)), false);
+  // The Big Win screen: her bottles and the army's, the same counts as Home's All time.
+  assert.equal(await svc.memberBottles(remyId), (await screens(remyId, at(40))).lifetime);
+  assert.equal(await svc.armyLifetimeBottles(), (await svc.armyTotals()).bottles);
+});
