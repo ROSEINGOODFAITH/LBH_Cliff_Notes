@@ -18,6 +18,8 @@ export function ProofGuard({ message }: { message: string }) {
     const clear = (e: Event) => (e.target as HTMLInputElement).setCustomValidity?.("");
     form.addEventListener("change", clear);
     const onSubmit = (e: SubmitEvent) => {
+      // "I don't have proofs yet" skips all three in one tap.
+      if (form.querySelector<HTMLInputElement>(".f-skip-all")?.checked) return;
       for (const box of Array.from(form.querySelectorAll(".f-proof"))) {
         const skip = box.querySelector<HTMLInputElement>(".f-skip");
         if (!skip || skip.checked || filled(box)) continue;

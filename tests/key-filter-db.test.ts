@@ -130,8 +130,13 @@ let trialId = "";
 test("a trial link becomes a TRIAL member: not on the VIP List, no Keys, no free scent, no VIP box", { skip }, async () => {
   const [w] = await db.select().from(s.keyWaitlist).where(eq(s.keyWaitlist.email, "tara@example.com"));
   const [inv] = await db.select().from(s.keyInvites).where(eq(s.keyInvites.id, w.inviteId));
+  assert.deepEqual(await filter.trialLinkByToken(inv.token), { state: "ok", trial: { code: w.trialCode, codeEndsAt: w.trialCodeEndsAt, token: inv.token } });
   const res = await svc.claimInviteAndCreateMember({ token: inv.token, clerkUserId: "t_tara", email: "tara@example.com", name: "Tara" });
   assert.ok(res.ok);
+  // Once the link is used, the trial screen's link reads "used" (the page sends them into The Key), not "nothing".
+  assert.deepEqual(await filter.trialLinkByToken(inv.token), { state: "used", trial: null });
+  assert.equal(await filter.trialByToken(inv.token), null, "the buy route only works while the link does");
+  assert.deepEqual(await filter.trialLinkByToken("not-a-real-token-at-all"), { state: "not_found", trial: null });
   const m = res.member;
   trialId = m.id;
   assert.equal(m.vip, false);

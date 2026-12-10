@@ -429,6 +429,14 @@ export const KEY_CONFIG = {
     /** The three proof steps. Each one has a clear "I don't have this" skip. */
     proofs: {
       skip: "I don't have this",
+      /** One tap above the proofs: skips all three (the trial). */
+      skipAll: "I don't have proofs yet",
+      submit: "Submit for approval",
+      submitTrial: "Start my trial",
+      sending: "Sending\u2026",
+      /** Screenshots are shrunk in the browser first; the whole form must stay under this (Vercel takes ~4.5MB). */
+      maxTotalUploadBytes: 3_500_000,
+      tooBig: "Those screenshots are too big to send. Try smaller ones, or a cropped screenshot.",
       sale: { title: "Proof of a past sale", sub: "Paste a post link, or upload a screenshot of your affiliate dashboard or code sales.", linkLabel: "Post link", fileLabel: "Or a screenshot" },
       lastSale: { title: "What's the last product you got your audience to buy, and roughly how many?", placeholder: "e.g. a lip oil, about 120 sold in a month", maxChars: 300 },
       stats: { title: "Your page score", sub: "A screenshot of your last 30 days: TikTok or Instagram insights.", fileLabel: "Screenshot" },
@@ -444,7 +452,7 @@ export const KEY_CONFIG = {
       step2: "Start selling",
       step3: "Make a sale within 30 days",
       vipLine: "Make a sale within 30 days and you're on the VIP List — every future drop sent to you free.",
-      step3Line: "You're on the VIP List — every future drop sent to you free.",
+      step3Line: "Then you join the VIP List — every future drop sent to you free.",
       note: "No free scent or VIP box until your first sale.",
       shopButton: "Shop now",
       /** Step 1's one-click buy (David, Dec 9 2026): pick a scent, see the price crossed out, buy now. */
@@ -454,8 +462,19 @@ export const KEY_CONFIG = {
       codeLine: "Your discount is applied at checkout.",
       browseLink: "Or browse all bottles",
       accountButton: "Get your commission link and code: earn 15%",
-      accountLine: "Your own link and code. Every bottle sold through them pays you 15%.",
-      codeMissing: "Your code is on its way by email.",
+      accountLine: "Your own link and code to share.",
+      /**
+       * The trial code could not be made in Shopify. Nothing retries it on its own today (the
+       * Waitlist row shows Shopify's reason for the team), so the words never promise one.
+       * codeRetrying is only for when an automatic retry exists (trialCodeMissingLine in filter.ts).
+       */
+      codeMissing: "Reply to this email and we'll send your code.",
+      codeMissingScreen: "Reply to the email we sent you, or write to us, and we'll send your code.",
+      codeRetrying: "We'll email your code shortly.",
+      /** The trial email's buttons (David, Dec 9 2026): step 1 opens the trial screen's scent picker. */
+      emailBuyButton: "Pick your bottle — save $39",
+      emailSubject: "You're in the trial. $39 off your first bottle inside.",
+      emailPreheader: "Three steps: pick your bottle, get your link, make a sale.",
       benefitsTitle: "What members get",
     },
   },

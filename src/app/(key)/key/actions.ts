@@ -87,15 +87,17 @@ export async function applyAction(fd: FormData) {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
   if (!growTogetherTicked(fd.get("grow"))) redirect("/key/apply?err=agree");
 
-  const rawUrl = s(fd, "saleUrl");
+  // "I don't have proofs yet" (one tap): all three skipped, and anything left in the hidden proofs is ignored.
+  const skipAll = s(fd, "skipAll") === "1";
+  const rawUrl = skipAll ? null : s(fd, "saleUrl");
   const saleUrl = cleanProofUrl(rawUrl);
   if (rawUrl && !saleUrl) redirect("/key/apply?err=proof_saleUrl");
-  const saleFile = proofFile(fd, "saleShot");
-  const statsFile = proofFile(fd, "statsShot");
+  const saleFile = skipAll ? null : proofFile(fd, "saleShot");
+  const statsFile = skipAll ? null : proofFile(fd, "statsShot");
   if (saleFile === "bad" || statsFile === "bad") redirect("/key/apply?err=upload");
-  const rawLast = fd.get("lastSale");
+  const rawLast = skipAll ? null : fd.get("lastSale");
   const lastSale = typeof rawLast === "string" && rawLast.trim() ? rawLast.trim() : null;
-  const skips = { skipSale: s(fd, "skipSale") === "1", skipLastSale: s(fd, "skipLastSale") === "1", skipStats: s(fd, "skipStats") === "1" };
+  const skips = skipAll ? { skipSale: true, skipLastSale: true, skipStats: true } : { skipSale: s(fd, "skipSale") === "1", skipLastSale: s(fd, "skipLastSale") === "1", skipStats: s(fd, "skipStats") === "1" };
   // Check before storing anything, so a sent-back form leaves no stray files.
   const check = checkProofs({ saleUrl, saleShot: saleFile ? "pending" : null, lastSale, statsShot: statsFile ? "pending" : null, ...skips });
   if (!check.ok) redirect(`/key/apply?err=proof_${check.missing}`);

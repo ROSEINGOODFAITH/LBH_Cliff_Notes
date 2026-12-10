@@ -29,6 +29,9 @@ import {
   trialBuyUrl,
   trialCode,
   trialPriceCents,
+  trialCodeMissingLine,
+  trialLinkView,
+  trialScreenUrl,
   trialShopUrl,
   usedOwnTrialCode,
   variantNumber,
@@ -38,6 +41,7 @@ import { mockShopify, mockShopifyLog, trialDiscountCreateRequest } from "../src/
 import { pathState } from "../src/lib/key/path";
 import { holdReasonLabel } from "../src/lib/key/leak";
 import { KEY_CONFIG } from "../src/lib/key/config";
+import { fitWithin, uploadTooBig } from "../src/lib/key/apply-upload";
 
 const DAY = 86_400_000;
 const none = { saleUrl: null, saleShot: null, lastSale: null, statsShot: null, skipSale: false, skipLastSale: false, skipStats: false };
@@ -125,10 +129,89 @@ test("the 50% code: random, one use, their email only, 30 days, and the Shop now
   assert.equal(usedOwnTrialCode(["JULES"], "TRIAL-ABCDEF"), false);
   assert.equal(usedOwnTrialCode(["TRIAL-ABCDEF"], null), false);
 
-  const mail = buildTrialEmail({ code: c, shopUrl: trialShopUrl(c), accountUrl: "https://app.example/key/i/tok", codeEndsAt: new Date("2027-01-09T00:00:00Z") });
+  const mail = buildTrialEmail({ code: c, shopUrl: trialShopUrl(c), accountUrl: "https://app.example/key/i/tok", trialUrl: trialScreenUrl("https://app.example/", "tok"), codeEndsAt: new Date("2027-01-09T00:00:00Z") });
   assert.match(mail.text, /TRIAL-ABCDEF/);
   assert.match(mail.text, /VIP List/);
   assert.match(mail.text, /key\/i\/tok/);
+});
+
+test("trial link screen: works → buy; used → into The Key (signed in) or sign in; revoked / expired / unknown → 'already in', never the waitlist", () => {
+  assert.deepEqual(trialLinkView("ok", false), { show: "buy" });
+  assert.deepEqual(trialLinkView("ok", true), { show: "buy" });
+  assert.deepEqual(trialLinkView("used", true), { show: "redirect", to: "/key" });
+  assert.deepEqual(trialLinkView("used", false), { show: "redirect", to: "/key/sign-in" });
+  for (const st of ["revoked", "expired", "not_found"] as const) {
+    assert.deepEqual(trialLinkView(st, true), { show: "already" });
+    assert.deepEqual(trialLinkView(st, false), { show: "already" });
+  }
+  assert.equal(trialScreenUrl("https://key.laurelbathhouse.com/", "ab_C-1"), "https://key.laurelbathhouse.com/key/apply?done=trial&t=ab_C-1");
+});
+
+test("trial copy: step 3 does not say they are already on the VIP List; less '15%' on the screen", () => {
+  const t = KEY_CONFIG.apply.trial;
+  assert.equal(t.step3, "Make a sale within 30 days");
+  assert.equal(t.step3Line, "Then you join the VIP List \u2014 every future drop sent to you free.");
+  assert.doesNotMatch(t.step3Line, /you're on the VIP List/i);
+  assert.equal(t.accountLine, "Your own link and code to share.");
+  assert.match(t.accountButton, /earn 15%/, "15% stays in the step 2 button");
+  const mail = buildTrialEmail({ code: "TRIAL-ABCDEF", shopUrl: null, accountUrl: "https://a.example/key/i/t", trialUrl: "https://a.example/key/apply?done=trial&t=t", codeEndsAt: null });
+  for (const v of [mail.text, mail.html]) {
+    assert.ok(v.includes("Make a sale within 30 days".toUpperCase()) || v.includes("Make a sale within 30 days"));
+    assert.doesNotMatch(v, /You(&rsquo;|')re on the VIP List/);
+  }
+  assert.match(mail.html, /Then you join the VIP List/);
+});
+
+test("trial email: branded HTML with two real buttons (scent picker, account link), the code once; plain text says the same", () => {
+  const code = "TRIAL-7KQ2MX";
+  const trialUrl = trialScreenUrl("https://key.example", "tok_123456789012345");
+  const accountUrl = "https://key.example/key/i/tok_123456789012345";
+  const shopUrl = trialShopUrl(code);
+  const mail = buildTrialEmail({ code, shopUrl, accountUrl, trialUrl, codeEndsAt: new Date("2027-01-09T20:00:00Z") });
+  const t = KEY_CONFIG.apply.trial;
+  assert.equal(mail.subject, t.emailSubject);
+  // HTML: inline styles and tables, the two buttons are real links (the trial screen's URL has its & escaped).
+  assert.match(mail.html, /^<!doctype html>/);
+  assert.doesNotMatch(mail.html, /<style|class=/, "inline styles only");
+  assert.match(mail.html, /role="presentation"/);
+  const hrefs = [...mail.html.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1].replace(/&amp;/g, "&"), m[2]]);
+  assert.deepEqual(hrefs.find(([, label]) => label === "Pick your bottle \u2014 save $39"), [trialUrl, "Pick your bottle \u2014 save $39"]);
+  assert.deepEqual(hrefs.find(([, label]) => label === "Get your commission link and code: earn 15%"), [accountUrl, "Get your commission link and code: earn 15%"]);
+  assert.ok(hrefs.some(([h]) => h === shopUrl), "a small 'browse all bottles' link too");
+  assert.equal(trialUrl, "https://key.example/key/apply?done=trial&t=tok_123456789012345");
+  // The code is shown once in each version (step 1).
+  const visible = mail.html.replace(/<head>[\s\S]*<\/head>/, "").replace(/<[^>]+>/g, " ");
+  assert.equal(visible.split(code).length - 1, 1, "shown once in the HTML (links may carry it)");
+  assert.equal(mail.text.replace(/https?:\/\/\S+/g, "").split(code).length - 1, 1, "shown once in the text, outside the links");
+  assert.match(mail.html, /Saturday, January 9/);
+  // Plain text: no HTML, the same three steps and both links.
+  assert.doesNotMatch(mail.text, /<[a-z]/i);
+  for (const s of ["1. ORDER YOUR BOTTLE", "2. START SELLING", "3. MAKE A SALE WITHIN 30 DAYS", trialUrl, accountUrl, "Pick your bottle \u2014 save $39:", "Get your commission link and code: earn 15%:"]) assert.ok(mail.text.includes(s), s);
+  assert.ok(mail.text.indexOf(trialUrl) < mail.text.indexOf(accountUrl), "step 1 before step 2");
+});
+
+test("trial code missing: no false 'on its way' promise; the email asks them to reply (no retry exists)", () => {
+  assert.equal(trialCodeMissingLine("email"), "Reply to this email and we'll send your code.");
+  assert.doesNotMatch(trialCodeMissingLine("screen"), /on its way|shortly/);
+  assert.equal(trialCodeMissingLine("email", true), "We'll email your code shortly.");
+  const mail = buildTrialEmail({ code: null, shopUrl: null, accountUrl: "https://a.example/key/i/t", trialUrl: "https://a.example/key/apply?done=trial&t=t", codeEndsAt: null });
+  assert.match(mail.text, /Reply to this email and we'll send your code\./);
+  assert.match(mail.html, /Reply to this email and we&rsquo;ll send your code\./);
+  assert.doesNotMatch(mail.html, /Pick your bottle/, "no buy button without a code");
+  assert.doesNotMatch(mail.text + mail.html, /on its way/);
+  assert.match(mail.html, /earn 15%/, "the account button is still there");
+});
+
+test("apply uploads: screenshots fit 1600px on the long edge (never enlarged); the whole form stays under the cap", () => {
+  assert.deepEqual(fitWithin(1170, 2532), { width: 739, height: 1600 });
+  assert.deepEqual(fitWithin(4032, 3024), { width: 1600, height: 1200 });
+  assert.deepEqual(fitWithin(800, 600), { width: 800, height: 600 });
+  assert.deepEqual(fitWithin(1600, 10), { width: 1600, height: 10 });
+  const cap = KEY_CONFIG.apply.proofs.maxTotalUploadBytes;
+  assert.ok(cap < 4_500_000, "under Vercel's request limit");
+  assert.equal(uploadTooBig([1_000_000, 2_000_000], cap), false);
+  assert.equal(uploadTooBig([2_000_000, 2_000_000], cap), true);
+  assert.equal(uploadTooBig([], cap), false);
 });
 
 test("trial step 1: pick a bottle, buy in one click: cart permalink with the code, hand-kept list only", () => {

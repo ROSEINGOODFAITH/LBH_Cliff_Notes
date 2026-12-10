@@ -40,3 +40,21 @@
 .key-app a.t-browse, .key-app a.t-browse:hover { align-self: center; display: inline-flex; align-items: center; min-height: 40px; font-size: 14px; font-weight: 500; color: #cfc5b4; margin-top: -6px; }
 
 .key-app .t-save-big { font-size: 26px; line-height: 30px; font-weight: 700; color: #e3c27a; }
+
+/* One tap above the proofs (Dec 9 2026): "I don't have proofs yet" hides all three (the server skips them too). */
+.key-app .f-skip-all-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; border-radius: 16px; border: 1px dashed #8a6420; font-size: 16px; line-height: 21px; font-weight: 600; color: #1a1714; cursor: pointer; background: #f4efe7; }
+.key-app .f-skip-all-row input { width: 22px; height: 22px; accent-color: #8a6420; flex-shrink: 0; margin: 0; }
+.key-app .f-skip-all-row:has(input:checked) { border-style: solid; box-shadow: 0 0 0 3px rgba(212,170,90,.3); }
+.key-app form:has(.f-skip-all:checked) .f-proof { display: none; }
+
+/* The submit button's words follow the proofs: "Start my trial" when none will be sent, else "Submit for approval". */
+.key-app .f-submit .f-lbl-trial { display: none; }
+.key-app form:has(.f-skip-all:checked) .f-submit .f-lbl-trial,
+.key-app form:has(.f-skip[name="skipSale"]:checked):has(.f-skip[name="skipLastSale"]:checked):has(.f-skip[name="skipStats"]:checked) .f-submit .f-lbl-trial { display: inline; }
+.key-app form:has(.f-skip-all:checked) .f-submit .f-lbl-approve,
+.key-app form:has(.f-skip[name="skipSale"]:checked):has(.f-skip[name="skipLastSale"]:checked):has(.f-skip[name="skipStats"]:checked) .f-submit .f-lbl-approve,
+.key-app form:has(.f-skip-all:checked) .f-in-line,
+.key-app form:has(.f-skip[name="skipSale"]:checked):has(.f-skip[name="skipLastSale"]:checked):has(.f-skip[name="skipStats"]:checked) .f-in-line { display: none; }
+.key-app .f-submit:disabled { opacity: .7; cursor: progress; }
+.key-app .f-upload-msg { display: block; padding: 12px 14px; border-radius: 14px; background: #f7e3d6; border: 1px solid #c98a5e; color: #5a2a12; font-size: 15px; line-height: 21px; font-weight: 600; }
+.key-app .f-upload-msg[hidden] { display: none; }

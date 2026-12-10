@@ -13,7 +13,7 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyInvites, keyMembers, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { keyEmail, keyShopify, type ClerkInviteAdapter, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
-import { buildPauseEmail, buildTrialEmail, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialShopUrl, vipWindow } from "./filter";
+import { buildPauseEmail, buildTrialEmail, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialScreenUrl, trialShopUrl, vipWindow, type TrialLinkState } from "./filter";
 import { generateInviteToken, inviteExpiry, inviteValidity } from "./invites";
 import { keyIsoDay, startOfKeyDay } from "./time";
 import { CREDITED, inviteFromWaitlist, memberBottles, n, type KeyMember } from "./service";
@@ -148,7 +148,7 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
   try {
     const [mine] = await db.update(keyInvites).set({ emailStatus: "sending" }).where(and(eq(keyInvites.id, invite.id), isNull(keyInvites.emailStatus))).returning({ id: keyInvites.id });
     if (mine) {
-      const msg = buildTrialEmail({ code: ok ? code : null, shopUrl: ok ? trialShopUrl(code) : null, accountUrl: `${deps.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, codeEndsAt: ok ? endsAt : null });
+      const msg = buildTrialEmail({ code: ok ? code : null, shopUrl: ok ? trialShopUrl(code) : null, accountUrl: `${deps.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, trialUrl: trialScreenUrl(deps.origin, invite.token), codeEndsAt: ok ? endsAt : null });
       const res = await deps.mailer.send({ to: row.email, ...msg });
       await db.update(keyInvites).set({ emailStatus: res.sent ? "sent" : "failed", emailError: res.sent ? null : res.reason.slice(0, 300), emailedAt: res.sent ? new Date() : null }).where(eq(keyInvites.id, invite.id));
     }
@@ -158,16 +158,27 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
   return invite.token;
 }
 
-/** The trial screen: what a trial link's token shows (only while the link still works). */
-export async function trialByToken(token: string): Promise<{ code: string | null; codeEndsAt: Date | null; token: string } | null> {
+export type TrialScreenData = { code: string | null; codeEndsAt: Date | null; token: string };
+
+/**
+ * A trial link's token: the state of its link (see trialLinkView in filter.ts) and, only while
+ * the link still works, what the trial screen shows. A token that is not a trial's = not_found.
+ */
+export async function trialLinkByToken(token: string, now: Date = new Date()): Promise<{ state: TrialLinkState; trial: TrialScreenData | null }> {
   const [row] = await db
     .select({ invite: keyInvites, w: keyWaitlist })
     .from(keyInvites)
     .innerJoin(keyWaitlist, eq(keyInvites.waitlistId, keyWaitlist.id))
     .where(and(eq(keyInvites.token, token), isNull(keyInvites.inviterId)))
     .limit(1);
-  if (!row || row.w.status !== "trial" || inviteValidity(row.invite) !== "ok") return null;
-  return { code: row.w.trialCode, codeEndsAt: row.w.trialCodeEndsAt, token };
+  if (!row || row.w.status !== "trial") return { state: "not_found", trial: null };
+  const state = inviteValidity(row.invite, now);
+  return { state, trial: state === "ok" ? { code: row.w.trialCode, codeEndsAt: row.w.trialCodeEndsAt, token } : null };
+}
+
+/** The trial screen: what a trial link's token shows (only while the link still works). */
+export async function trialByToken(token: string): Promise<TrialScreenData | null> {
+  return (await trialLinkByToken(token)).trial;
 }
 
 /* ================================================================ VIP List */

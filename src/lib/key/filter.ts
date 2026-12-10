@@ -261,17 +261,137 @@ export function buildPauseEmail(args: { name?: string | null; contact?: string }
   return { subject: KEY_CONFIG.useItOrLoseIt.emailSubject, text: lines.join("\n\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") };
 }
 
-/** The trial email: their code, the shop link and the account link, so nothing is lost if they close the tab. */
-export function buildTrialEmail(args: { code: string | null; shopUrl: string | null; accountUrl: string; codeEndsAt: Date | null }): { subject: string; text: string; html: string } {
+/* ------------------------------------------------- the trial link's screen */
+
+/** What a trial link's token says about its link (a token that is not a trial's = not_found). */
+export type TrialLinkState = "ok" | "used" | "revoked" | "expired" | "not_found";
+
+export type TrialLinkView = { show: "buy" } | { show: "redirect"; to: "/key" | "/key/sign-in" } | { show: "already" };
+
+/**
+ * /key/apply?done=trial&t=… (Dec 9 2026):
+ *  - the link still works → the trial screen (buy, then sign up);
+ *  - the link was USED (they made their account) → into The Key: /key when signed in, else sign in;
+ *  - revoked, expired or unknown → the neutral "already in" screen. Never the waitlist's "You're in line".
+ */
+export function trialLinkView(state: TrialLinkState, signedIn: boolean): TrialLinkView {
+  if (state === "ok") return { show: "buy" };
+  if (state === "used") return { show: "redirect", to: signedIn ? "/key" : "/key/sign-in" };
+  return { show: "already" };
+}
+
+/** The trial screen's own link (step 1's scent picker), the one the trial email's first button opens. */
+export function trialScreenUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/+$/, "")}/key/apply?done=trial&t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * The trial code could not be made: what to say instead of the code. Only promise an email
+ * when something will really send it (a retry); today nothing does, so they are asked to write.
+ */
+export function trialCodeMissingLine(where: "email" | "screen", retry: boolean = false): string {
   const t = KEY_CONFIG.apply.trial;
-  const lines = [
+  if (retry) return t.codeRetrying;
+  return where === "email" ? t.codeMissing : t.codeMissingScreen;
+}
+
+/* ------------------------------------------------------- the trial email */
+
+/** "Saturday, January 9", on the House's clock. */
+function longDay(d: Date): string {
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: KEY_CONFIG.timeZone }).format(d);
+}
+
+/**
+ * The trial email (Dec 9 2026): the same three steps as the trial screen, with real buttons.
+ *  1. Order your bottle: the code (shown once), "Pick your bottle — save $39" → the trial screen's
+ *     scent picker (trialUrl), and a small "Or browse all bottles" link (the shop, code applied).
+ *  2. Start selling: "Get your commission link and code: earn 15%" → their account link.
+ *  3. Make a sale within 30 days: then the VIP List.
+ * Inline styles and tables only (Gmail, iPhone Mail); the plain-text version says the same.
+ */
+export function buildTrialEmail(args: { code: string | null; shopUrl: string | null; accountUrl: string; trialUrl: string; codeEndsAt: Date | null; codeRetry?: boolean }): { subject: string; text: string; html: string } {
+  const t = KEY_CONFIG.apply.trial;
+  const until = args.code && args.codeEndsAt ? ` (works once, for this email, until ${longDay(args.codeEndsAt)})` : "";
+  const missing = trialCodeMissingLine("email", args.codeRetry ?? false);
+  const text = [
+    "LAUREL BATH HOUSE · THE TRIAL",
+    "",
     t.headline,
     t.stepsIntro,
-    `Step 1: ${t.step1}. ` + (args.code ? `${t.codeTitle} Your code: ${args.code}${args.codeEndsAt ? ` (works once, for this email, until ${args.codeEndsAt.toISOString().slice(0, 10)})` : ""}.` : t.codeMissing),
-    ...(args.shopUrl ? [`${t.shopButton}: ${args.shopUrl}`] : []),
-    `Step 2: ${t.accountButton}. ${t.accountLine} ${args.accountUrl}`,
-    `Step 3: ${t.step3}. ${t.step3Line} ${t.note}`,
+    "",
+    `1. ${t.step1.toUpperCase()}`,
+    ...(args.code ? [`${t.codeTitle} Your code: ${args.code}${until}.`, "", `${t.emailBuyButton}:`, args.trialUrl, ...(args.shopUrl ? ["", `${t.browseLink}: ${args.shopUrl}`] : [])] : [`${t.codeTitle} ${missing}`]),
+    "",
+    `2. ${t.step2.toUpperCase()}`,
+    `${t.accountButton}:`,
+    args.accountUrl,
+    t.accountLine,
+    "",
+    `3. ${t.step3.toUpperCase()}`,
+    t.step3Line,
+    t.note,
+    "",
     "Laurel Bath House",
-  ];
-  return { subject: "You're in the trial. $39 off your first bottle inside.", text: lines.join("\n\n"), html: lines.map((l) => `<p>${esc(l)}</p>`).join("") };
+    "",
+  ].join("\n");
+
+  const ty = (v: string) => esc(v).replace(/'/g, "&rsquo;");
+  const serif = "Georgia, 'Times New Roman', serif";
+  const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const mono = "'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace";
+  const head = (n: number, title: string, dark: boolean) =>
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;"><tr><td width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border:1.5px solid #b08a3e;border-radius:30px;font-family:${serif};font-style:italic;font-size:19px;line-height:28px;color:#b08a3e;">${n}</td><td style="padding:0 0 0 10px;font-family:${sans};font-size:13px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${dark ? "#f2e8d5" : "#1a1714"};">${ty(title)}</td></tr></table>`;
+  const button = (href: string, label: string, gold: boolean) =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 0;"><tr><td align="center" bgcolor="${gold ? "#e6c780" : "#0b0a09"}" style="border-radius:999px;background:${gold ? "#e6c780" : "#0b0a09"};"><a href="${esc(href)}" style="display:block;padding:16px 18px;font-family:${sans};font-size:16px;font-weight:700;line-height:21px;color:${gold ? "#0b0a09" : "#e6c780"};text-decoration:none;border-radius:999px;">${ty(label)}</a></td></tr></table>`;
+  const p = (v: string, style: string) => `<p style="margin:0;font-family:${sans};${style}">${ty(v)}</p>`;
+  const step1 = args.code
+    ? [
+        p(t.codeTitle, "font-size:17px;line-height:23px;font-weight:600;color:#f2e8d5;margin:0 0 10px;"),
+        `<p style="margin:0 0 14px;font-family:${sans};font-size:14px;line-height:20px;color:#cfc5b4;">Your code: <span style="font-family:${mono};font-size:16px;letter-spacing:1px;color:#e6c780;">${esc(args.code)}</span>${ty(until)}</p>`,
+        button(args.trialUrl, t.emailBuyButton, true),
+        ...(args.shopUrl ? [`<p style="margin:12px 0 0;text-align:center;font-family:${sans};font-size:14px;line-height:20px;"><a href="${esc(args.shopUrl)}" style="color:#cfc5b4;text-decoration:underline;">${ty(t.browseLink)}</a></p>`] : []),
+      ].join("\n")
+    : [p(t.codeTitle, "font-size:17px;line-height:23px;font-weight:600;color:#f2e8d5;margin:0 0 8px;"), p(missing, "font-size:14px;line-height:20px;color:#cfc5b4;")].join("\n");
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>${esc(t.emailSubject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#0b0a09;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#0b0a09;">${ty(t.emailPreheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#0b0a09;">
+<tr><td align="center" style="padding:24px 14px 34px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+<tr><td align="center" style="padding:0 0 14px;font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#b3a998;">Laurel Bath House &nbsp;&middot;&nbsp; The Trial</td></tr>
+<tr><td align="center" style="padding:6px 0 6px;font-family:${serif};font-size:38px;line-height:42px;color:#f2e8d5;">You&rsquo;re in <i style="color:#e6c780;">the trial!</i></td></tr>
+<tr><td align="center" style="padding:0 0 18px;font-family:${sans};font-size:15px;line-height:21px;color:#cfc5b4;">${ty(t.stepsIntro)}</td></tr>
+<tr><td style="background:#0b0a09;border:1.5px solid #5a4a2c;border-radius:20px;padding:18px 18px 20px;">
+${head(1, t.step1, true)}
+${step1}
+</td></tr>
+<tr><td style="height:12px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td style="background:#f5f1ea;border-radius:20px;padding:18px 18px 20px;">
+${head(2, t.step2, false)}
+${button(args.accountUrl, t.accountButton, false)}
+${p(t.accountLine, "font-size:14px;line-height:20px;color:#4f4840;margin:10px 0 0;text-align:center;")}
+</td></tr>
+<tr><td style="height:12px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td style="background:#f5f1ea;border-radius:20px;padding:18px 18px 20px;">
+${head(3, t.step3, false)}
+${p(t.step3Line, "font-size:15px;line-height:21px;font-weight:600;color:#1a1714;margin:0 0 8px;")}
+${p(t.note, "font-size:13px;line-height:18px;color:#4f4840;")}
+</td></tr>
+<tr><td align="center" style="padding:24px 10px 6px;font-family:${serif};font-style:italic;font-size:22px;line-height:28px;color:#e6c780;">Grow it together.<br>Split it together.</td></tr>
+<tr><td align="center" style="padding:14px 10px 0;font-family:${sans};font-size:12px;line-height:18px;color:#8f8576;">Laurel Bath House<br>If you didn&rsquo;t ask to join, you can ignore this email.</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+`;
+  return { subject: t.emailSubject, text, html };
 }

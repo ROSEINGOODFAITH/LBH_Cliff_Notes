@@ -1,11 +1,13 @@
 import "./apply.css";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { dollars, trialBuyOptions, trialShopUrl } from "@/lib/key/filter";
-import { trialByToken } from "@/lib/key/filter-service";
+import { dollars, trialBuyOptions, trialCodeMissingLine, trialLinkView, trialShopUrl } from "@/lib/key/filter";
+import { trialLinkByToken } from "@/lib/key/filter-service";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
 import { waitlistCount } from "@/lib/key/service";
@@ -13,6 +15,7 @@ import { applyAction } from "../actions";
 
 /** DAVID'S DECISION (Dec 8 2026): the four call-outs on the apply page. */
 const CALLOUTS = KEY_CONFIG.apply.callouts;
+import { ApplySubmit, ShrinkUploads } from "./apply-form-client";
 import { HandleSniffer } from "./handle-sniffer";
 import { ProofGuard } from "./proof-guard";
 import { TrialBuy } from "./trial-buy";
@@ -55,12 +58,21 @@ const ALREADY_IN = new Set(["approved", "joined", "already"]);
 /** The waitlist: "Join the Creator Army." What it is, what you get (three icons), one form, one button. */
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; t?: string }> }) {
   const sp = await searchParams;
+  let done = sp.done;
   // All three proofs skipped: the trial screen (the link's token says whose; nothing else rides on the URL).
+  // Link still works → the trial screen. Link used (account made) → into The Key. Anything else → the
+  // neutral "already in" screen, never the waitlist's "You're in line" (trialLinkView, filter.ts).
   if (sp.done === "trial") {
-    const trial = isWellFormedToken(sp.t) ? await trialByToken(sp.t).catch(() => null) : null;
-    if (trial) return <TrialScreen code={trial.code} token={trial.token} />;
+    const link = isWellFormedToken(sp.t) ? await trialLinkByToken(sp.t).catch(() => null) : null;
+    const signedIn = link?.state === "used" ? Boolean((await auth().catch(() => null))?.userId) : false;
+    const view = trialLinkView(link?.state ?? "not_found", signedIn);
+    if (view.show === "buy" && link?.trial) return <TrialScreen code={link.trial.code} token={link.trial.token} />;
+    if (view.show === "redirect") redirect(view.to);
+    done = "already";
   }
-  const inLine = (await waitlistCount().catch(() => 0)) + 1;
+  // "You'll be No. N in line" only when someone is in line already (No. 1 of an empty line reads oddly).
+  const waiting = await waitlistCount().catch(() => 0);
+  const inLine = waiting + 1;
   const f = pathFigures();
   const pr = KEY_CONFIG.apply.proofs;
   return (
@@ -72,9 +84,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           <Cap style={{ color: "#b3a998" }}>The door</Cap>
         </div>
         <h1 className="k-ser text-center" style={{ fontSize: 48, lineHeight: "48px" }}>
-          {sp.done ? (
+          {done ? (
             <>
-              You&apos;re <span className="k-it">{ALREADY_IN.has(sp.done) ? "already in." : "in line."}</span>
+              You&apos;re <span className="k-it">{ALREADY_IN.has(done) ? "already in." : "in line."}</span>
             </>
           ) : (
             <>
@@ -88,9 +100,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             <div style={{ position: "absolute", left: 29, top: 41, width: 14, height: 33, background: "#0b0a09", clipPath: "polygon(25% 0, 75% 0, 100% 100%, 0 100%)" }} />
           </div>
         </div>
-        {sp.done ? (
+        {done ? (
           <div className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
-            {!ALREADY_IN.has(sp.done) && (
+            {!ALREADY_IN.has(done) && (
               <ol aria-label="What happens next" className="grid grid-cols-3" style={{ margin: 0, padding: "14px 10px", listStyle: "none", gap: 6, background: "#ece6dc", borderRadius: 20, textAlign: "center" }}>
                 {[
                   { icon: <Chk />, label: "Handle in", done: true },
@@ -107,9 +119,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               </ol>
             )}
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
-              {DONE[sp.done] ?? DONE["1"]}
+              {DONE[done] ?? DONE["1"]}
             </p>
-            {sp.done === "joined" ? (
+            {done === "joined" ? (
               <Link href="/key/sign-in" className="k-pill" style={{ marginTop: "auto" }}>
                 Sign in
               </Link>
@@ -173,6 +185,11 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               </h2>
               <p style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>Three quick proofs. Skip any you don&apos;t have.</p>
             </div>
+            <label className="f-skip-all-row">
+              <input className="f-skip-all" type="checkbox" name="skipAll" value="1" />
+              {pr.skipAll}
+            </label>
+            <ShrinkUploads maxTotalBytes={pr.maxTotalUploadBytes} tooBig={pr.tooBig} />
             <fieldset className="f-proof">
               <legend>
                 <span className="f-proof-h">
@@ -242,12 +259,12 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               {KEY_CONFIG.apply.longTerm.checkbox}
             </label>
             <div className="flex flex-col" style={{ marginTop: "auto", gap: 8 }}>
-              <button type="submit" className="k-pill">
-                Submit for approval
-              </button>
-              <span className="k-cap text-center" style={{ color: "#4f4840", letterSpacing: ".12em" }}>
-                You&apos;ll be No. {inLine.toLocaleString("en-US")} in line
-              </span>
+              <ApplySubmit approve={pr.submit} trial={pr.submitTrial} sending={pr.sending} />
+              {waiting > 0 && (
+                <span className="k-cap text-center f-in-line" style={{ color: "#4f4840", letterSpacing: ".12em" }}>
+                  You&apos;ll be No. {inLine.toLocaleString("en-US")} in line
+                </span>
+              )}
               <Link href="/key/sign-in" className="k-plain k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
                 I have a Key
               </Link>
@@ -311,7 +328,7 @@ function TrialScreen({ code, token }: { code: string | null; token: string }) {
             ) : (
               <>
                 <span style={{ fontSize: 17, lineHeight: "22px", fontWeight: 600 }}>{t.codeTitle}</span>
-                <span style={{ fontSize: 14, color: "#cfc5b4" }}>{t.codeMissing}</span>
+                <span style={{ fontSize: 14, color: "#cfc5b4" }}>{trialCodeMissingLine("screen")}</span>
                 <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>{t.step1Why}</span>
               </>
             )}
