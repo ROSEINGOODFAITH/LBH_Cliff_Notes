@@ -216,9 +216,9 @@ test("apply uploads: screenshots fit 1600px on the long edge (never enlarged); t
 
 test("trial step 1: pick a bottle, buy in one click: cart permalink with the code, hand-kept list only", () => {
   const gid = "gid://shopify/ProductVariant/52936040513845";
-  assert.equal(trialBuyUrl("TRIAL-D89JKG", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG");
-  assert.equal(trialBuyUrl("TRIAL-D89JKG", "52936040513845", "shop.example"), "https://shop.example/cart/52936040513845:1?discount=TRIAL-D89JKG", "a bare number works too");
-  assert.equal(trialBuyUrl("A B&C/?", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=A%20B%26C%2F%3F", "the code is URL-encoded");
+  assert.equal(trialBuyUrl("TRIAL-D89JKG", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG&only=1");
+  assert.equal(trialBuyUrl("TRIAL-D89JKG", "52936040513845", "shop.example"), "https://shop.example/cart/52936040513845:1?discount=TRIAL-D89JKG&only=1", "a bare number works too");
+  assert.equal(trialBuyUrl("A B&C/?", gid), "https://laurelbathhouse.com/cart/52936040513845:1?discount=A%20B%26C%2F%3F&only=1", "the code is URL-encoded");
   assert.throws(() => trialBuyUrl("X", "gid://shopify/Product/1"), "only a product variant");
   assert.throws(() => trialBuyUrl("X", "12; drop"));
 
@@ -240,7 +240,7 @@ test("trial step 1: pick a bottle, buy in one click: cart permalink with the cod
   assert.equal(bottles.length, 10);
   assert.equal(bottles[0].name, "Banana Hammock");
   assert.equal(new Set(bottles.map((b) => b.variantId)).size, bottles.length, "no bottle twice");
-  for (const b of bottles) assert.match(trialBuyUrl("C", b.variantId), /^https:\/\/laurelbathhouse\.com\/cart\/\d+:1\?discount=C$/);
+  for (const b of bottles) assert.match(trialBuyUrl("C", b.variantId), /^https:\/\/laurelbathhouse\.com\/cart\/\d+:1\?discount=C&only=1$/);
 
   // Prices: $39 off, never below $0; whole dollars shown without cents.
   assert.equal(trialPriceCents(7_800, 3_900), 3_900);
@@ -251,7 +251,7 @@ test("trial step 1: pick a bottle, buy in one click: cart permalink with the cod
   assert.equal(dollars(-5), "$0");
 
   const opts = trialBuyOptions("TRIAL-D89JKG");
-  assert.deepEqual(opts[0], { name: "Banana Hammock", variantId: gid, label: "Banana Hammock", full: "$78", now: "$39", href: "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG" });
+  assert.deepEqual(opts[0], { name: "Banana Hammock", variantId: gid, label: "Banana Hammock", full: "$78", now: "$39", href: "https://laurelbathhouse.com/cart/52936040513845:1?discount=TRIAL-D89JKG&only=1" });
   const rocket = opts.find((o) => o.name === "Rocket Man");
   assert.equal(rocket?.label, "Rocket Man");
   assert.equal(rocket?.now, "$81");

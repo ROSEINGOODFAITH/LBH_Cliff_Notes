@@ -138,7 +138,7 @@ export function variantNumber(v: string | null | undefined): string | null {
 export function trialBuyUrl(code: string, variantId: string, host: string = KEY_CONFIG.storefrontHost): string {
   const n = variantNumber(variantId);
   if (!n) throw new Error(`Not a product variant: ${variantId}`);
-  return `https://${host}/cart/${n}:1?discount=${encodeURIComponent(code)}`;
+  return `https://${host}/cart/${n}:1?discount=${encodeURIComponent(code)}&only=1`; // only=1: a fresh cart with just this bottle (the storefront keeps the old cart)
 }
 
 /** The bottle on the hand-kept trial list for a variant (gid or number). Not on the list → null. */
