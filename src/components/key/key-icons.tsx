@@ -474,3 +474,13 @@ export function IconVideo(p: IconProps) {
     </Svg>
   );
 }
+
+/** A box with an arrow going up out of it: share (the phone's share sheet). */
+export function IconShare(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8.5 9.5H7A2.5 2.5 0 0 0 4.5 12v6A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-6A2.5 2.5 0 0 0 17 9.5h-1.5" />
+      <path d="M12 14.5V3.5M8.5 7 12 3.5 15.5 7" />
+    </Svg>
+  );
+}

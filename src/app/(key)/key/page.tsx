@@ -2,14 +2,16 @@ import "./home.css";
 import { Cap, KeyShell } from "@/components/key/key-ui";
 import { IconKey, KeyIconDefs } from "@/components/key/key-icons";
 import { PathStrip } from "@/components/key/path-strip";
-import { BigWinRow, BonusCard, BriefRow, InviteBanner, InviteRow, LoungeRow } from "@/components/key/home-cards";
+import { BigWinRow, BonusCard, BriefRow, InviteBanner, InviteRow, LoungeRow, TrialCodeCard } from "@/components/key/home-cards";
 import { HomeTiles, QuickActions, StartHere, type HomeRow } from "@/components/key/home-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { FIRST_BRIEF } from "@/lib/key/briefs";
 import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
 import { formatMoney } from "@/lib/key/money";
 import { firstName, requireKeyMember } from "@/lib/key/session";
-import { leaderboard, listMemberPosts, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
+import { leaderboard, listMemberPosts, mainLink, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
+import { trialCodeEndsAt } from "@/lib/key/onboarding-service";
+import { trialCodeCard } from "@/lib/key/onboarding";
 import { memberPot } from "@/lib/key/payout-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
@@ -17,7 +19,7 @@ import { fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/li
 import { qrSvg } from "@/lib/key/qr";
 import { inviteBonusCopy, inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { PausedNote, TrialLine, VipCelebration } from "@/components/key/filter-parts";
-import { daysLeftForVip, showVipCelebration } from "@/lib/key/filter";
+import { daysLeftForVip, dollars, showVipCelebration, trialShopUrl } from "@/lib/key/filter";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,8 @@ export default async function KeyHome() {
   const { member } = await requireKeyMember();
   const now = new Date();
   const q = quarterOf(now);
-  const [split, lifetime, earnings, board, pot, lounge, latest, posts] = await Promise.all([
+  const isTrial = member.vip === false && Boolean(member.trialCode);
+  const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds] = await Promise.all([
     memberBottleSplit(member.id, q.start, q.end),
     memberBottles(member.id),
     memberEarnings(member.id, now),
@@ -38,7 +41,11 @@ export default async function KeyHome() {
     loungeUnread(member),
     loungeLatest(),
     listMemberPosts(member.id),
+    mainLink(member),
+    isTrial ? trialCodeEndsAt(member).catch(() => null) : Promise.resolve(null),
   ]);
+  /** A trial member's one-time code, while it is unused and not expired: "Your $39 code · CODE · Buy now". */
+  const trialOffer = isTrial ? trialCodeCard(member, trialEnds, now) : null;
   const me = standing(board, member.id);
   const link = member.vanity ? fullLink(member.vanity) : null;
   /** The Ulta receipt link (laurelbathhouse.com/r/word), its QR and a line to post: the "Ulta receipt" action. */
@@ -83,7 +90,15 @@ export default async function KeyHome() {
         </header>
         {/* The filter (Dec 8 2026): paused, still in the trial, or just made the VIP List. */}
         {member.status === "paused" ? <PausedNote reason={member.pauseReason} /> : !member.vip && member.trialStartedAt ? <TrialLine daysLeft={daysLeftForVip(member.trialStartedAt, now)} /> : showVipCelebration(member, now) ? <VipCelebration /> : null}
-        {starting && <StartHere link={link} storageKey={`lbh-key-start-${member.memberNo}`} added={addedPost} />}
+        {trialOffer && (
+          <TrialCodeCard
+            title={KEY_CONFIG.onboardingCopy.trialCodeTitle.replace("{amount}", dollars(KEY_CONFIG.trial.amountOffCents))}
+            code={trialOffer.code}
+            href={trialShopUrl(trialOffer.code)}
+            button={KEY_CONFIG.onboardingCopy.trialCodeButton}
+          />
+        )}
+        {starting && <StartHere link={link} code={main?.code ?? null} storageKey={`lbh-key-start-${member.memberNo}`} added={addedPost} />}
         <HomeTiles
           metric={KEY_CONFIG.terms.metric}
           periods={!starting}
@@ -95,15 +110,17 @@ export default async function KeyHome() {
         />
         {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} invitePaused={member.status === "paused"} />}
       </section>
-      {offerLive && <InviteBanner copy={inviteBonusCopy()} />}
+      {/* A brand-new member sells first: no big invite banner up here (their one invite prompt sits under the brief). */}
+      {offerLive && !starting && <InviteBanner copy={inviteBonusCopy()} />}
       <PathStrip member={member} />
 
       <main className="flex flex-1 flex-col" style={{ padding: "14px 24px 18px", gap: 14 }}>
         {/* The first brief, right under Your path: evergreen, for every member (trial and paused too). */}
         <BriefRow title={FIRST_BRIEF.title} />
+        {/* The one invite prompt for a brand-new member, below the path and the brief (the round Invite action takes over after their first sale). */}
+        {starting && member.vip && member.status !== "paused" && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
         <BonusCard potCents={pot.potCents} lastPotPaysOn={pot.lastQuarter?.paysOn ?? null} rank={me.rank} inTop={me.inTop} toTop={me.toTop} taken={board.ranked.length} daysLeft={daysLeftInQuarter(now)} paysOn={q.paysOn} top3={board.rows} memberId={member.id} />
         <LoungeRow count={lounge.count} alert={lounge.alert} faces={lounge.faces} latest={latest} />
-        {starting && member.vip && member.status !== "paused" && <InviteRow keys={member.keysAvailable} bonus={inviteBonus} />}
         {/* Not live yet: last, quiet, and stamped. */}
         <BigWinRow />
       </main>
