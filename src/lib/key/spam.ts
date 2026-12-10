@@ -11,7 +11,8 @@
  *  c. rate      — per IP (hashed, never stored raw) and per email: more than 3 applications an hour from one IP,
  *                 a 2nd trial from one IP within 24 h, or the same email 3+ times in an hour = suspicious.
  *  d. looks     — a random-letter handle or email name, or a Gmail address with 3+ dots in its name = suspicious.
- *  e. Turnstile — optional (Cloudflare), only when both keys are set. A failed check = suspicious.
+ *  e. Turnstile — optional (Cloudflare), only when both keys are set. A failed check adds to another reason;
+ *                 on its own it never holds (real phones failed it).
  * Suspicious = held for the Back Room ("Suspected spam"): no Shopify code, no trial email, no owner alert,
  * and the applicant sees the same "You're in line" screen as everyone (bots are never told).
  */
@@ -232,7 +233,9 @@ export function spamVerdict(v: ScreenInput): SpamVerdict {
   if (gibberishHandle(v.handle)) r.push("handle_random");
   if (dottyGmail(v.email)) r.push("gmail_dots");
   if (randomEmailLocal(v.email)) r.push("email_random");
-  if (v.turnstile === "fail") r.push("turnstile");
+  // A failed Cloudflare check alone never holds: real phones fail it too (expired or stuck token, Dec 10 2026).
+  // It only adds weight when another check already caught something.
+  if (v.turnstile === "fail" && r.length) r.push("turnstile");
   return r.length ? { kind: "suspect", reasons: r } : { kind: "clean", reasons: [] };
 }
 
@@ -265,7 +268,8 @@ export async function verifyTurnstile(
   try {
     const res = await (opts.fetch ?? fetch)(TURNSTILE_VERIFY, { method: "POST", body, signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000) });
     if (!res.ok) return "error";
-    const json = (await res.json()) as { success?: boolean };
+    const json = (await res.json()) as { success?: boolean; "error-codes"?: string[] };
+    if (json.success !== true) console.warn("[key.apply] turnstile fail", json["error-codes"] ?? []);
     return json.success === true ? "ok" : "fail";
   } catch {
     return "error";

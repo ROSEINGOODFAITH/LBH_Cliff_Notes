@@ -172,7 +172,8 @@ test("verdict: each other check holds on its own, with its reason", () => {
   assert.deepEqual(one({ handle: "koqkoytndoqtsdwrkgymd" }), ["handle_random"]);
   assert.deepEqual(one({ email: "i.j.ugugu.x.a.2.63@gmail.com" }), ["gmail_dots"]);
   assert.deepEqual(one({ email: "koqkoytndoqtsdwrkgymd@yahoo.com" }), ["email_random"]);
-  assert.deepEqual(one({ turnstile: "fail" }), ["turnstile"]);
+  assert.deepEqual(one({ turnstile: "fail" }), [], "a failed Cloudflare check alone never holds (real phones fail it)");
+  assert.deepEqual(one({ turnstile: "fail", handle: "koqkoytndoqtsdwrkgymd" }), ["handle_random", "turnstile"]);
   assert.deepEqual(one({ turnstile: "error" }), [], "Cloudflare unreachable: not held for it");
   // The overnight bots: several at once.
   const bot = spamVerdict({ ...clean, stamp: "stamp_missing", handle: "koqkoytndoqtsdwrkgymd", email: "i.j.ugugu.x.a.2.63@gmail.com" });

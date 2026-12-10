@@ -174,10 +174,12 @@ test("screenApplication: honeypot alone; a slow, signed, fresh form from a quiet
   for (let i = 0; i < 3; i++) await spam.logApply({ ipHash: ok.ipHash, emailHash: `y${i}`, outcome: "added", waitlistId: null, reasons: [] }, new Date(now.getTime() - 60_000));
   assert.deepEqual((await spam.screenApplication({ ...base, proofCount: 2 })).verdict.reasons, ["rate_ip"]);
 
-  // Turnstile on: a failed check holds.
+  // Turnstile on: a failed check alone does not hold; with another reason it is added.
   const fail = (async () => new Response(JSON.stringify({ success: false }))) as unknown as typeof fetch;
   const ts = await spam.screenApplication({ ...base, ip: "192.0.2.50", turnstileToken: "tok", turnstileSecret: "sec", fetch: fail });
-  assert.deepEqual(ts.verdict.reasons, ["turnstile"]);
+  assert.deepEqual(ts.verdict.reasons, []);
+  const ts2 = await spam.screenApplication({ ...base, ip: "192.0.2.51", handle: "koqkoytndoqtsdwrkgymd", turnstileToken: "tok", turnstileSecret: "sec", fetch: fail });
+  assert.deepEqual(ts2.verdict.reasons, ["handle_random", "turnstile"]);
 });
 
 test("Back Room: Not spam → waitlist, Archive (never deleted), each once", { skip }, async () => {
