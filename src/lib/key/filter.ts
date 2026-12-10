@@ -353,6 +353,32 @@ export function trialCodeMissingLine(where: "email" | "screen", retry: boolean =
   return where === "email" ? t.codeMissing : t.codeMissingScreen;
 }
 
+/** The "You're in line" screen's promise: "We reply within 3 days." (KEY_CONFIG.apply.replyDays). */
+export function replyLine(days: number = KEY_CONFIG.apply.replyDays): string {
+  const d = Math.max(1, Math.round(days));
+  return `We reply within ${d} day${d === 1 ? "" : "s"}.`;
+}
+
+/**
+ * The Back Room's one-line result after "Not now → trial" (see trialFromWaitlist in filter-service.ts).
+ * Honest about the email: "Sent the trial to …" only when it really went out.
+ */
+export function notNowMessage(r: { kind: string; email: string | null; emailed?: boolean; emailError?: string | null }): string {
+  const who = r.email ?? "them";
+  switch (r.kind) {
+    case "trial":
+      return r.emailed ? `Sent the trial to ${who}.` : `Trial made for ${who}, but the email didn't go out${r.emailError ? `: ${r.emailError.replace(/[.\s]+$/, "")}` : ""}. Their code and link are on their row.`;
+    case "already_trial":
+      return `${who} is already in the trial. Nothing sent again.`;
+    case "joined":
+      return `${who} already joined. Nothing changed.`;
+    case "not_new":
+      return `${who} isn't in line any more. Nothing changed.`;
+    default:
+      return "Couldn't find that person on the waitlist.";
+  }
+}
+
 /* ------------------------------------------------------- the trial email */
 
 /** "Saturday, January 9", on the House's clock. */
@@ -368,14 +394,17 @@ function longDay(d: Date): string {
  *  3. Make a sale within 30 days: then the VIP List.
  * Inline styles and tables only (Gmail, iPhone Mail); the plain-text version says the same.
  */
-export function buildTrialEmail(args: { code: string | null; shopUrl: string | null; accountUrl: string; trialUrl: string; codeEndsAt: Date | null; codeRetry?: boolean }): { subject: string; text: string; html: string } {
+export function buildTrialEmail(args: { code: string | null; shopUrl: string | null; accountUrl: string; trialUrl: string; codeEndsAt: Date | null; codeRetry?: boolean; intro?: string | null }): { subject: string; text: string; html: string } {
   const t = KEY_CONFIG.apply.trial;
+  // One extra opening line before the steps (the Back Room's "Not now": KEY_CONFIG.apply.trial.notNowLine).
+  const intro = (args.intro ?? "").trim();
   const until = args.code && args.codeEndsAt ? ` (works once, for this email, until ${longDay(args.codeEndsAt)})` : "";
   const missing = trialCodeMissingLine("email", args.codeRetry ?? false);
   const text = [
     "LAUREL BATH HOUSE · THE TRIAL",
     "",
     t.headline,
+    ...(intro ? [intro] : []),
     t.stepsIntro,
     "",
     `1. ${t.step1.toUpperCase()}`,
@@ -426,7 +455,7 @@ export function buildTrialEmail(args: { code: string | null; shopUrl: string | n
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
 <tr><td align="center" style="padding:0 0 14px;font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#b3a998;">Laurel Bath House &nbsp;&middot;&nbsp; The Trial</td></tr>
 <tr><td align="center" style="padding:6px 0 6px;font-family:${serif};font-size:38px;line-height:42px;color:#f2e8d5;">You&rsquo;re in <i style="color:#e6c780;">the trial!</i></td></tr>
-<tr><td align="center" style="padding:0 0 18px;font-family:${sans};font-size:15px;line-height:21px;color:#cfc5b4;">${ty(t.stepsIntro)}</td></tr>
+${intro ? `<tr><td align="center" style="padding:4px 6px 10px;font-family:${sans};font-size:15px;line-height:21px;color:#f2e8d5;">${ty(intro)}</td></tr>\n` : ""}<tr><td align="center" style="padding:0 0 18px;font-family:${sans};font-size:15px;line-height:21px;color:#cfc5b4;">${ty(t.stepsIntro)}</td></tr>
 <tr><td style="background:#0b0a09;border:1.5px solid #5a4a2c;border-radius:20px;padding:18px 18px 20px;">
 ${head(1, t.step1, true)}
 ${step1}

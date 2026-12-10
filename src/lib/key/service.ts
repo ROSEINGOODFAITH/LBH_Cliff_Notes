@@ -711,12 +711,13 @@ export async function waitlistCount(): Promise<number> {
 /** The waitlist, newest first, with where each person's current Key stands (emailed? used?). */
 export async function listWaitlist() {
   const rows = await db
-    .select({ w: keyWaitlist, inviteStatus: keyInvites.status, inviteUsedAt: keyInvites.usedAt, inviteExpiresAt: keyInvites.expiresAt, emailStatus: keyInvites.emailStatus })
+    .select({ w: keyWaitlist, inviteStatus: keyInvites.status, inviteUsedAt: keyInvites.usedAt, inviteExpiresAt: keyInvites.expiresAt, emailStatus: keyInvites.emailStatus, inviteNote: keyInvites.note })
     .from(keyWaitlist)
     .leftJoin(keyInvites, eq(keyWaitlist.inviteId, keyInvites.id))
     .orderBy(desc(keyWaitlist.createdAt))
     .limit(200);
-  return rows.map((r) => ({ ...r.w, joined: r.inviteStatus === "used" || Boolean(r.inviteUsedAt), emailStatus: r.emailStatus ?? null, inviteExpiresAt: r.inviteExpiresAt ?? null }));
+  // notNowTrial: a trial the team started with "Not now" (its link's note; see NOT_NOW_TRIAL_NOTE in filter-service.ts).
+  return rows.map((r) => ({ ...r.w, joined: r.inviteStatus === "used" || Boolean(r.inviteUsedAt), emailStatus: r.emailStatus ?? null, inviteExpiresAt: r.inviteExpiresAt ?? null, notNowTrial: (r.inviteNote ?? "").startsWith("trial-notnow:") }));
 }
 
 /** The database side of approving. Each step is one guarded statement — see ApprovalStore. */
@@ -812,10 +813,6 @@ export async function applicationForInvite(by: { token: string; mustBeOpen: true
   if (!row) return null;
   if ("token" in by && inviteValidity(row.invite) !== "ok") return null;
   return applicationPrefill(row.invite, row.entry);
-}
-
-export async function declineWaitlist(id: string) {
-  await db.update(keyWaitlist).set({ status: "declined" }).where(eq(keyWaitlist.id, id));
 }
 
 /* ================================================= the ship list (scent + VIP box) */

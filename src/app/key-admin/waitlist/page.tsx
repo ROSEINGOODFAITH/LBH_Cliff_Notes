@@ -111,7 +111,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                   <td className="a-num">
                     {w.status === "trial" ? (
                       <div className="flex flex-col items-end" style={{ gap: 4, fontSize: 12 }}>
-                        <span className="a-tag">Trial · skipped all proof</span>
+                        <span className="a-tag">{w.notNowTrial ? "Trial · from Not now" : "Trial · skipped all proof"}</span>
                         <span className="a-mute k-mono">{w.trialCode ?? "no trial code"}</span>
                         {w.trialCodeNote && <span className="a-warn" style={{ maxWidth: 220, textAlign: "right" }}>{w.trialCodeNote}</span>}
                         <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
@@ -121,7 +121,11 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                       <input type="hidden" name="rowId" value={w.id} />
                       <input type="hidden" name="current" value={w.inviteId ?? ""} />
                       {!w.joined && <button type="submit" name="op" value="invite" className="a-btn a-btn-gold">{w.status === "invited" ? "Resend" : "Approve"}</button>}
-                      {w.status === "new" && <button type="submit" name="op" value="decline" className="a-btn">Not now</button>}
+                      {w.status === "new" && (
+                        <button type="submit" name="op" value="decline" className="a-btn" title="Sends them the trial: the one-use $39 code and their link">
+                          Not now → trial
+                        </button>
+                      )}
                     </form>
                     )}
                     {w.status === "invited" && (

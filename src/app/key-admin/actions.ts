@@ -7,8 +7,9 @@ import { appOrigin } from "@/lib/key/session";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
-import { changeScentRequest, closeDrop, createGiftBoxDraft, declineWaitlist, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
-import { changeMemberStatus, setVip } from "@/lib/key/filter-service";
+import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
+import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
+import { notNowMessage } from "@/lib/key/filter";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
@@ -332,9 +333,10 @@ export async function waitlistAction(fd: FormData) {
   await who();
   const id = rowId(fd);
   if (id && s(fd, "op") === "decline") {
-    await declineWaitlist(id);
+    // "Not now → trial": the same trial as skipping every proof (one code, one link, one email; a double tap makes none twice).
+    const res = await trialFromWaitlist(id, { origin: await appOrigin() });
     revalidatePath("/key-admin/waitlist");
-    go("/key-admin/waitlist");
+    go("/key-admin/waitlist", notNowMessage(res));
   }
   // Approve / Resend: make the one-time link, email it, then show how it went.
   // `current` is the link this row was showing, so a double tap can't make (or email) two.

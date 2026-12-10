@@ -85,7 +85,8 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   // An email that already has a trial gets the neutral screen: never another applicant's code or link.
   if (row.status === "trial") return { kind: "already" };
   if (row.status === "invited") return resendToApproved(row, { mailer: deps.mailer ?? keyEmail(), clerk: deps.clerk, origin: deps.origin, now });
-  // Applying again: the newest proofs and handle win; back in line for David (a "Not now" never turns into a trial).
+  // Applying again: the newest proofs and handle win; back in line for David. Re-applying never starts a trial
+  // (an old "declined" row goes back in line; "Not now" in the Back Room is what moves someone into the trial).
   await db
     .update(keyWaitlist)
     .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, status: "new", ...proofCols })
@@ -125,7 +126,7 @@ async function resendToApproved(row: KeyWaitlistRow, deps: { mailer: KeyEmailAda
  * (guarded: one winner), make the house link that becomes their account,
  * make the one-time 50% code, and email both. Returns the link's token.
  */
-export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopifyAdapter; mailer: KeyEmailAdapter; origin: string; now: Date }): Promise<string | null> {
+export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopifyAdapter; mailer: KeyEmailAdapter; origin: string; now: Date; notNow?: boolean }): Promise<string | null> {
   const [claimed] = await db
     .update(keyWaitlist)
     .set({ status: "trial", trialAt: deps.now })
@@ -134,7 +135,7 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
   if (!claimed) return null;
   const [invite] = await db
     .insert(keyInvites)
-    .values({ inviterId: null, token: generateInviteToken(), expiresAt: inviteExpiry(deps.now, KEY_CONFIG.trial.codeDays), note: `trial:${row.email}`, waitlistId: row.id, linkKind: "plain" })
+    .values({ inviterId: null, token: generateInviteToken(), expiresAt: inviteExpiry(deps.now, KEY_CONFIG.trial.codeDays), note: `${deps.notNow ? NOT_NOW_TRIAL_NOTE : "trial:"}${row.email}`, waitlistId: row.id, linkKind: "plain" })
     .returning();
   await db.update(keyWaitlist).set({ inviteId: invite.id }).where(eq(keyWaitlist.id, row.id));
 
@@ -151,7 +152,7 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
   try {
     const [mine] = await db.update(keyInvites).set({ emailStatus: "sending" }).where(and(eq(keyInvites.id, invite.id), isNull(keyInvites.emailStatus))).returning({ id: keyInvites.id });
     if (mine) {
-      const msg = buildTrialEmail({ code: ok ? code : null, shopUrl: ok ? trialShopUrl(code) : null, accountUrl: `${deps.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, trialUrl: trialScreenUrl(deps.origin, invite.token), codeEndsAt: ok ? endsAt : null });
+      const msg = buildTrialEmail({ code: ok ? code : null, shopUrl: ok ? trialShopUrl(code) : null, accountUrl: `${deps.origin.replace(/\/+$/, "")}/key/i/${invite.token}`, trialUrl: trialScreenUrl(deps.origin, invite.token), codeEndsAt: ok ? endsAt : null, intro: deps.notNow ? KEY_CONFIG.apply.trial.notNowLine : null });
       const res = await deps.mailer.send({ to: row.email, ...msg });
       await db.update(keyInvites).set({ emailStatus: res.sent ? "sent" : "failed", emailError: res.sent ? null : res.reason.slice(0, 300), emailedAt: res.sent ? new Date() : null }).where(eq(keyInvites.id, invite.id));
     }
@@ -159,6 +160,43 @@ export async function startTrial(row: KeyWaitlistRow, deps: { shopify: KeyShopif
     /* the screen still shows the code and the link */
   }
   return invite.token;
+}
+
+/** The invite note of a trial the team started with "Not now" (an applicant's own trial is "trial:<email>"). */
+export const NOT_NOW_TRIAL_NOTE = "trial-notnow:";
+
+export type NotNowResult =
+  | { kind: "trial"; email: string; emailed: boolean; emailError: string | null }
+  | { kind: "already_trial" | "joined" | "not_new" | "not_found"; email: string | null };
+
+/**
+ * Back Room Waitlist → "Not now" (David, Dec 9 2026): the applicant is moved into the SAME trial an
+ * applicant gets by skipping every proof (startTrial: the one-use $39 code, the trial link, status
+ * "trial", the trial email), with one kind opening line in the email (KEY_CONFIG.apply.trial.notNowLine).
+ *  - Only a row still in line ("new"). Already a trial, approved, or no such row: nothing happens.
+ *  - Already joined (a member has this email, or one of its links was used): nothing happens.
+ *  - Double tap: startTrial's claim is one guarded UPDATE (status new → trial), so only one tap
+ *    makes a code, a link and an email; the other gets "already_trial".
+ * The owner's tap is not held back by the daily trial cap (trial.maxPerDay), but the code it makes
+ * counts toward that day's cap, like every trial code.
+ */
+export async function trialFromWaitlist(waitlistId: string, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; origin: string; now?: Date }): Promise<NotNowResult> {
+  const now = deps.now ?? new Date();
+  const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, waitlistId)).limit(1);
+  if (!row) return { kind: "not_found", email: null };
+  if (row.status === "trial") return { kind: "already_trial", email: row.email };
+  const usedLink = await db
+    .select({ id: keyInvites.id })
+    .from(keyInvites)
+    .where(and(eq(keyInvites.waitlistId, row.id), or(eq(keyInvites.status, "used"), isNotNull(keyInvites.usedAt))))
+    .limit(1);
+  const [member] = await db.select({ id: keyMembers.id }).from(keyMembers).where(sql`lower(${keyMembers.email}) = ${row.email.trim().toLowerCase()}`).limit(1);
+  if (member || usedLink.length) return { kind: "joined", email: row.email };
+  if (row.status !== "new") return { kind: "not_new", email: row.email };
+  const token = await startTrial(row, { shopify: deps.shopify ?? keyShopify(), mailer: deps.mailer ?? keyEmail(), origin: deps.origin, now, notNow: true });
+  if (!token) return { kind: "already_trial", email: row.email };
+  const [invite] = await db.select({ emailStatus: keyInvites.emailStatus, emailError: keyInvites.emailError }).from(keyInvites).where(eq(keyInvites.token, token)).limit(1);
+  return { kind: "trial", email: row.email, emailed: invite?.emailStatus === "sent", emailError: invite?.emailStatus === "sent" ? null : (invite?.emailError ?? null) };
 }
 
 export type TrialScreenData = { code: string | null; codeEndsAt: Date | null; token: string };

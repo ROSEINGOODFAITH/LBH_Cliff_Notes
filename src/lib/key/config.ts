@@ -39,6 +39,13 @@ export const KEY_CONFIG = {
     bigWin: "The Big Win",
   },
 
+  /**
+   * Where every "Terms apply." in a creator email links (on the app's own address). It must open
+   * for a signed-out person: /key/details ("The details", the fine print) is a public route
+   * (src/middleware.ts).
+   */
+  termsPath: "/key/details",
+
   /* ------------------------------------------------ PART 1 · CREATOR ARMY */
 
   /** Creator earns this share of every attributed sale's net value (subtotal after discounts, before tax + shipping). */
@@ -408,6 +415,8 @@ export const KEY_CONFIG = {
    * the 30-day pause lives here, so it is easy to edit. See filter.ts.
    */
   apply: {
+    /** The "You're in line" screen promises an answer within this many days ("We reply within 3 days."). */
+    replyDays: 3,
     /** DAVID'S DECISION (Dec 8 2026): the four "what you get" call-outs on the apply page. The Big Win one always shows the stamp. */
     calloutsTitle: "Creator army receives:",
     callouts: {
@@ -476,6 +485,11 @@ export const KEY_CONFIG = {
       emailSubject: "You're in the trial. $39 off your first bottle inside.",
       emailPreheader: "Three steps: pick your bottle, get your link, make a sale.",
       benefitsTitle: "What members get",
+      /**
+       * DAVID'S DECISION (Dec 9 2026): "Not now" on the Back Room Waitlist sends the same trial.
+       * Its email opens with this one kind line, before the steps. Never "rejected".
+       */
+      notNowLine: "We're not approving straight in yet, but you can prove it in the trial.",
     },
   },
 
