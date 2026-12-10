@@ -504,3 +504,63 @@ test("11 · a refund AFTER the payout: Earned drops, Paid stays, and Home says t
   assert.equal(later.earnings.payableCents, 0, "$10.53 new minus $10.53 owed");
   assert.equal((await payouts.payoutPreview(at(18))).some((r) => r.memberId === remyId), false);
 });
+
+test("12 · the quarter ends at midnight Pacific: 11:30 pm on Mar 31 is Q1, 12:30 am Apr 1 is Q2; a refund keeps its sale's quarter", { skip }, async () => {
+  const q1 = bonus.parseQuarter("2027-Q1")!;
+  assert.equal(q1.end.toISOString(), "2027-04-01T07:00:00.000Z", "daylight time: midnight Pacific is 07:00 UTC");
+  const lateQ1 = new Date("2027-04-01T06:30:00Z"); // Mar 31, 11:30 pm Pacific
+  const earlyQ2 = new Date("2027-04-01T07:30:00Z"); // Apr 1, 12:30 am Pacific
+  assert.equal((await webhook("orders/paid", shopOrder(810009, lateQ1, { ref: "remy", code: "REMY" }))).status, "recorded");
+  const q1Before = await screens(remyId, new Date("2027-04-01T06:45:00Z"));
+  assert.equal(q1Before.q.label, "2027-Q1");
+  assert.equal(bonus.daysLeftInQuarter(new Date("2027-04-01T06:45:00Z")), 1, "the last day counts as 1 day left");
+  assert.equal((await webhook("orders/paid", shopOrder(810010, earlyQ2, { ref: "remy", code: "REMY" }))).status, "recorded");
+  const inQ2 = await screens(remyId, new Date("2027-04-01T08:00:00Z"));
+  assert.equal(inQ2.q.label, "2027-Q2");
+  assert.equal(inQ2.split.bottles, 1, "only the 12:30 am sale is in Q2");
+  assert.equal(inQ2.pot.potCents, bonus.potFromSalesCents(7_020));
+  const again = await screens(remyId, new Date("2027-04-01T06:45:00Z"));
+  assert.equal(again.split.bottles, q1Before.split.bottles, "the Q2 sale did not land in Q1");
+  // Home in the first days of Q2: last quarter's pot is shown as waiting to be paid.
+  assert.ok(inQ2.pot.lastQuarter, "last quarter's pot, still to be paid");
+  assert.equal(inQ2.pot.lastQuarter!.label, "2027-Q1");
+  // A refund now (Q2) of a Q1 sale comes off Q1, not Q2.
+  assert.equal((await webhook("refunds/create", refund(91007, 810009, [{ qty: 1, subtotal: "70.20" }]))).status, "reversed");
+  const afterRefund = await screens(remyId, new Date("2027-04-01T08:00:00Z"));
+  assert.equal(afterRefund.split.bottles, 1);
+  assert.equal(afterRefund.pot.potCents, inQ2.pot.potCents);
+});
+
+test("13 · the quarter's pot is approved after it ends; a refund of a sale that was already paid comes out of the bonus once, and Earned still adds up", { skip }, async () => {
+  const now = new Date("2027-04-02T18:00:00Z");
+  const q1 = bonus.parseQuarter("2027-Q1")!;
+  const pot = await payouts.quarterPot(q1);
+  const potCents = pot.potCents;
+  assert.ok(potCents > 0);
+  assert.deepEqual(pot.allocations.map((a) => [a.memberId, a.cents]), [[remyId, potCents]], "the only seller takes the whole pot");
+  assert.equal((await payouts.approveBonus("2027-Q1", "team@lbh", now)).ok, true);
+  // A sale that was already paid out (810003, day 2) is refunded after the bonus was approved.
+  const before = await screens(remyId, now);
+  assert.equal(before.earnings.bonusCents, potCents, "Home: Quarterly Bonus row");
+  assert.equal((await webhook("refunds/create", refund(91008, 810003, [{ qty: 1, subtotal: "70.20" }]))).status, "reversed");
+  // And the one Q2 sale is refunded too, so there are no new earnings to net the clawback against.
+  assert.equal((await webhook("refunds/create", refund(91009, 810010, [{ qty: 1, subtotal: "70.20" }]))).status, "reversed");
+  const owing = await screens(remyId, now);
+  assert.equal(owing.earnings.totalCents, before.earnings.totalCents - 2_106);
+  assert.equal(owing.earnings.owedCents, 1_053);
+  // Pay day (Apr 3 Pacific): the batch takes the clawback out of the bonus.
+  const payday = new Date("2027-04-06T18:00:00Z");
+  const row = (await payouts.payoutPreview(payday)).find((r) => r.memberId === remyId)!;
+  const unpaid = await sales.unpaidCreditedRows();
+  const salesCents = unpaid.filter((r: { memberId: string }) => r.memberId === remyId).reduce((s2: number, r: { commissionCents: number }) => s2 + r.commissionCents, 0);
+  assert.equal(salesCents, -1_053, "the clawback");
+  assert.equal(row.cashCents, potCents + salesCents);
+  assert.equal((await payouts.approveAndPayAll("team@lbh", payday)).ok, true);
+  const after = await screens(remyId, payday);
+  // What Remy earned did not change by being paid: commission net of refunds + the whole bonus she won.
+  assert.equal(after.earnings.totalCents, owing.earnings.totalCents, "paying the batch never changes Earned");
+  assert.equal(after.earnings.bonusCents, potCents, "the Quarterly Bonus row is what she won, not what was left after the refund");
+  assert.equal(after.earnings.owedCents, 0);
+  // Posts header (All) still equals Home.
+  assert.equal(after.overview.header.all.cashCents, after.earnings.totalCents);
+});
