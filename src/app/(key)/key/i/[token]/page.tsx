@@ -10,16 +10,9 @@ import { redirect } from "next/navigation";
 import { getMemberById } from "@/lib/key/service";
 import { IconBanknote, IconBottle, IconGift, IconPot, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { pathCopy } from "@/lib/key/path";
+import { inviteProblemView } from "@/lib/key/invite-landing";
 
 export const dynamic = "force-dynamic";
-
-const WHY: Record<string, string> = {
-  malformed: "That link doesn't look right.",
-  not_found: "We couldn't find that Key.",
-  used: "That Key has already been used. Each one works once.",
-  revoked: "That Key was taken back.",
-  expired: "That Key expired. Keys last 7 days.",
-};
 
 /** Invite landing: "You've been sent a Key." */
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
@@ -34,9 +27,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     const { userId } = await auth();
     if (userId && (await getMemberById(invite.usedById))?.clerkUserId === userId) redirect("/key");
   }
-  const why = validity === "revoked" && invite?.waitlistId ? "That Key was replaced by a newer one. Open the latest email from us." : null;
 
   if (validity !== "ok" || !invite) {
+    // Used / expired / replaced Keys lead to Sign in too: never "join the waitlist" alone (see invite-landing.ts).
+    const view = inviteProblemView(validity, { waitlistKey: Boolean(invite?.waitlistId && !invite.inviterId) });
     return (
       <KeyShell nav={false} background={heroGradient(150)}>
         <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
@@ -45,16 +39,19 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             <Cap style={{ color: "#b3a998" }}>By invitation</Cap>
           </div>
           <h1 className="k-ser text-center" style={{ fontSize: 46, lineHeight: "46px" }}>
-            This Key <span className="k-it">won&apos;t turn.</span>
+            {view.lead} <span className="k-it">{view.italic}</span>
           </h1>
           <div style={{ opacity: 0.35 }}>
             <KeyHero width={260} id="ik" />
           </div>
           <p className="text-center" style={{ color: "#1a1714", fontSize: 15, lineHeight: "22px" }}>
-            {why ?? `${WHY[validity] ?? WHY.not_found} Ask whoever sent it for a fresh one, or join the waitlist.`}
+            {view.body}
           </p>
-          <Link href="/key/apply" className="k-pill" style={{ marginTop: "auto" }}>
-            Join the waitlist
+          <Link href={view.primary.href} className="k-pill" style={{ marginTop: "auto" }}>
+            {view.primary.label}
+          </Link>
+          <Link href={view.secondary.href} className="k-plain k-u flex items-center justify-center" style={{ height: 44, marginTop: -8, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
+            {view.secondary.label}
           </Link>
         </main>
       </KeyShell>

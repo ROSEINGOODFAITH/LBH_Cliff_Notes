@@ -17,6 +17,7 @@ import { applyAction } from "../actions";
 const CALLOUTS = KEY_CONFIG.apply.callouts;
 import { ApplySubmit, ShrinkUploads } from "./apply-form-client";
 import { HandleSniffer } from "./handle-sniffer";
+import { MemberBanner } from "./member-banner";
 import { ProofGuard } from "./proof-guard";
 import { TrialBuy } from "./trial-buy";
 
@@ -79,6 +80,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
     <KeyShell nav={false} background={heroGradient(150, [200, 240, 272, 300, 330])}>
       <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
+        <MemberBanner />
         <div className="flex items-center justify-between">
           <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
           <Cap style={{ color: "#b3a998" }}>The door</Cap>

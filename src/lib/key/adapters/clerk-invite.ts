@@ -176,6 +176,24 @@ const realClerkClient: ClerkInviteClient = {
 
 export const realClerkInvite: ClerkInviteAdapter = clerkInviteAdapterFor(realClerkClient);
 
+/**
+ * Does this email already have a Clerk login? Used when an approved Key is
+ * opened signed out: a login → sign-in, not sign-up (Clerk refuses the email
+ * there). Same lookup as the invitation check above. Never throws: off (tests,
+ * MOCK=1, no Clerk key), a slow Clerk or an error all answer false, which
+ * keeps the old sign-up path. The client is swappable for tests.
+ */
+export async function clerkEmailHasLogin(email: string | null | undefined, client: Pick<ClerkInviteClient, "hasUserWithEmail"> = realClerkClient): Promise<boolean> {
+  const e = (email ?? "").trim().toLowerCase();
+  if (!e || !e.includes("@")) return false;
+  if (client === realClerkClient && (process.env.NODE_ENV === "test" || process.env.MOCK === "1" || !envSet("CLERK_SECRET_KEY"))) return false;
+  try {
+    return (await timed(client.hasUserWithEmail(e))) === true;
+  } catch {
+    return false;
+  }
+}
+
 export function clerkInvite(): ClerkInviteAdapter {
   return clerkInviteLive() ? realClerkInvite : mockClerkInvite;
 }

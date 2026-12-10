@@ -275,20 +275,43 @@ export function onboardingHandleFields(member: { tiktokHandle?: string | null; i
 
 /* ------------------------------------------- where an opened Key link goes */
 
-export type InviteDestination = { to: "invite_page" } | { to: "onboarding" } | { to: "sign_up" } | { to: "clerk"; url: string };
+export type InviteDestination = { to: "invite_page" } | { to: "onboarding" } | { to: "sign_in" } | { to: "sign_up" } | { to: "clerk"; url: string };
+
+type InviteDestinationInput = { validity: string; waitlistApproval: boolean; signedIn: boolean; linkKind: string | null; clerkUrl: string | null };
 
 /**
  * Where a Key link takes someone once it is opened.
  *  - Not usable (used, expired, revoked, unknown) → the invite page, which says why.
  *  - A member's "Share Key" link → the invite page (the pitch screen stays for them).
- *  - A waitlist approval → straight on: onboarding if already signed in, Clerk's
- *    invitation link if the Key has one (no code at sign-up), else the normal sign-up.
+ *  - A waitlist approval → straight on: onboarding if already signed in; sign-in
+ *    if the email they applied with already has a login (Clerk would refuse it
+ *    at sign-up); Clerk's invitation link if the Key has one (no code at
+ *    sign-up); else the normal sign-up.
  */
-export function inviteDestination(v: { validity: string; waitlistApproval: boolean; signedIn: boolean; linkKind: string | null; clerkUrl: string | null }): InviteDestination {
+export function inviteDestination(v: InviteDestinationInput & { hasLogin?: boolean | null }): InviteDestination {
   if (v.validity !== "ok" || !v.waitlistApproval) return { to: "invite_page" };
   if (v.signedIn) return { to: "onboarding" };
+  if (v.hasLogin) return { to: "sign_in" };
   if (v.linkKind === "ticket" && v.clerkUrl) return { to: "clerk", url: v.clerkUrl };
   return { to: "sign_up" };
+}
+
+/**
+ * inviteDestination with the "does this email already have a login?" check
+ * passed in (the route asks Clerk). It is only asked when the answer matters —
+ * a usable waitlist Key opened signed out — and a failed check counts as
+ * "no login" (the sign-up path, as before).
+ */
+export async function resolveInviteDestination(v: InviteDestinationInput, hasLogin: () => Promise<boolean>): Promise<InviteDestination> {
+  const base = inviteDestination(v);
+  if (base.to !== "clerk" && base.to !== "sign_up") return base;
+  let login = false;
+  try {
+    login = (await hasLogin()) === true;
+  } catch {
+    login = false;
+  }
+  return inviteDestination({ ...v, hasLogin: login });
 }
 
 /* ------------------------------------------------------ the public address */
