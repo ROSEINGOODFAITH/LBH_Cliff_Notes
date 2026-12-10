@@ -540,6 +540,25 @@ export const KEY_CONFIG = {
     celebrate: "You're on the VIP List. Every future drop, sent to you free.",
     /** The celebration line stays on Home and in The Lounge this many days. */
     celebrateDays: 14,
+    /**
+     * DAVID'S DECISION (Dec 9 2026): "You made it". Home's banner (for celebrateDays after they join
+     * the VIP List) and the one email sent when they join: their first sale, or the team adding them.
+     */
+    madeIt: "You made it. You're on the VIP List.",
+    /** Added by the team (no sale behind it): the banner and the email say only this. */
+    addedByTeam: "You're on the VIP List.",
+    pickScentButton: "Pick your free scent",
+    email: {
+      subjectFirstSale: "You made it. You're on the VIP List.",
+      subjectTeam: "You're on the VIP List.",
+      preheader: "Every future drop, sent to you free. Pick your free scent now.",
+      firstSaleLine: "You made your first sale.",
+      dropsLine: "You're on the VIP List: every future drop, sent to you free.",
+      scentLine: "Your free scent is ready to pick.",
+      shareTitle: "Keep sharing",
+      shareLine: "Your link and code still earn 15% on every sale.",
+      homeButton: "Open The Key",
+    },
   },
 
   /**
@@ -559,6 +578,20 @@ export const KEY_CONFIG = {
     /** The same note when the team paused them by hand. */
     noteByTeam: "Your link is paused for now. Sales still count once we turn it back on. Write to us and we'll take a look.",
     emailSubject: "Your Key is paused for now",
+    /**
+     * DAVID'S DECISION (Dec 9 2026): one reminder on this day of a trial (counted from joining), when
+     * there is still no sale and they are not on the VIP List or paused. Sent at most once per member.
+     */
+    reminderDay: 20,
+    reminder: {
+      /** {days} = days left to make the first sale. */
+      subject: "{days} days left to make your first sale",
+      preheader: "Your link and code, and one tip.",
+      line: "Make one sale and you're on the VIP List: every future drop, sent to you free.",
+      tipTitle: "One tip",
+      tip: "No pitch. Show the moment.",
+      button: "Copy your link",
+    },
   },
 
   /** Onboarding, first screen. */

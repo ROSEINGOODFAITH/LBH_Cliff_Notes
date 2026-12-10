@@ -9,7 +9,7 @@ import { FIRST_BRIEF } from "@/lib/key/briefs";
 import { daysLeftInQuarter, quarterOf } from "@/lib/key/bonus";
 import { formatMoney } from "@/lib/key/money";
 import { firstName, requireKeyMember } from "@/lib/key/session";
-import { leaderboard, listMemberPosts, mainLink, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
+import { getShipRequests, leaderboard, listMemberPosts, mainLink, memberBottles, memberEarnings, memberNoLabel, standing } from "@/lib/key/service";
 import { trialCodeEndsAt } from "@/lib/key/onboarding-service";
 import { trialCodeCard } from "@/lib/key/onboarding";
 import { memberPot } from "@/lib/key/payout-service";
@@ -18,7 +18,8 @@ import { loungeLatest, memberBottleSplit } from "@/lib/key/home-service";
 import { fullLink, receiptDisplayLink, receiptLink, receiptPostLine } from "@/lib/key/vanity";
 import { qrSvg } from "@/lib/key/qr";
 import { inviteBonusCopy, inviteBonusLabel, inviteBonusLine, inviteOfferLive } from "@/lib/key/invite-bonus";
-import { PausedNote, TrialLine, VipCelebration } from "@/components/key/filter-parts";
+import { PausedNote, TrialLine, VipBanner } from "@/components/key/filter-parts";
+import { scentOffered } from "@/lib/key/path";
 import { daysLeftForVip, dollars, showVipCelebration, trialShopUrl } from "@/lib/key/filter";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,17 @@ export default async function KeyHome() {
     mainLink(member),
     isTrial ? trialCodeEndsAt(member).catch(() => null) : Promise.resolve(null),
   ]);
+  /** Days left in a trial member's 30 days (0 once they are over, or not a trial member). */
+  const trialDaysLeft = !member.vip && member.trialStartedAt ? daysLeftForVip(member.trialStartedAt, now) : 0;
+  /** "You made it": for celebrateDays after joining the VIP List, with "Pick your free scent" until a scent is picked. */
+  const celebrating = showVipCelebration(member, now);
+  const ship = celebrating ? await getShipRequests(member.id).catch(() => null) : null;
+  const vipBanner = celebrating
+    ? {
+        title: member.vipSource === "first_sale" ? KEY_CONFIG.vip.madeIt : KEY_CONFIG.vip.addedByTeam,
+        scentHref: ship && !(ship.scent && ship.scent.status !== "cancelled") && scentOffered(member) ? "/key/card?open=c-scent#c-scent" : null,
+      }
+    : null;
   /** A trial member's one-time code, while it is unused and not expired: "Your $39 code · CODE · Buy now". */
   const trialOffer = isTrial ? trialCodeCard(member, trialEnds, now) : null;
   const me = standing(board, member.id);
@@ -89,7 +101,14 @@ export default async function KeyHome() {
           </span>
         </header>
         {/* The filter (Dec 8 2026): paused, still in the trial, or just made the VIP List. */}
-        {member.status === "paused" ? <PausedNote reason={member.pauseReason} /> : !member.vip && member.trialStartedAt ? <TrialLine daysLeft={daysLeftForVip(member.trialStartedAt, now)} /> : showVipCelebration(member, now) ? <VipCelebration /> : null}
+        {/* The trial line only while their 30 days run ("0 days left" forever after reads wrong). */}
+        {member.status === "paused" ? (
+          <PausedNote reason={member.pauseReason} />
+        ) : trialDaysLeft > 0 ? (
+          <TrialLine daysLeft={trialDaysLeft} />
+        ) : vipBanner ? (
+          <VipBanner title={vipBanner.title} scentHref={vipBanner.scentHref} button={KEY_CONFIG.vip.pickScentButton} />
+        ) : null}
         {trialOffer && (
           <TrialCodeCard
             title={KEY_CONFIG.onboardingCopy.trialCodeTitle.replace("{amount}", dollars(KEY_CONFIG.trial.amountOffCents))}

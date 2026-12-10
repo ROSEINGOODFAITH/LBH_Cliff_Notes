@@ -13,10 +13,13 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyInvites, keyMembers, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { keyEmail, keyShopify, type ClerkInviteAdapter, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
-import { buildPauseEmail, buildTrialEmail, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialScreenUrl, trialShopUrl, vipWindow, type TrialLinkState } from "./filter";
+import { buildPauseEmail, buildTrialEmail, buildTrialReminderEmail, buildVipEmail, daysLeftForVip, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialReminderDue, trialScreenUrl, trialShopUrl, vipWindow, type TrialLinkState } from "./filter";
 import { generateInviteToken, inviteExpiry, inviteValidity } from "./invites";
 import { keyIsoDay, startOfKeyDay } from "./time";
-import { CREDITED, inviteFromWaitlist, memberBottles, n, type KeyMember } from "./service";
+import { CREDITED, getShipRequests, inviteFromWaitlist, mainLink, memberBottles, n, type KeyMember } from "./service";
+import { displayLink } from "./vanity";
+import { scentOffered } from "./path";
+import { APP_ORIGIN, fixedAppUrl } from "./canonical-host";
 
 export type KeyWaitlistRow = typeof keyWaitlist.$inferSelect;
 
@@ -183,37 +186,82 @@ export async function trialByToken(token: string): Promise<TrialScreenData | nul
 
 /* ================================================================ VIP List */
 
+/** Where emailed links point: KEY_APP_URL, else the app's one public address (jobs and webhooks have no request). */
+function emailOrigin(): string {
+  return (fixedAppUrl() ?? APP_ORIGIN).replace(/\/+$/, "");
+}
+
+/** Their link (laurelbathhouse.com/word) and main code, for an email. */
+async function linkAndCodeOf(m: KeyMember): Promise<{ link: string | null; code: string | null }> {
+  const main = await mainLink(m).catch(() => null);
+  return { link: m.vanity ? displayLink(m.vanity) : null, code: main?.code ?? null };
+}
+
+/**
+ * "You made it" / "You're on the VIP List": the one email sent when a member joins the VIP List.
+ * Only called by the update that flipped vip false → true, so it goes once per join. Never throws.
+ */
+export async function sendVipEmail(memberId: string, why: "first_sale" | "team", mailer: KeyEmailAdapter = keyEmail()): Promise<boolean> {
+  try {
+    const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
+    if (!m?.email || !m.vip) return false;
+    const origin = emailOrigin();
+    const ship = await getShipRequests(m.id);
+    const picked = Boolean(ship.scent && ship.scent.status !== "cancelled");
+    const { link, code } = await linkAndCodeOf(m);
+    const msg = buildVipEmail({ why, name: m.name, link, code, scentUrl: !picked && scentOffered(m) ? `${origin}/key/card?open=c-scent#c-scent` : null, homeUrl: `${origin}/key` });
+    const res = await mailer.send({ to: m.email, ...msg });
+    return res.sent;
+  } catch {
+    return false; // Home's banner still tells them
+  }
+}
+
 /**
  * A trial member with a credited sale inside their 30 days joins the VIP
- * List. One guarded UPDATE (vip = false → true), so it happens once.
+ * List. One guarded UPDATE (vip = false → true), so it happens once, and only
+ * its winner sends the "You made it" email. A member the team took off the
+ * VIP List stays off it (only the team puts them back).
  * Called after a credited sale and by the daily job; safe to call anytime.
  */
-export async function promoteTrialIfEarned(memberId: string, now: Date = new Date()): Promise<boolean> {
+export async function promoteTrialIfEarned(memberId: string, now: Date = new Date(), mailer?: KeyEmailAdapter): Promise<boolean> {
   const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
-  if (!m || m.vip || !m.trialStartedAt) return false;
+  if (!m || m.vip || !m.trialStartedAt || m.vipSource === "team_removed") return false;
   const w = vipWindow(m.trialStartedAt);
   const bottles = await memberBottles(memberId, w.from, w.to);
   if (!earnsVip({ vip: m.vip, trialStartedAt: m.trialStartedAt, bottlesInWindow: bottles })) return false;
   const [won] = await db
     .update(keyMembers)
     .set({ vip: true, vipSource: "first_sale", vipChangedAt: now, keysAvailable: sql`greatest(${keyMembers.keysAvailable}, ${KEY_CONFIG.invites.keysPerMember})` })
-    .where(and(eq(keyMembers.id, memberId), eq(keyMembers.vip, false)))
+    .where(and(eq(keyMembers.id, memberId), eq(keyMembers.vip, false), sql`${keyMembers.vipSource} is distinct from 'team_removed'`))
     .returning({ id: keyMembers.id });
-  return Boolean(won);
+  if (!won) return false;
+  await sendVipEmail(memberId, "first_sale", mailer ?? keyEmail());
+  return true;
 }
 
 /**
  * Back Room: Add to VIP / Remove from VIP. Added by hand gets the same Keys as
  * joining with a first sale (a trial member has 0 until the VIP List); removing
- * does not take Keys back.
+ * does not take Keys back. Adding someone who was not on it sends the
+ * "You're on the VIP List" email once (a second tap changes nothing and sends nothing).
  */
-export async function setVip(memberId: string, vip: boolean, now: Date = new Date()): Promise<boolean> {
-  const rows = await db
-    .update(keyMembers)
-    .set({ vip, vipSource: vip ? "team" : "team_removed", vipChangedAt: now, ...(vip ? { keysAvailable: sql`greatest(${keyMembers.keysAvailable}, ${KEY_CONFIG.invites.keysPerMember})` } : {}) })
-    .where(eq(keyMembers.id, memberId))
-    .returning({ id: keyMembers.id });
-  return rows.length > 0;
+export async function setVip(memberId: string, vip: boolean, now: Date = new Date(), mailer?: KeyEmailAdapter): Promise<boolean> {
+  const [before] = await db.select({ vip: keyMembers.vip }).from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
+  if (!before) return false;
+  if (vip && !before.vip) {
+    // The guarded flip: only the request that turned it on sends the email.
+    const [won] = await db
+      .update(keyMembers)
+      .set({ vip: true, vipSource: "team", vipChangedAt: now, keysAvailable: sql`greatest(${keyMembers.keysAvailable}, ${KEY_CONFIG.invites.keysPerMember})` })
+      .where(and(eq(keyMembers.id, memberId), eq(keyMembers.vip, false)))
+      .returning({ id: keyMembers.id });
+    if (won) await sendVipEmail(memberId, "team", mailer ?? keyEmail());
+    return true;
+  }
+  if (vip) return true; // already on it: nothing changes
+  await db.update(keyMembers).set({ vip: false, vipSource: "team_removed", vipChangedAt: now }).where(eq(keyMembers.id, memberId));
+  return true;
 }
 
 /* ======================================================= use it or lose it */
@@ -228,7 +276,8 @@ export async function changeMemberStatus(memberId: string, status: "active" | "p
   if (status === "paused" && m.status !== "paused") {
     await db.update(keyMembers).set({ status, pausedAt: now, pauseReason: "team" }).where(eq(keyMembers.id, memberId));
   } else if (status === "active" && m.status === "paused") {
-    await db.update(keyMembers).set({ status, unpausedAt: now }).where(eq(keyMembers.id, memberId));
+    // A fresh 30 days; if they are paused again later, that pause sends its own email.
+    await db.update(keyMembers).set({ status, unpausedAt: now, pauseEmailedAt: null }).where(eq(keyMembers.id, memberId));
   } else {
     await db.update(keyMembers).set({ status }).where(eq(keyMembers.id, memberId));
   }
@@ -240,11 +289,13 @@ export async function changeMemberStatus(memberId: string, status: "active" | "p
  * in their window on the VIP List. Idempotent: the pause is a guarded UPDATE
  * (status active → paused) and only its winner sends the email.
  */
-export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailAdapter = keyEmail()): Promise<{ checked: number; paused: string[]; emailed: number; promoted: string[] }> {
-  const out = { checked: 0, paused: [] as string[], emailed: 0, promoted: [] as string[] };
+export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailAdapter = keyEmail()): Promise<{ checked: number; paused: string[]; emailed: number; promoted: string[]; reminded: string[] }> {
+  const out = { checked: 0, paused: [] as string[], emailed: 0, promoted: [] as string[], reminded: [] as string[] };
   // VIP first: a trial member who sold in time is never paused for it.
   const trials = await db.select({ id: keyMembers.id }).from(keyMembers).where(and(eq(keyMembers.vip, false), isNotNull(keyMembers.trialStartedAt)));
-  for (const t of trials) if (await promoteTrialIfEarned(t.id, now)) out.promoted.push(t.id);
+  for (const t of trials) if (await promoteTrialIfEarned(t.id, now, mailer)) out.promoted.push(t.id);
+  // Day 20 of a trial with no sale yet: one reminder (before any pause, so it is never sent to a paused member).
+  out.reminded = await sendTrialReminders(now, mailer);
   if (!KEY_CONFIG.useItOrLoseIt.enabled) return out;
 
   const active = await db.select().from(keyMembers).where(eq(keyMembers.status, "active"));
@@ -280,6 +331,40 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
     }
   }
   return out;
+}
+
+/**
+ * The day-20 reminder ("10 days left to make your first sale"), at most once per member. The
+ * marker is verified.trialReminderAt, set by one guarded UPDATE before sending (two runs at once
+ * cannot both send) and taken back when the email did not go out, so a later run can try again.
+ */
+export async function sendTrialReminders(now: Date = new Date(), mailer: KeyEmailAdapter = keyEmail()): Promise<string[]> {
+  const sent: string[] = [];
+  const trials = await db
+    .select()
+    .from(keyMembers)
+    .where(and(eq(keyMembers.vip, false), isNotNull(keyMembers.trialStartedAt), sql`not (${keyMembers.verified} ? 'trialReminderAt')`));
+  for (const m of trials) {
+    try {
+      if (!m.email || !m.trialStartedAt) continue;
+      const w = vipWindow(m.trialStartedAt);
+      const bottles = await memberBottles(m.id, w.from, w.to);
+      if (!trialReminderDue({ vip: m.vip, status: m.status, trialStartedAt: m.trialStartedAt, sentAt: (m.verified as Record<string, unknown> | null)?.trialReminderAt }, bottles, now)) continue;
+      const [mine] = await db
+        .update(keyMembers)
+        .set({ verified: sql`coalesce(${keyMembers.verified}, '{}'::jsonb) || jsonb_build_object('trialReminderAt', ${now.toISOString()}::text)` })
+        .where(and(eq(keyMembers.id, m.id), sql`not (coalesce(${keyMembers.verified}, '{}'::jsonb) ? 'trialReminderAt')`))
+        .returning({ id: keyMembers.id });
+      if (!mine) continue;
+      const { link, code } = await linkAndCodeOf(m);
+      const res = await mailer.send({ to: m.email, ...buildTrialReminderEmail({ daysLeft: daysLeftForVip(m.trialStartedAt, now), name: m.name, link, code, homeUrl: `${emailOrigin()}/key` }) }).catch(() => ({ sent: false }));
+      if (res.sent) sent.push(m.id);
+      else await db.update(keyMembers).set({ verified: sql`${keyMembers.verified} - 'trialReminderAt'` }).where(eq(keyMembers.id, m.id));
+    } catch {
+      /* one member's trouble never stops the run */
+    }
+  }
+  return sent;
 }
 
 export type { KeyMember };

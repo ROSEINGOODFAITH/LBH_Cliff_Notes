@@ -121,6 +121,36 @@ export function VipCelebration() {
   );
 }
 
+/**
+ * Home: "You made it. You're on the VIP List." for a while after joining it (KEY_CONFIG.vip.celebrateDays),
+ * with "Pick your free scent" until a scent is picked (scentHref null hides the button).
+ */
+export function VipBanner({ title, scentHref, button }: { title: string; scentHref: string | null; button: string }) {
+  const dot = title.indexOf(". ");
+  return (
+    <section id="h-vip" role="status" aria-label={title} className="flex flex-col" style={{ gap: 12, margin: 0, padding: "16px 16px", borderRadius: 18, background: "#0b0a09", border: "1.5px solid #b08a3e", color: "#f2e8d5" }}>
+      <span className="flex items-center" style={{ gap: 10 }}>
+        <IconGift label="VIP List" size={24} />
+        <span className="k-ser" style={{ fontSize: 22, lineHeight: "26px" }}>
+          {dot > 0 ? (
+            <>
+              {title.slice(0, dot + 1)} <i className="k-goldt">{title.slice(dot + 2)}</i>
+            </>
+          ) : (
+            <i className="k-goldt">{title}</i>
+          )}
+        </span>
+      </span>
+      <span style={{ fontSize: 14, lineHeight: "19px", color: "#cfc5b4" }}>{KEY_CONFIG.vip.celebrate.slice(KEY_CONFIG.vip.celebrate.indexOf(".") + 1).trim()}</span>
+      {scentHref && (
+        <a href={scentHref} id="h-vip-scent" className="k-pill k-pill-sm k-gold k-pill-gold" style={{ alignSelf: "flex-start", height: 44 }}>
+          {button}
+        </a>
+      )}
+    </section>
+  );
+}
+
 /** Home / Lounge: a trial member's clock ("Make your first sale in 30 days to join the VIP List"). */
 export function TrialLine({ daysLeft }: { daysLeft: number }) {
   return (

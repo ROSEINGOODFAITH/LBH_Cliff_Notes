@@ -200,7 +200,8 @@ export function daysLeftForVip(trialStartedAt: Date, now: Date = new Date()): nu
 
 /** Show "You're on the VIP List" for a while after a first sale put them there. */
 export function showVipCelebration(m: { vip: boolean; vipSource?: string | null; vipChangedAt?: Date | null }, now: Date = new Date(), days: number = KEY_CONFIG.vip.celebrateDays): boolean {
-  if (!m.vip || m.vipSource !== "first_sale" || !m.vipChangedAt) return false;
+  // A first sale or the team put them there (not "VIP from the start", and not a removal).
+  if (!m.vip || (m.vipSource !== "first_sale" && m.vipSource !== "team") || !m.vipChangedAt) return false;
   return now.getTime() - m.vipChangedAt.getTime() < days * DAY;
 }
 
@@ -394,4 +395,158 @@ ${p(t.note, "font-size:13px;line-height:18px;color:#4f4840;")}
 </html>
 `;
   return { subject: t.emailSubject, text, html };
+}
+
+/* ------------------------------------------- the VIP and reminder emails */
+
+/** The branded shell the trial email uses (dark page, gold, cards), for the shorter emails below. */
+function brandedEmail(args: { title: string; preheader: string; kicker: string; headline: string; cards: string[] }): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>${esc(args.title)}</title>
+</head>
+<body style="margin:0;padding:0;background:#0b0a09;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#0b0a09;">${typo(args.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#0b0a09;">
+<tr><td align="center" style="padding:24px 14px 34px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+<tr><td align="center" style="padding:0 0 14px;font-family:${SANS};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#b3a998;">Laurel Bath House &nbsp;&middot;&nbsp; ${typo(args.kicker)}</td></tr>
+<tr><td align="center" style="padding:6px 0 18px;font-family:${SERIF};font-size:34px;line-height:40px;color:#f2e8d5;">${args.headline}</td></tr>
+${args.cards.join('\n<tr><td style="height:12px;font-size:0;line-height:0;">&nbsp;</td></tr>\n')}
+<tr><td align="center" style="padding:24px 10px 6px;font-family:${SERIF};font-style:italic;font-size:22px;line-height:28px;color:#e6c780;">Grow it together.<br>Split it together.</td></tr>
+<tr><td align="center" style="padding:14px 10px 0;font-family:${SANS};font-size:12px;line-height:18px;color:#8f8576;">Laurel Bath House</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+`;
+}
+
+const SERIF = "Georgia, 'Times New Roman', serif";
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+const MONO = "'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace";
+const typo = (v: string) => esc(v).replace(/'/g, "&rsquo;");
+const darkCard = (inner: string) => `<tr><td style="background:#0b0a09;border:1.5px solid #5a4a2c;border-radius:20px;padding:18px 18px 20px;">\n${inner}\n</td></tr>`;
+const lightCard = (inner: string) => `<tr><td style="background:#f5f1ea;border-radius:20px;padding:18px 18px 20px;">\n${inner}\n</td></tr>`;
+const para = (v: string, style: string) => `<p style="margin:0;font-family:${SANS};${style}">${typo(v)}</p>`;
+const pill = (href: string, label: string, gold: boolean) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 0;"><tr><td align="center" bgcolor="${gold ? "#e6c780" : "#0b0a09"}" style="border-radius:999px;background:${gold ? "#e6c780" : "#0b0a09"};"><a href="${esc(href)}" style="display:block;padding:16px 18px;font-family:${SANS};font-size:16px;font-weight:700;line-height:21px;color:${gold ? "#0b0a09" : "#e6c780"};text-decoration:none;border-radius:999px;">${typo(label)}</a></td></tr></table>`;
+/** Their link and code, as the email shows them (light card). Nothing when they have no word yet. */
+function linkAndCode(link: string | null, code: string | null): string {
+  const rows: string[] = [];
+  if (link) rows.push(`<p style="margin:0 0 6px;font-family:${SANS};font-size:14px;line-height:20px;color:#4f4840;">Your link: <a href="https://${esc(link)}" style="font-family:${MONO};font-size:15px;color:#1a1714;text-decoration:underline;">${esc(link)}</a></p>`);
+  if (code) rows.push(`<p style="margin:0;font-family:${SANS};font-size:14px;line-height:20px;color:#4f4840;">Your code: <span style="font-family:${MONO};font-size:15px;letter-spacing:1px;color:#1a1714;font-weight:700;">${esc(code)}</span></p>`);
+  return rows.join("\n");
+}
+
+/**
+ * "You made it" (Dec 9 2026): the one email a member gets when they join the VIP List.
+ * `why` = first_sale (their first sale did it) or team (added in the Back Room: no "You made it").
+ * `scentUrl` = where the free scent is picked, or null when there is nothing to pick (already picked).
+ * `link` = laurelbathhouse.com/word (no https), `code` = their main code; either may be missing.
+ */
+export function buildVipEmail(args: { why: "first_sale" | "team"; name?: string | null; link: string | null; code: string | null; scentUrl: string | null; homeUrl: string }): { subject: string; text: string; html: string } {
+  const v = KEY_CONFIG.vip;
+  const e = v.email;
+  const first = args.why === "first_sale";
+  const hi = (args.name ?? "").trim().split(/\s+/)[0];
+  const subject = first ? e.subjectFirstSale : e.subjectTeam;
+  const text = [
+    "LAUREL BATH HOUSE · THE VIP LIST",
+    "",
+    first ? v.madeIt : v.addedByTeam,
+    "",
+    ...(hi ? [`${hi},`, ""] : []),
+    ...(first ? [e.firstSaleLine] : []),
+    e.dropsLine,
+    ...(args.scentUrl ? ["", `${e.scentLine}`, `${v.pickScentButton}:`, args.scentUrl] : []),
+    "",
+    e.shareTitle.toUpperCase(),
+    e.shareLine,
+    ...(args.link ? [`Your link: https://${args.link}`] : []),
+    ...(args.code ? [`Your code: ${args.code}`] : []),
+    "",
+    `${e.homeButton}: ${args.homeUrl}`,
+    "",
+    "Laurel Bath House",
+    "",
+  ].join("\n");
+  const headline = first ? `You made it.<br><i style="color:#e6c780;">You&rsquo;re on the VIP List.</i>` : `You&rsquo;re on <i style="color:#e6c780;">the VIP List.</i>`;
+  const top = [
+    ...(hi ? [para(`${hi},`, "font-size:15px;line-height:21px;color:#cfc5b4;margin:0 0 8px;")] : []),
+    ...(first ? [para(e.firstSaleLine, "font-size:17px;line-height:23px;font-weight:600;color:#f2e8d5;margin:0 0 6px;")] : []),
+    para(e.dropsLine, "font-size:15px;line-height:21px;color:#cfc5b4;"),
+    ...(args.scentUrl ? [para(e.scentLine, "font-size:15px;line-height:21px;color:#cfc5b4;margin:10px 0 0;"), pill(args.scentUrl, v.pickScentButton, true)] : []),
+  ].join("\n");
+  const share = [
+    `<p style="margin:0 0 10px;font-family:${SANS};font-size:13px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#1a1714;">${typo(e.shareTitle)}</p>`,
+    para(e.shareLine, "font-size:15px;line-height:21px;font-weight:600;color:#1a1714;margin:0 0 10px;"),
+    linkAndCode(args.link, args.code),
+    pill(args.homeUrl, e.homeButton, false),
+  ].join("\n");
+  return { subject, text, html: brandedEmail({ title: subject, preheader: e.preheader, kicker: "The VIP List", headline, cards: [darkCard(top), lightCard(share)] }) };
+}
+
+/** The reminder's subject: "10 days left to make your first sale" ("1 day left" when it is one). */
+export function trialReminderSubject(daysLeft: number): string {
+  return KEY_CONFIG.useItOrLoseIt.reminder.subject.replace("{days} days", daysLeft === 1 ? "1 day" : `${daysLeft} days`);
+}
+
+/**
+ * Should the day-20 reminder go to this member now? A trial member (not on the VIP List), not
+ * paused or removed, on or after reminderDay of their trial and still inside it, with no credited
+ * Bottle Sold in it, and never sent before (`sentAt`).
+ */
+export function trialReminderDue(
+  m: { vip: boolean; status: string; trialStartedAt: Date | null; sentAt?: unknown },
+  bottlesInWindow: number,
+  now: Date = new Date(),
+  reminderDay: number = KEY_CONFIG.useItOrLoseIt.reminderDay,
+): boolean {
+  if (m.vip || !m.trialStartedAt || m.sentAt) return false;
+  if (m.status === "paused" || m.status === "removed") return false;
+  if (bottlesInWindow >= 1) return false;
+  const t = now.getTime();
+  return t >= m.trialStartedAt.getTime() + reminderDay * DAY && t < vipWindow(m.trialStartedAt).to.getTime();
+}
+
+/** The day-20 reminder: days left, their link and code, a button back to Home, and one tip. */
+export function buildTrialReminderEmail(args: { daysLeft: number; name?: string | null; link: string | null; code: string | null; homeUrl: string }): { subject: string; text: string; html: string } {
+  const r = KEY_CONFIG.useItOrLoseIt.reminder;
+  const subject = trialReminderSubject(args.daysLeft);
+  const hi = (args.name ?? "").trim().split(/\s+/)[0];
+  const text = [
+    "LAUREL BATH HOUSE · THE TRIAL",
+    "",
+    subject + ".",
+    "",
+    ...(hi ? [`${hi},`, ""] : []),
+    r.line,
+    "",
+    ...(args.link ? [`Your link: https://${args.link}`] : []),
+    ...(args.code ? [`Your code: ${args.code}`] : []),
+    `${r.button}: ${args.homeUrl}`,
+    "",
+    `${r.tipTitle.toUpperCase()}: ${r.tip}`,
+    "",
+    "Laurel Bath House",
+    "",
+  ].join("\n");
+  const left = args.daysLeft === 1 ? "1 day left" : `${args.daysLeft} days left`;
+  const headline = `<i style="color:#e6c780;">${left}</i><br>to make your first sale.`;
+  const top = [
+    ...(hi ? [para(`${hi},`, "font-size:15px;line-height:21px;color:#cfc5b4;margin:0 0 8px;")] : []),
+    para(r.line, "font-size:16px;line-height:22px;font-weight:600;color:#f2e8d5;"),
+  ].join("\n");
+  const share = [linkAndCode(args.link, args.code), pill(args.homeUrl, r.button, false)].join("\n");
+  const tip = [
+    `<p style="margin:0 0 6px;font-family:${SANS};font-size:13px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#1a1714;">${typo(r.tipTitle)}</p>`,
+    `<p style="margin:0;font-family:${SERIF};font-style:italic;font-size:22px;line-height:28px;color:#1a1714;">${typo(r.tip)}</p>`,
+  ].join("\n");
+  return { subject, text, html: brandedEmail({ title: subject, preheader: r.preheader, kicker: "The Trial", headline, cards: [darkCard(top), lightCard(share), lightCard(tip)] }) };
 }

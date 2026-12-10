@@ -271,7 +271,10 @@ test("VIP List: a trial member's credited sale inside 30 days of joining; not VI
   const at = new Date("2026-12-12T00:00:00Z");
   assert.equal(showVipCelebration({ vip: true, vipSource: "first_sale", vipChangedAt: at }, new Date(at.getTime() + 2 * DAY)), true);
   assert.equal(showVipCelebration({ vip: true, vipSource: "first_sale", vipChangedAt: at }, new Date(at.getTime() + 20 * DAY)), false);
-  assert.equal(showVipCelebration({ vip: true, vipSource: "team", vipChangedAt: at }, at), false);
+  // Owner decision (Dec 9 2026): added by the team shows the banner too ("You're on the VIP List."); VIP from the start or removed never does.
+  assert.equal(showVipCelebration({ vip: true, vipSource: "team", vipChangedAt: at }, at), true);
+  assert.equal(showVipCelebration({ vip: true, vipSource: null, vipChangedAt: at }, at), false);
+  assert.equal(showVipCelebration({ vip: false, vipSource: "team_removed", vipChangedAt: at }, at), false);
 });
 
 test("VIP gates the free scent and the VIP box: a trial member sees them locked", () => {
