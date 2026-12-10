@@ -664,9 +664,9 @@ test("the email for a pre-built creator: one changed opening, the line that thei
     assert.match(body.slice(body.indexOf("Your code SUNNY10")), /What your Key opens[\s\S]*Get paid on every bottle/i, "then the list");
   }
   assert.equal(count(m.text, link), 1, "the link once in the text");
-  assert.equal(count(m.text, "http"), 1);
+  assert.equal(count(m.text, "http"), 2, "the Key link, and the terms link");
   assert.equal(count(m.html, link), 1, "the link once in the HTML");
-  assert.equal(count(m.html, "href="), 1);
+  assert.equal(count(m.html, "href="), 2, "the button and \"Terms apply.\"");
 
   // Everything else is the normal email, word for word: only the opening changed and one line was added.
   const strip = (t: string) => t.replace("You've been selling with us already. We built your account so you can keep going, and earn more.", "<OPEN>").replace("We looked at @sunny.vale by hand, and we'd like you in the Creator Army.", "<OPEN>").replace("Your code SUNNY10 still works. Nothing changes for your audience.\n\n", "").replace("35% through your link", "15% through your link");

@@ -85,7 +85,7 @@ test("the approval email carries one highlighted line about it, in the same word
   assert.match(on.text, /INVITE A CREATOR\. GET \$50\. When they're accepted and sell 1 bottle to a new customer\./);
   assert.ok(on.text.indexOf("INVITE A CREATOR") < on.text.indexOf("Open your Key:"), "before the button");
   assert.match(on.html, /Invite a creator\. <span style="color:#e6c780;">Get \$50\.<\/span><\/span><br>When they&rsquo;re accepted and sell 1 bottle to a new customer\./);
-  assert.equal(on.html.split("href=").length - 1, 1, "still one link: the button");
+  assert.equal(on.html.split("href=").length - 1, 2, "still only the button, plus the \"Terms apply.\" link");
   const off = buildApprovalEmail({ link: LINK, expiresAt: at("2026-12-13T20:00:00Z"), inviteOffer: null });
   assert.doesNotMatch(off.text + off.html, /\$50|new customer/);
   // The default follows the switch: on today.

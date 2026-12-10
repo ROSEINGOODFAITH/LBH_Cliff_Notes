@@ -6,7 +6,7 @@ import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/compone
 import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { dollars, trialBuyOptions, trialCodeMissingLine, trialLinkView, trialShopUrl } from "@/lib/key/filter";
+import { dollars, replyLine, trialBuyOptions, trialCodeMissingLine, trialLinkView, trialShopUrl } from "@/lib/key/filter";
 import { trialLinkByToken } from "@/lib/key/filter-service";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
@@ -123,6 +123,11 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
             <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", color: "#3a342d" }}>
               {DONE[done] ?? DONE["1"]}
             </p>
+            {!ALREADY_IN.has(done) && (
+              <p className="text-center" style={{ fontSize: 15, lineHeight: "22px", fontWeight: 600, color: "#1a1714", marginTop: -6 }}>
+                {replyLine()}
+              </p>
+            )}
             {done === "joined" ? (
               <Link href="/key/sign-in" className="k-pill" style={{ marginTop: "auto" }}>
                 Sign in

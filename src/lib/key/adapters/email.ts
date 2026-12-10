@@ -21,6 +21,7 @@ import { KEY_CONFIG } from "../config";
 import { pathFigures, type PathFigures } from "../path";
 import { headlineParts, inviteBonusCopy, inviteOfferLive, type InviteBonusCopy } from "../invite-bonus";
 import { envSet } from "./mode";
+import { APP_ORIGIN } from "../canonical-host";
 
 export interface KeyEmailMessage {
   to: string;
@@ -99,6 +100,12 @@ export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigur
   ];
 }
 
+/** The public terms page (KEY_CONFIG.termsPath) on the same origin as a link in the email. */
+export function termsUrlFor(link: string): string {
+  const origin = /^https?:\/\/[^/?#]+/i.exec(link.trim())?.[0] ?? APP_ORIGIN;
+  return `${origin}${KEY_CONFIG.termsPath}`;
+}
+
 /**
  * The approval email: you're approved, what the Key opens (six short lines:
  * the money, the three stops of the path, the pot, The Big Win — stamped
@@ -109,7 +116,7 @@ export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigur
  * when inviteOfferLive(); pass null to leave it out); "if … is ever sold" stays conditional; "Terms apply."
  * is always there. The link appears once in each version.
  */
-export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number; prebuilt?: { code?: string | null; linkRate?: number | null; ultaRate?: number | null } | null; inviteOffer?: InviteBonusCopy | null }): { subject: string; text: string; html: string } {
+export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle?: string | null; expiryDays?: number; prebuilt?: { code?: string | null; linkRate?: number | null; ultaRate?: number | null } | null; inviteOffer?: InviteBonusCopy | null; termsUrl?: string }): { subject: string; text: string; html: string } {
   const days = args.expiryDays ?? KEY_CONFIG.invites.expiryDays;
   const handle = (args.handle ?? "").replace(/^@/, "").replace(/[^A-Za-z0-9._]/g, "").slice(0, 40);
   // A pre-built account (added by the team, for someone already selling): a different opening, and their code stays theirs.
@@ -119,8 +126,11 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
   const opensLabel = "What your Key opens";
   const benefits = approvalEmailBenefits(args.prebuilt);
   const once = `It works once, and it is yours alone. It expires in ${days} day${days === 1 ? "" : "s"}, on ${emailDate(args.expiresAt)}.`;
-  const steps = "It takes about a minute: make your login, pick your scent, and your link and your code are waiting.";
+  // Onboarding is link-first; the scent is optional and comes last.
+  const steps = "It takes about a minute: make your login, get your link and code, then pick your scent.";
   const terms = "Terms apply.";
+  // "Terms apply." links to The details on the same address as their Key (a public page: it opens signed out).
+  const termsUrl = args.termsUrl ?? termsUrlFor(args.link);
   const ignore = "If you didn't ask to join, you can ignore this email.";
   // The invite bonus, while it is on: one highlighted line (headline + its one condition), the same words as every screen.
   const offer = args.inviteOffer === undefined ? (inviteOfferLive() ? inviteBonusCopy() : null) : args.inviteOffer;
@@ -155,7 +165,8 @@ export function buildApprovalEmail(args: { link: string; expiresAt: Date; handle
     "",
     "Laurel Bath House",
     "",
-    `${terms} ${ignore}`,
+    `${terms} ${termsUrl}`,
+    ignore,
     "",
   ].join("\n");
 
@@ -209,7 +220,7 @@ ${rows}
 <p style="margin:0;font-family:${sans};font-size:14px;line-height:21px;color:#4f4840;">${typeset(steps)}</p>
 </td></tr>
 <tr><td align="center" style="padding:24px 10px 6px;font-family:${serif};font-style:italic;font-size:22px;line-height:28px;color:#e6c780;">Grow it together.<br>Split it together.</td></tr>
-<tr><td align="center" style="padding:14px 10px 0;font-family:${sans};font-size:12px;line-height:18px;color:#8f8576;">Laurel Bath House<br>${typeset(terms)} ${typeset(ignore)}</td></tr>
+<tr><td align="center" style="padding:14px 10px 0;font-family:${sans};font-size:12px;line-height:18px;color:#8f8576;">Laurel Bath House<br><a href="${esc(termsUrl)}" style="color:#8f8576;text-decoration:underline;">${typeset(terms)}</a> ${typeset(ignore)}</td></tr>
 </table>
 </td></tr>
 </table>

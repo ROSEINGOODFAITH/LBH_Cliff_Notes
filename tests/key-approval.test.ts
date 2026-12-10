@@ -71,10 +71,19 @@ test("approval email: benefits first, the link once in the text and once in the 
 
   assert.equal(count(m.text, LINK), 1, "text has the link exactly once");
   assert.equal(count(m.text, "/key/i/"), 1);
-  assert.equal(count(m.text, "http"), 1, "no other link in the text");
+  assert.equal(count(m.text, "http"), 2, "the Key link and the terms link, nothing else");
   assert.equal(count(m.html, LINK), 1, "HTML has the link exactly once (the button)");
   assert.equal(count(m.html, "/key/i/"), 1);
-  assert.equal(count(m.html, "href="), 1, "one button, no other link");
+  assert.equal(count(m.html, "href="), 2, "the button, and \"Terms apply.\" linking to The details");
+  // "Terms apply." links to the public fine-print page on the same address as the Key (it opens signed out).
+  assert.equal(KEY_CONFIG.termsPath, "/key/details");
+  assert.match(m.html, new RegExp(`<a href="${ORIGIN.replace(/[.]/g, "\\.")}/key/details"[^>]*>Terms apply\\.</a>`));
+  assert.match(m.text, new RegExp(`Terms apply\\. ${ORIGIN.replace(/[.]/g, "\\.")}/key/details\\n`));
+  // Onboarding is link-first and the scent is optional (Dec 9 2026): the steps line says so, in both versions.
+  for (const body of [m.text, visible(m.html)]) {
+    assert.match(body, /It takes about a minute: make your login, get your link and code, then pick your scent\./);
+    assert.doesNotMatch(body, /your link and your code are waiting/);
+  }
   assert.match(m.html, new RegExp(`<a href="${LINK.replace(/[.]/g, "\\.")}"[^>]*>Open your Key</a>`));
 
   // Every figure comes from config (pathFigures); the two that arrive with the Ulta work fall back to David's approved terms.
