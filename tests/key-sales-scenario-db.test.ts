@@ -553,6 +553,7 @@ test("13 · the quarter's pot is approved after it ends; a refund of a sale that
   // A sale that was already paid out (810003, day 2) is refunded after the bonus was approved.
   const before = await screens(remyId, now);
   assert.equal(before.earnings.bonusCents, potCents, "Home: Quarterly Bonus row");
+  assert.equal(before.onTheWay, before.earnings.pendingCents + before.earnings.payableCents + potCents, "the bonus she won is 'on the way' until it is paid, like an invite bonus");
   assert.equal((await webhook("refunds/create", refund(91008, 810003, [{ qty: 1, subtotal: "70.20" }]))).status, "reversed");
   // And the one Q2 sale is refunded too, so there are no new earnings to net the clawback against.
   assert.equal((await webhook("refunds/create", refund(91009, 810010, [{ qty: 1, subtotal: "70.20" }]))).status, "reversed");
@@ -572,6 +573,13 @@ test("13 · the quarter's pot is approved after it ends; a refund of a sale that
   assert.equal(after.earnings.totalCents, owing.earnings.totalCents, "paying the batch never changes Earned");
   assert.equal(after.earnings.bonusCents, potCents, "the Quarterly Bonus row is what she won, not what was left after the refund");
   assert.equal(after.earnings.owedCents, 0);
+  // Live payouts are off, so the bonus is "pay by hand": on the way (less the refund it covered) until the team marks it paid.
+  assert.equal(after.onTheWay, potCents - 1_053);
+  const [bonusRow] = await db.select().from(s.keyPayouts).where(eq(s.keyPayouts.kind, "quarterly_bonus"));
+  await payouts.markPayoutPaid(bonusRow.id, "team@lbh");
+  const marked = await screens(remyId, payday);
+  assert.equal(marked.onTheWay, 0);
+  assert.equal(marked.earnings.totalCents, after.earnings.totalCents);
   // Posts header (All) still equals Home.
   assert.equal(after.overview.header.all.cashCents, after.earnings.totalCents);
 });

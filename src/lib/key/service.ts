@@ -631,6 +631,8 @@ export async function memberEarnings(memberId: string, now = new Date()) {
   // What they won: the bonus rows, plus any refund a batch took out of them (already on the sales ledger, see bonusClawbacks).
   const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0) + clawed.quarterlyCents;
   const invite = bonus.filter((b) => b.kind === "invite_bonus");
+  /** The quarterly bonus she won, not paid yet (approved, waiting for its pay day or the batch): "on the way", like an invite bonus. */
+  const bonusOnTheWayCents = bonus.filter((b) => b.kind === "quarterly_bonus" && b.status !== "sent").reduce((t, b) => t + b.cashCents, 0);
   /** Approved invite bonuses paid in cash with the payout (since Dec 8 2026). */
   const inviteCashCents = invite.filter((b) => !isLegacyCreditBonus(b)).reduce((t, b) => t + b.cashCents, 0) + clawed.inviteCents;
   /** Of those, the ones not paid yet: they are "on the way" until the batch that pays them is sent. */
@@ -644,8 +646,8 @@ export async function memberEarnings(memberId: string, now = new Date()) {
     payableCents: Math.max(0, s.payableCents),
     /** Refunds on sales that were already paid, not yet taken back: they come out of the next payout. 0 when nothing is owed. */
     owedCents: Math.max(0, -s.payableCents),
-    /** Home's "on the way": sales being checked or ready to pay, less refunds still owed, plus approved invite bonuses not paid yet. */
-    onTheWayCents: Math.max(0, s.pendingCents + s.payableCents) + inviteOnTheWayCents,
+    /** Home's "on the way": sales being checked or ready to pay, less refunds still owed, plus approved quarterly and invite bonuses not paid yet. */
+    onTheWayCents: Math.max(0, s.pendingCents + s.payableCents) + inviteOnTheWayCents + bonusOnTheWayCents,
     paidCents: s.paidCents,
     bonusCents,
     inviteCashCents,

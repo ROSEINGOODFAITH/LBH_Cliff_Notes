@@ -66,7 +66,7 @@ export default async function KeyHome() {
   const starting = lifetime <= 0;
   const addedPost = posts.some((p) => p.status !== "draft");
   const count = (v: number) => v.toLocaleString("en-US");
-  /** Sales being checked or ready to pay (less refunds still owed), plus approved invite bonuses not paid yet. */
+  /** Sales being checked or ready to pay (less refunds still owed), plus approved quarterly and invite bonuses not paid yet. */
   const onTheWay = earnings.onTheWayCents;
   /** The invite bonus: the banner, the badge and the copy show only while the offer is on. */
   // A trial member has no Keys until their first sale (the VIP List), so the invite offer waits until then.
