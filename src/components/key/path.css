@@ -18,17 +18,6 @@
 .key-app input:checked + .p-scent .k-chk { opacity: 1; transform: none; }
 .key-app input:focus-visible + .p-scent { outline: 2px solid #c39a4c; outline-offset: 2px; }
 
-/* ---- "Not now": a quiet toggle. On: the cards dim, the address goes away, one line says what happens next ---- */
-.key-app .p-skip { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 500; color: var(--k-ink-2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
-.key-app .p-skip .k-chk { display: none; }
-.key-app input:checked + .p-skip { text-decoration: none; font-weight: 600; color: var(--k-ink); }
-.key-app input:checked + .p-skip .k-chk { display: inline-flex; }
-.key-app input:focus-visible + .p-skip { outline: 2px solid #c39a4c; outline-offset: 2px; border-radius: 9999px; }
-.key-app .p-skip-note { display: none; }
-.key-app .p-form:has(.p-skip-box:checked) .p-ship { display: none; }
-.key-app .p-form:has(.p-skip-box:checked) .p-skip-note { display: block; }
-.key-app .p-form:has(.p-skip-box:checked) .p-scents { opacity: .4; }
-
 /* ---- the three stops, joined by a line ---- */
 .key-app .p-stops { position: relative; display: flex; flex-direction: column; margin: 0; padding: 0 14px; list-style: none; border-radius: 20px; background: var(--k-greige-2); }
 .key-app .p-stop { position: relative; }

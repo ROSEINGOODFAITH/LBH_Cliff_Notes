@@ -20,6 +20,7 @@ import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMembe
 import { announceSale } from "./lounge-service";
 import { usedOwnTrialCode } from "./filter";
 import { promoteTrialIfEarned } from "./filter-service";
+import { noteTrialCodeUsed } from "./onboarding-service";
 
 export type KeyReceipt = typeof keyReceipts.$inferSelect;
 export type KeySale = typeof keyAttributedOrders.$inferSelect;
@@ -130,6 +131,8 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   if (order.test || order.cancelled_at) return { status: "ignored" };
   // Gift cards never earn (David, Dec 8 2026): an order of only gift cards is not a sale for anyone.
   if (isGiftCardOnlyOrder(order)) return { status: "ignored" };
+  // A trial code on the order: that one-time code is spent, so Home stops offering it. Never holds up the sale.
+  await noteTrialCodeUsed(extractAttribution(order).codes).catch(() => {});
   const parsed = new Date(order.processed_at ?? order.created_at ?? Date.now());
   const orderedAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   const match = await resolveAttribution(order, orderedAt);

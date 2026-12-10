@@ -546,6 +546,12 @@ export const KEY_CONFIG = {
   onboardingCopy: {
     twoWay: "A two-way deal: we back you with product, pay and bonuses. You bring the sales.",
     trialLine: "Make your first sale in 30 days to join the VIP List.",
+    /** Link first (Dec 9 2026): the scent step is optional, and this button moves on in one tap. */
+    skipScent: "Skip for now",
+    skipScentNote: "You can pick it later from My Card.",
+    /** Home, trial members: their one-time code while it is unused and not expired. {amount} = the trial's amount off. */
+    trialCodeTitle: "Your {amount} code",
+    trialCodeButton: "Buy now",
   },
 
   /* ------------------------------------------------------------- contact */

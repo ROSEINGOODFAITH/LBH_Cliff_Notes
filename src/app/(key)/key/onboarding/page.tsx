@@ -2,35 +2,40 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps, heroGradient } from "@/components/key/key-ui";
-import { KeyIconDefs, LockGauge } from "@/components/key/key-icons";
-import { PathStops, ScentCards, ShipToBlock } from "@/components/key/path-parts";
+import { ScentCards, ShipToBlock } from "@/components/key/path-parts";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { pctLabel } from "@/lib/key/bigwin";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
-import { memberSeedFromApplication, onboardingHandleFields, onboardingSteps } from "@/lib/key/approval";
+import { memberSeedFromApplication, onboardingHandleFields } from "@/lib/key/approval";
 import { getKeyUser, getMemberForUser, INVITE_COOKIE } from "@/lib/key/session";
-import { activeMemberCount, applicationForInvite, claimInviteAndCreateMember, getMemberByClerkId, getMonthScents, getPath, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
-import { findMonthScent, scentReachOut } from "@/lib/key/path";
+import { activeMemberCount, applicationForInvite, getMemberByClerkId, getMonthScents, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
+import { claimKeyWithLink, ensureMemberLink } from "@/lib/key/onboarding-service";
+import { decodeShipDraft, isShipDraftError, SHIP_DRAFT_COOKIE, shipForForm } from "@/lib/key/onboarding";
+import { findMonthScent, ONBOARDING_STEP, onboardingHasScent, onboardingSteps, scentReachOut } from "@/lib/key/path";
 import { displayLink, fullLink } from "@/lib/key/vanity";
 import { shopperOfferLabel } from "@/lib/key/prebuilt";
-import { inviteBonusCopy, inviteOfferLive } from "@/lib/key/invite-bonus";
-import { InviteOfferCard } from "@/components/key/invite-offer";
 import { TwoWayDeal } from "@/components/key/filter-parts";
-import { changeWordAction, finishOnboardingAction, onboardCodeAction, onboardHandlesAction, onboardScentAction } from "../actions";
+import { changeWordAction, onboardCodeAction, onboardHandlesAction, onboardScentAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 const ERR: Record<string, string> = {
   handle: "Add at least one handle.",
-  address: "We need a full ship-to address to send it.",
-  scent: "Tap a scent first. Or tap Not now.",
+  address: "We need a street, city and ZIP to send it.",
+  scent: "Tap a scent first. Or tap Skip for now.",
   picked: "Your scent is already picked.",
   word: "We couldn't set up your code automatically. Pick a word below.",
 };
 
-export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string; err?: string; change?: string; scent?: string }> }) {
+/**
+ * Onboarding, link first (Dec 9 2026). Steps (path.ts onboardingSteps):
+ *   waitlist approval:  1 Here's your link and code → 2 Pick your scent (optional) → Home
+ *   trial member:       1 Here's your link and code → Home (no free scent until their first sale)
+ *   Share Key invitee:  1 Create Your Profile → 2 link and code → 3 scent (optional) → Home
+ * The word (link + code) is made as the Key is claimed, so the first screen already works.
+ */
+export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string; err?: string; change?: string }> }) {
   const sp = await searchParams;
   const user = await getKeyUser();
   if (!user) redirect("/key/sign-in");
@@ -43,75 +48,31 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     inviteToken = token;
   }
   // Approved from the waitlist? The application already gave us their handle, so "Create Your
-  // Profile" is skipped: the handle is saved for them and they start on "Pick your scent"
-  // (three steps: scent, code, path). A member's Share Key invite carries nothing and keeps all four.
+  // Profile" is skipped: the handle is saved for them, the Key is claimed and the word made now.
+  // A member's Share Key invite carries nothing and starts on "Create Your Profile".
   const applied = await (member ? applicationForInvite({ inviteId: member.inviteId }) : inviteToken ? applicationForInvite({ token: inviteToken, mustBeOpen: true }) : null);
   const seed = memberSeedFromApplication(applied);
   if (seed && !member && inviteToken) {
-    const res = await claimInviteAndCreateMember({ token: inviteToken, clerkUserId: user.userId, email: user.email, name: user.name });
+    const res = await claimKeyWithLink({ token: inviteToken, clerkUserId: user.userId, email: user.email, name: user.name });
     member = res.ok ? res.member : await getMemberByClerkId(user.userId);
     if (!member) redirect(`/key/apply?err=${res.ok ? "invite" : res.reason}`);
   } else if (seed && member && member.onboardingStep < 2 && !member.tiktokHandle && !member.igHandle) {
     await updateMember(member.id, seed);
     member = { ...member, ...seed };
   }
-  const maxStep = Math.min(member?.onboardingStep ?? 1, 4);
-  const nav = onboardingSteps(Boolean(seed), Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep));
+  // Link first: anyone past their handles gets their word now (an earlier try may have missed).
+  if (member) member = await ensureMemberLink(member);
+  const maxStep = Math.min(member?.onboardingStep ?? 1, ONBOARDING_STEP.scent);
+  const nav = onboardingSteps({ skipsProfile: Boolean(seed), skipsScent: !onboardingHasScent(member) }, Math.min(Math.max(Number(sp.step) || maxStep, 1), maxStep));
   const step = nav.step;
   const err = sp.err ? ERR[sp.err] ?? decodeURIComponent(sp.err) : null;
-  const ship = (member?.shipTo ?? {}) as Record<string, string | null>;
+  // Sent back from the scent form: what they typed comes back (a short-lived cookie, this member only).
+  const draft = member && isShipDraftError(sp.err) ? decodeShipDraft((await cookies()).get(SHIP_DRAFT_COOKIE)?.value, member.id) : null;
+  const ship = shipForForm((member?.shipTo ?? {}) as Record<string, string | null>, draft);
+  const counter = (light?: boolean) => <Cap style={light ? { color: "#b3a998" } : undefined} className={light ? undefined : "k-mute"}>Step {nav.shown} of {nav.of}</Cap>;
 
-  /* ------------------------------------------------------ step 4 · Your path */
-  if (step === 4 && member) {
-    const [path, scents] = await Promise.all([getPath(member), getMonthScents()]);
-    const picked = path.scent.state === "on_its_way" || path.scent.state === "sent" ? findMonthScent(scents, path.scent.scent) : null;
-    return (
-      <KeyShell nav={false} background={heroGradient(60, [120, 190, 250, 310, 370])}>
-        <KeyIconDefs />
-        <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
-          <div className="flex items-center justify-between">
-            <BackLink href="/key/onboarding?step=3" light />
-            <Cap style={{ color: "#b3a998" }}>Step {nav.shown} of {nav.of}</Cap>
-          </div>
-          <div className="flex flex-col text-center" style={{ gap: 6, padding: "4px 0 6px" }}>
-            <Cap gold style={{ fontSize: 11 }}>
-              {path.stops === 3 ? "Three stops" : "Two stops"}
-            </Cap>
-            <h1 className="k-ser" style={{ fontSize: 50, lineHeight: "50px" }}>
-              Your <span className="k-it">path.</span>
-            </h1>
-          </div>
-          <div style={{ color: "#1a1714" }}>
-            <PathStops state={path} scentImage={picked?.image} />
-          </div>
-          <Link href="/key/brief" className="k-u flex items-center justify-center" style={{ minHeight: 44, marginTop: -6, fontSize: 14, fontWeight: 600, color: "#8a6420" }}>
-            Read your first brief
-          </Link>
-          {/* The invite offer, folded into the last step so onboarding stays four steps. Not for a trial member: no Keys to give until the VIP List. */}
-          {inviteOfferLive() && member.vip !== false && <InviteOfferCard copy={inviteBonusCopy()} />}
-          <div className="flex items-center justify-between" style={{ gap: 10, fontSize: 13, color: "#4f4840" }}>
-            <Link href="/key/guide" className="k-u flex items-center" style={{ minHeight: 44, fontWeight: 600 }}>
-              What not to do · the guide
-            </Link>
-            <span className="flex items-center" style={{ gap: 6 }}>
-              <InfoDot />{" "}
-              <Link href="/key/details" className="k-u flex items-center" style={{ minHeight: 44 }}>
-                Terms apply
-              </Link>
-            </span>
-          </div>
-          <form action={finishOnboardingAction} style={{ marginTop: "auto" }}>
-            <button type="submit" className="k-pill">
-              Enter the House
-            </button>
-          </form>
-        </main>
-      </KeyShell>
-    );
-  }
-
-  /* ------------------------------------------------ step 3 · Here's your Code */
-  if (step === 3 && member) {
+  /* ------------------------------------------- step 2 · Here's your link and code */
+  if (step === ONBOARDING_STEP.link && member) {
     const link = await mainLink(member);
     const word = member.vanity;
     const [qr, army] = await Promise.all([word ? qrSvg(fullLink(word), { dark: "#1a1714" }) : Promise.resolve(""), activeMemberCount()]);
@@ -120,36 +81,45 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <KeyShell nav={false} background={heroGradient(133, [219, 328, 414, 489, 554])}>
         <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18, color: "#f2e8d5" }}>
           <div className="flex items-center justify-between">
-            <BackLink href="/key/onboarding?step=2" light />
-            <Cap style={{ color: "#b3a998" }}>Step {nav.shown} of {nav.of}</Cap>
+            {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" light />}
+            {counter(true)}
           </div>
           <div className="flex flex-col text-center" style={{ gap: 6 }}>
             <Cap gold style={{ fontSize: 11 }}>
               You&apos;re in · Member No. {no}
             </Cap>
-            <h1 className="k-ser" style={{ fontSize: 50, lineHeight: "50px" }}>
-              Here&apos;s <span className="k-it">your Code.</span>
+            <h1 className="k-ser" style={{ fontSize: 46, lineHeight: "48px" }}>
+              Here&apos;s your link <span className="k-it">and code.</span>
             </h1>
           </div>
           {err && <Notice tone="warn">{err}</Notice>}
           {word && link ? (
-            <div className="flex flex-col" style={{ gap: 10, padding: 14, border: "1px solid rgba(230,199,128,.35)", borderRadius: 18, background: "rgba(11,10,9,.32)" }}>
-              <div className="flex flex-wrap items-baseline justify-between" style={{ gap: "4px 10px" }}>
-                <span className="k-mono" style={{ fontSize: 14, letterSpacing: ".04em", color: "#f2e8d5", overflowWrap: "anywhere" }}>
-                  <LinkText link={displayLink(word)} />
-                </span>
-                <Cap gold className="k-cap-b" style={{ overflowWrap: "anywhere" }}>
-                  Code {link.code}
-                </Cap>
+            <div id="ob-link" className="flex flex-col" style={{ gap: 12, padding: 14, border: "1px solid rgba(230,199,128,.35)", borderRadius: 18, background: "rgba(11,10,9,.32)" }}>
+              <div className="flex flex-col" style={{ gap: 8 }}>
+                <div className="flex items-baseline justify-between" style={{ gap: 10 }}>
+                  <Cap style={{ color: "#b3a998" }}>Link</Cap>
+                  <span className="k-mono" style={{ fontSize: 14, letterSpacing: ".04em", color: "#f2e8d5", overflowWrap: "anywhere", textAlign: "right" }}>
+                    <LinkText link={displayLink(word)} />
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between" style={{ gap: 10 }}>
+                  <Cap style={{ color: "#b3a998" }}>Code</Cap>
+                  <span className="k-mono k-goldt" style={{ fontSize: 16, fontWeight: 600, letterSpacing: ".08em", overflowWrap: "anywhere" }}>
+                    {link.code}
+                  </span>
+                </div>
               </div>
               <div style={{ fontSize: 13, lineHeight: "18px", color: "#c9bea9" }}>
-                Your followers get{" "}
+                Share either one. Your followers get{" "}
                 <span className="k-goldt" style={{ fontWeight: 600 }}>
                   {shopperOfferLabel(link)}
                 </span>
                 .
               </div>
-              <CopyButton text={fullLink(word)} label="Copy my link" className="k-gold" style={{ height: 50, border: 0, borderRadius: 9999, fontSize: 15, fontWeight: 600, cursor: "pointer" }} />
+              <div className="grid grid-cols-2" style={{ gap: 8 }}>
+                <CopyButton text={fullLink(word)} label="Copy link" className="k-gold" style={{ height: 50, border: 0, borderRadius: 9999, fontSize: 15, fontWeight: 600, cursor: "pointer" }} />
+                <CopyButton text={link.code} label="Copy code" style={{ height: 50, border: "1px solid rgba(230,199,128,.6)", borderRadius: 9999, background: "transparent", color: "#f2e8d5", fontSize: 15, fontWeight: 600, cursor: "pointer" }} />
+              </div>
             </div>
           ) : null}
 
@@ -158,11 +128,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
               <div style={{ position: "absolute", left: 60, top: 0 }}>
                 <div className="flex flex-col items-center">
                   <div className="k-glow" style={{ lineHeight: 0 }}>
-                    <GoldKey width={100} no={no} engraved={`/${word}`} id="kc" vertical />
+                    <GoldKey width={100} engraved={`/${word}`} id="kc" vertical />
                   </div>
                   <div aria-hidden="true" style={{ height: 118, overflow: "hidden", marginTop: 6, lineHeight: 0 }}>
                     <div style={{ transform: "scaleY(-1)", opacity: 0.3, WebkitMaskImage: "linear-gradient(to top, #000, transparent 45%)", maskImage: "linear-gradient(to top, #000, transparent 45%)", lineHeight: 0 }}>
-                      <GoldKey width={100} no={no} engraved={`/${word}`} id="kcr" vertical decorative />
+                      <GoldKey width={100} engraved={`/${word}`} id="kcr" vertical decorative />
                     </div>
                   </div>
                 </div>
@@ -183,17 +153,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <div className="flex flex-col" style={{ color: "#1a1714", gap: 14 }}>
             <div className="k-ser text-center" style={{ fontSize: 28, lineHeight: "32px" }}>
               You&apos;re in <span className="k-it">the Creator Army.</span>
-            </div>
-            <div className="grid grid-cols-2" style={{ borderTop: "1px solid #1a1714", paddingTop: 12, gap: 10 }}>
-              <div className="flex flex-col" style={{ gap: 3 }}>
-                <span className="k-cap k-cap-b">Member</span>
-                <span style={{ fontSize: 13 }}>No. {no}</span>
-              </div>
-              <div className="flex flex-col" style={{ gap: 3 }}>
-                <span className="k-cap k-cap-b">Army</span>
-                <span style={{ fontSize: 13 }}>{(army + 1).toLocaleString("en-US")} {army + 1 === 1 ? "member" : "members"}</span>
+              <div style={{ fontFamily: "Geist, sans-serif", fontSize: 13, lineHeight: "18px", color: "#4f4840", paddingTop: 4 }}>
+                {(army + 1).toLocaleString("en-US")} {army + 1 === 1 ? "member" : "members"}
               </div>
             </div>
+            {nav.first && <TwoWayDeal trial={member.vip === false} />}
             {word && (
               <div className="flex" style={{ gap: 10 }}>
                 <SaveQrButton targetId="key-qr" filename={`lbh-key-${word}.svg`} />
@@ -223,7 +187,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           </div>
           <form action={onboardCodeAction} style={{ marginTop: "auto" }}>
             <button type="submit" className="k-pill" disabled={!word}>
-              Continue
+              {nav.last ? "Enter the House" : "Continue"}
             </button>
           </form>
         </main>
@@ -231,9 +195,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     );
   }
 
-  /* ------------------------------------------------- step 2 · Pick your scent */
-  if (step === 2 && member) {
+  /* ------------------------------------- step 3 · Pick your scent (optional) */
+  if (step === ONBOARDING_STEP.scent && member) {
     const [scents, ship2] = await Promise.all([getMonthScents(), getShipRequests(member.id)]);
+    const back = <BackLink href="/key/onboarding?step=2" />;
     // Already picked (they came Back): the pick stands and is shown as it is. Switching goes through Laurel Bath House.
     const mine = ship2.scent && ship2.scent.status !== "cancelled" ? ship2.scent : null;
     if (mine) {
@@ -243,11 +208,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <KeyShell nav={false}>
           <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
             <div className="flex items-center justify-between">
-              {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
-              <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
+              {back}
+              {counter()}
             </div>
             <Steps step={nav.shown} of={nav.of} />
-            {nav.first && <TwoWayDeal trial={member.vip === false} />}
             <div className="flex flex-col" style={{ gap: 6 }}>
               <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
                 Your <span className="k-it">scent.</span>
@@ -277,79 +241,44 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
             <form action={onboardScentAction} style={{ marginTop: "auto" }}>
               <input type="hidden" name="skip" value="1" />
               <button type="submit" className="k-pill">
-                Continue
+                Enter the House
               </button>
             </form>
           </main>
         </KeyShell>
       );
     }
-    // A trial member: no free scent until their first sale (the VIP List). Shown locked, then Continue.
-    if (member.vip === false) {
-      return (
-        <KeyShell nav={false}>
-          <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
-            <div className="flex items-center justify-between">
-              {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
-              <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
-            </div>
-            <Steps step={nav.shown} of={nav.of} />
-            {nav.first && <TwoWayDeal trial />}
-            <div className="flex flex-col" style={{ gap: 6 }}>
-              <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
-                Your free <span className="k-it">scent.</span>
-              </h1>
-              <p style={{ fontSize: 16, lineHeight: "22px", color: "#3a342d" }}>{KEY_CONFIG.vip.locked}.</p>
-            </div>
-            <div className="flex items-center" style={{ gap: 14, background: "#0b0a09", border: "1.5px solid #5a4a2c", borderRadius: 20, padding: "14px 16px", color: "#f2e8d5" }}>
-              <LockGauge progress={0} label={KEY_CONFIG.vip.locked} size={32} tone="gold" id="ob-lock" />
-              <span style={{ fontSize: 15, lineHeight: "21px" }}>{KEY_CONFIG.apply.trial.vipLine}</span>
-            </div>
-            <form action={onboardScentAction} style={{ marginTop: "auto" }}>
-              <input type="hidden" name="skip" value="1" />
-              <button type="submit" className="k-pill">
-                Continue
-              </button>
-            </form>
-          </main>
-        </KeyShell>
-      );
-    }
-    // What they tapped before an error.
-    const picked = findMonthScent(scents, sp.scent)?.name ?? null;
+    // What they tapped before the form came back.
+    const picked = findMonthScent(scents, draft?.scent)?.name ?? null;
     return (
       <KeyShell nav={false}>
         <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 18 }}>
           <div className="flex items-center justify-between">
-            {nav.first ? <span style={{ width: 44, height: 44 }} /> : <BackLink href="/key/onboarding?step=1" />}
-            <Cap className="k-mute">Step {nav.shown} of {nav.of}</Cap>
+            {back}
+            {counter()}
           </div>
           <Steps step={nav.shown} of={nav.of} />
-          {nav.first && <TwoWayDeal />}
           <div className="flex flex-col" style={{ gap: 6 }}>
             <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>
               Pick your <span className="k-it">scent.</span>
             </h1>
-            <p style={{ fontSize: 16, lineHeight: "22px", color: "#3a342d" }}>On the House. We&apos;ll send it.</p>
+            <p style={{ fontSize: 16, lineHeight: "22px", color: "#3a342d" }}>On the House. We&apos;ll send it. Optional: your link already works.</p>
           </div>
           {err && <Notice tone="warn">{err}</Notice>}
-          <form action={onboardScentAction} className="p-form flex flex-1 flex-col" style={{ gap: 16 }}>
-            <ScentCards scents={scents} picked={picked} />
-            <div className="p-skip-note text-center" style={{ fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
-              No problem. Pick it later from My Card.
-            </div>
-            <ShipToBlock ship={ship} memberName={member.name} note="US addresses only for now. We ship within a few days." />
-            <div className="flex flex-col" style={{ marginTop: "auto", gap: 4 }}>
+          <form action={onboardScentAction} className="flex flex-1 flex-col" style={{ gap: 16 }}>
+            <ScentCards scents={scents} picked={picked} required />
+            <ShipToBlock ship={ship} memberName={member.name} note="US addresses only for now. We ship within a few days." required />
+            <div className="flex flex-col" style={{ marginTop: "auto", gap: 10 }}>
               <button type="submit" className="k-pill">
-                Continue
+                Send my scent
               </button>
-              <label style={{ display: "block" }}>
-                <input className="k-sr p-skip-box" type="checkbox" name="skip" value="1" />
-                <span className="p-skip">
-                  <Chk />
-                  Not now
-                </span>
-              </label>
+              {/* A real button: one tap, no fields needed (formNoValidate skips the required boxes). */}
+              <button type="submit" name="skip" value="1" formNoValidate className="k-pill k-ghost" id="ob-skip">
+                {KEY_CONFIG.onboardingCopy.skipScent}
+              </button>
+              <p className="text-center" style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>
+                {KEY_CONFIG.onboardingCopy.skipScentNote}
+              </p>
             </div>
           </form>
         </main>
@@ -367,9 +296,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
         <div className="flex items-center justify-between">
           <span style={{ width: 44, height: 44 }} />
-          <Cap className="k-mute">Step 1 of {nav.of}</Cap>
+          {counter()}
         </div>
-        <Steps step={1} of={nav.of} />
+        <Steps step={nav.shown} of={nav.of} />
         <TwoWayDeal trial={member?.vip === false} />
         <div className="flex flex-col" style={{ gap: 8 }}>
           <h1 className="k-ser" style={{ fontSize: 44, lineHeight: "44px" }}>

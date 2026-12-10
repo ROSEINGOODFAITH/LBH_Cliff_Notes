@@ -12,11 +12,9 @@ import { applyStorageKey, loungeStorageKey, recipientFor, storage, type AdCheck,
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import {
-  claimInviteAndCreateMember,
   claimVanity,
   createMemberInvite,
   getDrop,
-  getMemberByClerkId,
   getOrCreateDraftPost,
   claimVipBox,
   requestScent,
@@ -26,7 +24,9 @@ import {
   updateWaitingShipTo,
 } from "@/lib/key/service";
 import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
-import { assignPresetOrVanity } from "@/lib/key/prebuilt-service";
+import { claimKeyWithLink, ensureMemberLink } from "@/lib/key/onboarding-service";
+import { encodeShipDraft, SHIP_DRAFT_COOKIE, SHIP_DRAFT_MAX_AGE } from "@/lib/key/onboarding";
+import { ONBOARDING_STEP, onboardingHasScent, SCENT_FLOW_DONE_STEP } from "@/lib/key/path";
 import { loungeHref } from "@/lib/key/lounge";
 
 const s = (fd: FormData, k: string) => {
@@ -123,7 +123,8 @@ async function onboardingMember() {
   if (!member) {
     const token = (await cookies()).get(INVITE_COOKIE)?.value;
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");
-    const res = await claimInviteAndCreateMember({ token, clerkUserId: user.userId, email: user.email, name: user.name });
+    // Link first: claiming the Key also makes the word, link and code when we already know a handle.
+    const res = await claimKeyWithLink({ token, clerkUserId: user.userId, email: user.email, name: user.name });
     if (!res.ok) redirect(`/key/apply?err=${res.reason}`);
     member = res.member;
   }
@@ -131,64 +132,84 @@ async function onboardingMember() {
   return member;
 }
 
-/** Step 1 · Create Your Profile (TikTok + Instagram handles). */
+/** Onboarding is done: straight into Home (there is no "Your path" step; Home shows the path). */
+async function finishOnboarding(member: { id: string }): Promise<never> {
+  await updateMember(member.id, { status: "active", onboardingStep: SCENT_FLOW_DONE_STEP });
+  const jar = await cookies();
+  jar.delete(INVITE_COOKIE);
+  jar.delete(SHIP_DRAFT_COOKIE);
+  redirect("/key");
+}
+
+/** The scent + address form came back (no scent, or not a full address): keep what they typed for a few minutes. */
+async function keepShipDraft(memberId: string, scent: string | null, ship: ShipTo) {
+  (await cookies()).set(SHIP_DRAFT_COOKIE, encodeShipDraft({ memberId, scent, ship }), { httpOnly: true, sameSite: "lax", secure: true, maxAge: SHIP_DRAFT_MAX_AGE, path: "/key" });
+}
+
+/** Step 1 · Create Your Profile (TikTok + Instagram handles). Share Key invitees only. Their word is made from the handle right away. */
 export async function onboardHandlesAction(fd: FormData) {
   const member = await onboardingMember();
   const tiktok = handle(s(fd, "tiktok"));
   const ig = handle(s(fd, "instagram"));
   if (!tiktok && !ig) redirect("/key/onboarding?step=1&err=handle");
-  await updateMember(member.id, { tiktokHandle: tiktok, igHandle: ig, name: s(fd, "name") ?? member.name, onboardingStep: Math.max(member.onboardingStep, 2) });
-  redirect("/key/onboarding?step=2");
+  const patch = { tiktokHandle: tiktok, igHandle: ig, name: s(fd, "name") ?? member.name, onboardingStep: Math.max(member.onboardingStep, ONBOARDING_STEP.link) };
+  await updateMember(member.id, patch);
+  const linked = await ensureMemberLink({ ...member, ...patch });
+  redirect(linked.vanity ? "/key/onboarding?step=2" : "/key/onboarding?step=2&err=word");
 }
 
-/**
- * Step 2 · Pick your scent. One of this month's scents plus a ship-to address
- * puts a request on the "Scents to send" list. "Not now" skips it: nothing is
- * created, and they can pick later from My Card. Once picked, step 2 only shows
- * the pick and Continue (posts skip=1): switching goes through Laurel Bath House.
- */
-export async function onboardScentAction(fd: FormData) {
-  const member = await onboardingMember();
-  const skip = s(fd, "skip") === "1";
-  if (!skip) {
-    const scent = s(fd, "scent");
-    const back = (err: string) => redirect(`/key/onboarding?step=2&err=${err}${scent ? `&scent=${encodeURIComponent(scent)}` : ""}`);
-    if (!scent) back("scent");
-    const shipTo = shipToFrom(fd);
-    if (!shipToComplete(shipTo)) back("address");
-    await updateMember(member.id, { shipTo });
-    // Already picked (they came Back): the pick stands. A different scent is refused on the server.
-    const res = await requestScent(member, scent, shipTo, "onboarding");
-    if (!res.ok) back(res.reason);
-  }
-  const fresh = (await getMemberByClerkId(member.clerkUserId!)) ?? member;
-  const word = await assignPresetOrVanity(fresh); // a pre-built member gets the code they already use; everyone else the usual pick
-  await updateMember(member.id, { onboardingStep: Math.max(member.onboardingStep, 3) });
-  redirect(word ? "/key/onboarding?step=3" : "/key/onboarding?step=3&err=word");
-}
-
-/** Step 3 (optional): swap the auto-picked word before entering. */
+/** Step 2 (optional): swap the auto-picked word before entering. */
 export async function changeWordAction(fd: FormData) {
   const member = await onboardingMember();
   const res = await claimVanity(member, s(fd, "word") ?? "");
-  redirect(res.ok ? "/key/onboarding?step=3" : `/key/onboarding?step=3&change=1&err=${encodeURIComponent(res.reason ?? "Try another word.")}`);
+  redirect(res.ok ? "/key/onboarding?step=2" : `/key/onboarding?step=2&change=1&err=${encodeURIComponent(res.reason ?? "Try another word.")}`);
 }
 
-/** Step 3 · Here's your Code → on to the last screen, "Your path". */
+/**
+ * Step 2 · Here's your link and code. A trial member (no free scent until their
+ * first sale) goes straight into Home; everyone else on to the optional scent step.
+ */
 export async function onboardCodeAction() {
   const member = await onboardingMember();
-  if (!member.vanity) redirect("/key/onboarding?step=3&err=word");
-  await updateMember(member.id, { onboardingStep: Math.max(member.onboardingStep, 4) });
-  redirect("/key/onboarding?step=4");
+  if (!member.vanity) redirect("/key/onboarding?step=2&err=word");
+  if (!onboardingHasScent(member)) await finishOnboarding(member);
+  await updateMember(member.id, { onboardingStep: Math.max(member.onboardingStep, ONBOARDING_STEP.scent) });
+  redirect("/key/onboarding?step=3");
 }
 
-/** Step 4 · Your path → "Enter the House". */
+/**
+ * Step 3 · Pick your scent (optional). One of this month's scents plus a
+ * ship-to address puts a request on the "Scents to send" list, then Home.
+ * "Skip for now" (skip=1) makes nothing and goes to Home; they can pick later
+ * from My Card. Sent back for a missing scent or address: what they typed is
+ * kept (ship draft cookie) and shown again. Once picked, the step only shows
+ * the pick and Continue (skip=1): switching goes through Laurel Bath House.
+ */
+export async function onboardScentAction(fd: FormData) {
+  const member = await onboardingMember();
+  if (!member.vanity) redirect("/key/onboarding?step=2&err=word");
+  if (s(fd, "skip") !== "1" && onboardingHasScent(member)) {
+    const scent = s(fd, "scent");
+    const shipTo = shipToFrom(fd);
+    const back = async (err: string): Promise<never> => {
+      await keepShipDraft(member.id, scent, shipTo);
+      redirect(`/key/onboarding?step=3&err=${err}`);
+    };
+    if (!scent) await back("scent");
+    if (!shipToComplete(shipTo)) await back("address");
+    await updateMember(member.id, { shipTo });
+    // Already picked (they came Back): the pick stands. A different scent is refused on the server.
+    const res = await requestScent(member, scent, shipTo, "onboarding");
+    if (!res.ok) await back(res.reason);
+  }
+  await finishOnboarding(member);
+}
+
+/** Kept for a screen still open from before the link-first change: same as finishing. */
 export async function finishOnboardingAction() {
   const member = await onboardingMember();
-  if (!member.vanity) redirect("/key/onboarding?step=3&err=word");
-  await updateMember(member.id, { status: "active", onboardingStep: 5 });
-  (await cookies()).delete(INVITE_COOKIE);
-  redirect("/key");
+  if (!member.vanity) redirect("/key/onboarding?step=2&err=word");
+  await finishOnboarding(member);
 }
 
 /* ---------------------------------------------------------------- submit */
@@ -242,10 +263,14 @@ export async function saveCardAction(fd: FormData) {
     await updateMember(member.id, { tiktokHandle: tiktok, igHandle: ig });
   } else if (section === "ship") {
     const shipTo = shipToFrom(fd);
-    if (!shipToComplete(shipTo)) redirect("/key/card?err=address");
+    if (!shipToComplete(shipTo)) {
+      await keepShipDraft(member.id, null, shipTo);
+      redirect("/key/card?err=address");
+    }
     await updateMember(member.id, { shipTo });
     // Anything still waiting to ship (their scent, their VIP box) goes to the new address.
     await updateWaitingShipTo(member.id, shipTo);
+    (await cookies()).delete(SHIP_DRAFT_COOKIE);
   }
   revalidatePath("/key/card");
   redirect("/key/card?saved=1");
@@ -259,11 +284,18 @@ export async function saveCardAction(fd: FormData) {
 export async function pickScentAction(fd: FormData) {
   const { member } = await requireKeyMember();
   const shipTo = shipToFrom(fd);
-  if (!s(fd, "scent")) redirect("/key/card?err=scent#c-scent");
-  if (!shipToComplete(shipTo)) redirect("/key/card?err=scentaddress#c-scent");
-  const res = await requestScent(member, s(fd, "scent"), shipTo, "card");
-  if (!res.ok) redirect(`/key/card?err=${res.reason === "scent" ? "scent" : res.reason === "picked" ? "scentpicked" : res.reason === "not_offered" ? "scentnew" : "scentaddress"}#c-scent`);
+  const scent = s(fd, "scent");
+  // Sent back for a missing scent or address: what they typed comes back filled in (ship draft cookie).
+  const back = async (err: string): Promise<never> => {
+    if (err === "scent" || err === "scentaddress") await keepShipDraft(member.id, scent, shipTo);
+    redirect(`/key/card?err=${err}#c-scent`);
+  };
+  if (!scent) await back("scent");
+  if (!shipToComplete(shipTo)) await back("scentaddress");
+  const res = await requestScent(member, scent, shipTo, "card");
+  if (!res.ok) await back(res.reason === "scent" ? "scent" : res.reason === "picked" ? "scentpicked" : res.reason === "not_offered" ? "scentnew" : "scentaddress");
   await updateMember(member.id, { shipTo });
+  (await cookies()).delete(SHIP_DRAFT_COOKIE);
   revalidatePath("/key/card");
   revalidatePath("/key");
   redirect("/key/card?saved=scent");

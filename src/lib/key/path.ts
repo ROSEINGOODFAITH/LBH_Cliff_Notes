@@ -399,12 +399,32 @@ export function pathStatusWords(s: PathState): { scent: string; box: string; vid
 /* ------------------------------------------------------------ step counters */
 
 /**
- * Onboarding steps. The real steps are 1 profile (handles), 2 scent, 3 code,
- * 4 path. A waitlist approval already gave us the handle, so it skips step 1
- * and sees three steps (scent, code, path); a Share Key invitee sees four.
+ * Onboarding, link first (David, Dec 9 2026: "a new creator gets a working link
+ * AND code right after sign-up, with the fewest taps"). The real steps:
+ *   1 profile  their handles. Only a Share Key invitee sees it: a waitlist
+ *              approval (or a trial) already gave us the handle.
+ *   2 link     "Here's your link and code". The word, link and code are made
+ *              the moment we know a handle, so this screen already works.
+ *   3 scent    the free scent and the ship-to address. Optional ("Skip for now"),
+ *              and not shown to a trial member (no free scent until their first sale).
+ * The last screen's button goes straight to Home. There is no "Your path" step:
+ * Home shows the same path strip.
  */
-export function onboardingSteps(skipsProfile: boolean, step: number): { step: number; shown: number; of: number; first: boolean } {
-  const clamped = Math.min(Math.max(Math.floor(step) || 1, 1), 4);
-  const real = skipsProfile ? Math.max(clamped, 2) : clamped;
-  return skipsProfile ? { step: real, shown: real - 1, of: 3, first: real === 2 } : { step: real, shown: real, of: 4, first: real === 1 };
+export const ONBOARDING_STEP = { profile: 1, link: 2, scent: 3 } as const;
+
+export function onboardingSteps(
+  opts: { skipsProfile: boolean; skipsScent?: boolean },
+  step: number,
+): { step: number; shown: number; of: number; first: boolean; last: boolean } {
+  const order: number[] = [...(opts.skipsProfile ? [] : [ONBOARDING_STEP.profile]), ONBOARDING_STEP.link, ...(opts.skipsScent ? [] : [ONBOARDING_STEP.scent])];
+  const want = Math.floor(step) || 1;
+  // A step this member does not have (or a stale number from the old four-step flow) lands on the nearest one they do.
+  const real = order.includes(want) ? want : want < order[0] ? order[0] : want > order[order.length - 1] ? order[order.length - 1] : ONBOARDING_STEP.link;
+  const i = order.indexOf(real);
+  return { step: real, shown: i + 1, of: order.length, first: i === 0, last: i === order.length - 1 };
+}
+
+/** Is the scent step part of this member's onboarding? Not for a trial member (not on the VIP List yet). */
+export function onboardingHasScent(member: { vip?: boolean | null } | null | undefined): boolean {
+  return member?.vip !== false;
 }
