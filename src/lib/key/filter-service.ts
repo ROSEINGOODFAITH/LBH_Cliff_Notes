@@ -13,7 +13,7 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyInvites, keyMembers, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { keyEmail, keyShopify, type ClerkInviteAdapter, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
-import { buildPauseEmail, buildTrialEmail, buildTrialReminderEmail, buildVipEmail, daysLeftForVip, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialReminderDue, trialScreenUrl, trialShopUrl, trialVipWindow, type TrialLinkState } from "./filter";
+import { buildPauseEmail, buildTrialEmail, buildTrialReminderEmail, buildVipEmail, daysLeftForVip, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialReminderDue, trialScreenUrl, trialShopUrl, trialVipWindow, PAUSE_PROOF_VIP_SOURCES, type TrialLinkState } from "./filter";
 import { generateInviteToken, inviteExpiry, inviteValidity } from "./invites";
 import { keyIsoDay, startOfKeyDay } from "./time";
 import { CREDITED, getShipRequests, inviteFromWaitlist, mainLink, memberBottles, n, type KeyMember } from "./service";
@@ -311,12 +311,16 @@ export async function unpauseMember(memberId: string, now: Date = new Date()): P
   return Boolean(won);
 }
 
+/** Not on the VIP List by a first sale or the team (those are never paused; a VIP by the column default is). */
+const notEarnedOrGivenVip = sql`not (${keyMembers.vip} and coalesce(${keyMembers.vipSource}, '') in (${sql.join(PAUSE_PROOF_VIP_SOURCES.map((v) => sql`${v}`), sql`, `)}))`;
+
 /**
  * The daily job. Puts trial members with a sale in their window on the VIP List, sends the
  * day-20 reminder, then pauses every member whose clock runs (active, or a trial member who
  * claimed their Key but never finished onboarding) and whose 30 days are over with no credited
- * Bottle Sold, and emails them once. VIP members are never paused by it. Idempotent: the pause
- * is a guarded UPDATE (that status → paused, still not VIP) and only its winner sends the email.
+ * Bottle Sold, and emails them once. Members who earned (first sale) or were given (team) the VIP
+ * List are never paused by it; a VIP by the column default is. Idempotent: the pause is a guarded
+ * UPDATE (that status → paused, still not an earned/given VIP) and only its winner sends the email.
  */
 export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailAdapter = keyEmail()): Promise<{ checked: number; paused: string[]; emailed: number; promoted: string[]; reminded: string[] }> {
   const out = { checked: 0, paused: [] as string[], emailed: 0, promoted: [] as string[], reminded: [] as string[] };
@@ -330,7 +334,7 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
   const active = await db
     .select()
     .from(keyMembers)
-    .where(and(eq(keyMembers.vip, false), or(eq(keyMembers.status, "active"), and(eq(keyMembers.status, "onboarding"), isNotNull(keyMembers.trialStartedAt)))));
+    .where(and(notEarnedOrGivenVip, or(eq(keyMembers.status, "active"), and(eq(keyMembers.status, "onboarding"), isNotNull(keyMembers.trialStartedAt)))));
   const sold = new Map(
     (
       await db
@@ -346,7 +350,7 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
     const [won] = await db
       .update(keyMembers)
       .set({ status: "paused", pausedAt: now, pauseReason: "no_sale_30d", ...(m.status === "onboarding" ? { verified: markPausedInOnboarding } : {}) })
-      .where(and(eq(keyMembers.id, m.id), eq(keyMembers.status, m.status), eq(keyMembers.vip, false)))
+      .where(and(eq(keyMembers.id, m.id), eq(keyMembers.status, m.status), notEarnedOrGivenVip))
       .returning({ id: keyMembers.id, email: keyMembers.email, name: keyMembers.name });
     if (!won) continue;
     out.paused.push(won.id);

@@ -193,16 +193,14 @@ test("a sale after the 30 days does not put a trial member on the VIP List", { s
 });
 
 test("use it or lose it: the daily job pauses once (not retroactive), emails once at most, holds a paused member's sale, and an un-pause gives 30 fresh days", { skip }, async () => {
-  // Members off the VIP List (owner decision, Dec 9 2026: a VIP is never paused by this rule; see the VIP check below).
-  const mk = async (no: number, vanity: string, joinedAt: Date, vip = false) => {
-    const [m] = await db.insert(s.keyMembers).values({ clerkUserId: `t_${vanity}`, memberNo: no, vanity, status: "active", vip, email: `${vanity}@example.com`, joinedAt }).returning();
+  const mk = async (no: number, vanity: string, joinedAt: Date) => {
+    const [m] = await db.insert(s.keyMembers).values({ clerkUserId: `t_${vanity}`, memberNo: no, vanity, status: "active", email: `${vanity}@example.com`, joinedAt }).returning();
     await db.insert(s.keyLinks).values({ memberId: m.id, slug: vanity, code: vanity.toUpperCase(), shopifyDiscountId: `mock-discount-${vanity.toUpperCase()}` });
     return m;
   };
   const longAgo = await mk(50, "quiet", new Date("2026-03-01T00:00:00Z")); // joined long before the release, never sold
   const seller = await mk(51, "seller", new Date("2026-03-01T00:00:00Z")); // sold once, long ago
   const newbie = await mk(52, "newbie", new Date(RELEASE.getTime() + 5 * DAY)); // joined after the release
-  const vipQuiet = await mk(53, "vipquiet", new Date("2026-03-01T00:00:00Z"), true); // on the VIP List, never sold
   await db.insert(s.keyAttributedOrders).values({ source: "shopify", externalId: "s-1", shopifyOrderId: "s-1", memberId: seller.id, matchedBy: "link", status: "credited", netCents: 3_800, bottles: 1, commissionCents: 570, orderedAt: new Date("2026-04-01T00:00:00Z") });
 
   // 29 days after the release: nobody is paused (the clock never started before the release).
@@ -213,7 +211,6 @@ test("use it or lose it: the daily job pauses once (not retroactive), emails onc
   assert.ok(r.paused.includes(longAgo.id));
   assert.equal(r.paused.includes(seller.id), false, "sold once: never paused by this rule");
   assert.equal(r.paused.includes(newbie.id), false);
-  assert.equal(r.paused.includes(vipQuiet.id), false, "a VIP is never paused by this rule");
   assert.equal(r.emailed, 0, "email is off in tests (mock): nothing is sent");
   const q = await member(longAgo.id);
   assert.equal(q.status, "paused");

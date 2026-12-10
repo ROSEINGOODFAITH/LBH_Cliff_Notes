@@ -6,7 +6,7 @@ import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } fr
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
 import { grantKeysAction, memberStatusAction, vipAction } from "../actions";
-import { daysLeftToSell, pauseClockRuns } from "@/lib/key/filter";
+import { daysLeftToSell, earnedOrGivenVip, pauseClockRuns } from "@/lib/key/filter";
 import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-actions";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { StorefrontClashWarning } from "../storefront-clash";
@@ -127,7 +127,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                         </button>
                       </form>
                     )}
-                    {!m.vip && pauseClockRuns(m) && m.lifetimeBottles <= 0 && (
+                    {!earnedOrGivenVip(m) && pauseClockRuns(m) && m.lifetimeBottles <= 0 && (
                       <div className="a-dim" style={{ fontSize: 12, paddingBottom: 6 }}>No sale yet · {daysLeftToSell(m)} days to sell</div>
                     )}
                     <form action={memberStatusAction} className="flex" style={{ gap: 8 }}>

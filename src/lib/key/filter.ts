@@ -241,8 +241,9 @@ export interface PauseMember {
   status: string;
   joinedAt: Date;
   unpausedAt?: Date | null;
-  /** On the VIP List: never paused by this rule (owner decision, Dec 9 2026). Left out = not known to be VIP. */
+  /** With vipSource: a member who EARNED (first_sale) or was GIVEN (team) the VIP List is never paused by this rule. */
   vip?: boolean | null;
+  vipSource?: string | null;
   /** A trial member: their clock runs from the claim, whether or not they finished onboarding. */
   trialStartedAt?: Date | null;
 }
@@ -255,6 +256,18 @@ export function salesClockStart(m: PauseMember, releaseAt: string = KEY_CONFIG.u
   const release = Date.parse(releaseAt);
   const times = [m.joinedAt.getTime(), m.trialStartedAt ? m.trialStartedAt.getTime() : 0, Number.isFinite(release) ? release : 0, m.unpausedAt ? m.unpausedAt.getTime() : 0];
   return new Date(Math.max(...times));
+}
+
+/** The VIP sources that protect from the pause. The column default (vip = true, vipSource null) does not. */
+export const PAUSE_PROOF_VIP_SOURCES = ["first_sale", "team"] as const;
+
+/**
+ * On the VIP List because they earned it (a first sale) or the team gave it (owner decision, Dec 9 2026):
+ * never auto-paused, even if a refund leaves them with no sale. A member who is VIP only by the column
+ * default (everyone approved before the trial) follows the normal 30-day rule.
+ */
+export function earnedOrGivenVip(m: { vip?: boolean | null; vipSource?: string | null }): boolean {
+  return Boolean(m.vip) && (PAUSE_PROOF_VIP_SOURCES as readonly string[]).includes(m.vipSource ?? "");
 }
 
 /**
@@ -271,13 +284,14 @@ export function pauseDueAt(m: PauseMember, days: number = KEY_CONFIG.useItOrLose
 }
 
 /**
- * Pause now? Never a VIP (even one a refund left with no sale). Only a member whose clock runs
+ * Pause now? Never a member who earned or was given the VIP List (even one a refund left with no
+ * sale); a VIP only by the column default is treated like everyone else. Only a member whose clock runs
  * (active, or a trial member still in onboarding), only once their 30 days are over, and only
  * with no credited Bottle Sold at all (lifetime, net of refunds: a member who has ever sold is
  * never paused by this rule).
  */
 export function shouldPause(m: PauseMember, lifetimeBottles: number, now: Date = new Date(), cfg: { enabled: boolean; days: number; startsAt: string } = KEY_CONFIG.useItOrLoseIt): boolean {
-  if (!cfg.enabled || m.vip || !pauseClockRuns(m)) return false;
+  if (!cfg.enabled || earnedOrGivenVip(m) || !pauseClockRuns(m)) return false;
   if (lifetimeBottles >= 1) return false;
   return now.getTime() >= pauseDueAt(m, cfg.days, cfg.startsAt).getTime();
 }
