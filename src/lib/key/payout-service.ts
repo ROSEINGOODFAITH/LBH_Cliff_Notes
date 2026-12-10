@@ -349,8 +349,8 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
  * (and PayPal keys) cash goes out through PayPal Payouts and store credit
  * through Shopify; otherwise every item is recorded "ready — pay by hand".
  */
-export async function approveAndPayAll(approvedBy: string): Promise<{ ok: boolean; message: string; batchId?: string }> {
-  const rows = await payoutPreview();
+export async function approveAndPayAll(approvedBy: string, now: Date = new Date()): Promise<{ ok: boolean; message: string; batchId?: string }> {
+  const rows = await payoutPreview(now);
   if (!rows.length) return { ok: false, message: "Nothing payable right now." };
   const adapter = payoutAdapter();
   const [batch] = await db

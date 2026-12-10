@@ -599,6 +599,10 @@ export async function memberEarnings(memberId: string, now = new Date()) {
     totalCents: s.totalCents + bonusCents + inviteCashCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
+    /** Refunds on sales that were already paid, not yet taken back: they come out of the next payout. 0 when nothing is owed. */
+    owedCents: Math.max(0, -s.payableCents),
+    /** Home's "on the way": sales being checked or ready to pay, less refunds still owed, plus approved invite bonuses not paid yet. */
+    onTheWayCents: Math.max(0, s.pendingCents + s.payableCents) + inviteOnTheWayCents,
     paidCents: s.paidCents,
     bonusCents,
     inviteCashCents,
