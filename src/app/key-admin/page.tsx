@@ -3,11 +3,11 @@ import { requireTeamMember } from "@/lib/auth";
 import { RankMark } from "@/components/key/key-ui";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { daysLeftInQuarter, parseQuarter, potRateLabel, previousQuarter, quarterOf } from "@/lib/key/bonus";
-import { addDays, keyDay, keyDayTime, keyLongDate, ruleMonth, startOfKeyDay } from "@/lib/key/time";
+import { addDays, keyDay, keyDayTime, keyLongDate, keyMonth, startOfKeyDay } from "@/lib/key/time";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { adapterStatus } from "@/lib/key/adapters";
-import { giftBoxCount, monthStart } from "@/lib/key/service";
+import { giftBoxCount } from "@/lib/key/service";
 import { bigWinAdmin, bonusPreview, commandCenter, topSellers } from "@/lib/key/payout-service";
 import { loungeStats, pinnedPost } from "@/lib/key/lounge-service";
 import { quarterAlertSentAt, quarterAlertStatus } from "@/lib/key/quarter-alert-service";
@@ -62,8 +62,8 @@ async function Body({ q, cur, prev }: { q: ReturnType<typeof quarterOf>; cur: st
   const live = adapterStatus();
   const alert = quarterAlertStatus();
   const alertDay = keyDay(startOfKeyDay(addDays(q.lastDay, -1)));
-  // The month total below is counted from the 1st in UTC (unchanged), so the label names that same month.
-  const month = ruleMonth(monthStart(now));
+  // The month total below is the Pacific month (from midnight on the 1st in Los Angeles), so the label names that month.
+  const month = keyMonth(cc.monthFrom);
   const approved = bonus.locked;
   const canApprove = !approved && bonus.timing.quarterOver;
   const rate = potRateLabel(bonus.rate);

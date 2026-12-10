@@ -60,7 +60,7 @@ export function PostTracker({
             <span className="flex flex-col items-end" style={{ gap: 2 }}>
               <span style={{ fontSize: 13, color: "#b3a998" }}>Earned</span>
               <span className="k-goldt" style={{ fontSize: 26, fontWeight: 600 }}>
-                {formatMoney(stats.cashCents, { whole: true })}
+                {formatMoney(stats.cashCents)}
               </span>
             </span>
           </div>

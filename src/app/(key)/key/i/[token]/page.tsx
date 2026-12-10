@@ -103,7 +103,7 @@ export default async function InvitePage({ params, searchParams }: { params: Pro
               <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 8, fontSize: 15, lineHeight: "20px" }}>
                 {[
                   { icon: <IconBanknote label="Paid per bottle" quiet size={20} tone="deep" />, text: <b>Get paid on every bottle you sell.</b> },
-                  { icon: <IconPot label="The pot" quiet size={20} tone="deep" />, text: <>Laurel Bath House adds {potRateLabel()} of every sale to a pot. Top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</> },
+                  { icon: <IconPot label="The pot" quiet size={20} tone="deep" />, text: <>Laurel Bath House adds {potRateLabel()} of every sale to the pot. Top {KEY_CONFIG.quarterlyBonus.topN} sellers split it each quarter.</> },
                   { icon: <IconBottle label="Scent" quiet size={20} tone="deep" />, text: <>{path.scent.title} {path.scent.sub}</> },
                   { icon: <IconGift label="VIP Ulta box" quiet size={20} tone="deep" />, text: <>{path.box.title} {path.box.sub}</> },
                   { icon: <IconVideo label="Ulta video" quiet size={20} tone="deep" />, text: <>{path.video.title} {path.videoRule}</> },

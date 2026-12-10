@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Avatar, BigWinStamp, GoldKey, RankKey } from "./key-ui";
 import { IconBanknote, IconBottle, IconCamera, IconChat, IconChevron, IconClock, IconKey, IconLock, IconPodium, IconPot, IconTrophy } from "./key-icons";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { potRateLabel } from "@/lib/key/bonus";
+import { potSaleLine } from "@/lib/key/bonus";
 import { keyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
@@ -14,7 +14,7 @@ import { CopyButton } from "./key-client";
  * Home dashboard cards. One idea per card: an icon, one number or status, and a
  * few words. Everything else sits inside the card and opens in place (<details>).
  * Creator-facing rule: counts, dollars and rank. The one percentage here is the
- * pot's rate (David, Dec 2026), shown as what Laurel Bath House adds on top.
+ * pot's rate (David, Dec 2026): "Laurel Bath House adds 5% of every sale to the pot."
  */
 
 const num = (v: number) => v.toLocaleString("en-US");
@@ -82,7 +82,7 @@ export function BonusCard({
   memberId: string;
 }) {
   const topN = KEY_CONFIG.quarterlyBonus.topN;
-  const amount = formatMoney(Math.max(0, potCents), { whole: true });
+  const amount = formatMoney(Math.max(0, potCents));
   const line = (icon: ReactNode, text: string) => (
     <li className="flex items-center" style={{ gap: 10, minHeight: 36, fontSize: 14, lineHeight: "20px" }}>
       {icon}
@@ -95,7 +95,7 @@ export function BonusCard({
         <div className="flex items-center" style={{ gap: 14 }}>
           <IconPot label={potCents > 0 ? KEY_CONFIG.terms.quarterlyBonus : `${KEY_CONFIG.terms.quarterlyBonus}, empty`} empty={potCents <= 0} size={52} strokeWidth={1} />
           <span className="flex flex-col" style={{ minWidth: 0 }}>
-            <span className="k-ser k-goldt" style={{ fontSize: amount.length > 8 ? 36 : amount.length > 6 ? 44 : 52, lineHeight: "50px", whiteSpace: "nowrap" }}>
+            <span className="k-ser k-goldt" style={{ fontSize: amount.length > 10 ? 30 : amount.length > 8 ? 36 : amount.length > 6 ? 44 : 52, lineHeight: "50px", whiteSpace: "nowrap" }}>
               {amount}
             </span>
             <span style={{ fontSize: 14, color: "#cfc5b4" }}>in the pot</span>
@@ -139,8 +139,8 @@ export function BonusCard({
           {KEY_CONFIG.terms.quarterlyBonus}
         </div>
         <ul style={{ margin: 0, padding: "6px 0 8px", listStyle: "none" }}>
-          {line(<IconBottle label="Bottles Sold" quiet size={20} />, `Every bottle sold adds ${potRateLabel()} to the pot.`)}
-          {line(<IconPot label="The pot" quiet size={20} />, "Laurel Bath House pays it, on top of what you earn.")}
+          {line(<IconBottle label="Sales" quiet size={20} />, potSaleLine())}
+          {line(<IconPot label="The pot" quiet size={20} />, "It is on top of what you earn.")}
           {line(<IconPodium label="Top sellers" quiet size={20} />, `Top ${topN} sellers split it.`)}
           {line(<IconBanknote label="Pay date" quiet size={20} />, `Pays ${keyDay(paysOn)}.`)}
         </ul>

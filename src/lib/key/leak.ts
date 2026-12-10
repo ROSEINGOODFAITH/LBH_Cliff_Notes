@@ -151,6 +151,17 @@ export function holdReasonLabel(r: HoldReason): string {
   return r.kind === "coupon_site" ? `Came from a coupon site (${r.site})` : `Code spike: ${r.usesToday} code-only uses today (normal is up to ${r.threshold})`;
 }
 
+/**
+ * What the CREATOR sees about their own held sales (David, Dec 2026): a count only, in neutral
+ * words, never an amount or a reason: "1 sale being reviewed" / "2 sales being reviewed".
+ * Null when nothing is held (nothing is shown).
+ */
+export function heldSalesLine(count: number): string | null {
+  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  if (n <= 0) return null;
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "sale" : "sales"} being reviewed`;
+}
+
 /* ---------------------------------------------------------- life of a code */
 
 export interface CodeLife {

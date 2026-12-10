@@ -20,6 +20,7 @@ import { CREDITED, getShipRequests, inviteFromWaitlist, mainLink, memberBottles,
 import { displayLink } from "./vanity";
 import { scentOffered } from "./path";
 import { APP_ORIGIN, fixedAppUrl } from "./canonical-host";
+import { memberRate } from "./rates";
 
 export type KeyWaitlistRow = typeof keyWaitlist.$inferSelect;
 
@@ -248,7 +249,7 @@ export async function sendVipEmail(memberId: string, why: "first_sale" | "team",
     const ship = await getShipRequests(m.id);
     const picked = Boolean(ship.scent && ship.scent.status !== "cancelled");
     const { link, code } = await linkAndCodeOf(m);
-    const msg = buildVipEmail({ why, name: m.name, link, code, scentUrl: !picked && scentOffered(m) ? `${origin}/key/card?open=c-scent#c-scent` : null, homeUrl: `${origin}/key` });
+    const msg = buildVipEmail({ why, name: m.name, link, code, scentUrl: !picked && scentOffered(m) ? `${origin}/key/card?open=c-scent#c-scent` : null, homeUrl: `${origin}/key`, linkRate: memberRate(m, "shopify") });
     const res = await mailer.send({ to: m.email, ...msg });
     return res.sent;
   } catch {

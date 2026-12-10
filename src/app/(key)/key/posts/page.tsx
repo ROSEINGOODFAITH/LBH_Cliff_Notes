@@ -13,6 +13,8 @@ import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
 import { canEndLink, canResumeLink, captionSnippet, mainIsBest, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
 import { listMemberPostRows, memberPostByNumber, memberPostsOverview, type MemberPostRow, type PostSplit, type PostStats } from "@/lib/key/posts-service";
 import { mainLink, type KeyLink } from "@/lib/key/service";
+import { memberHeldSalesCount } from "@/lib/key/sales-service";
+import { heldSalesLine } from "@/lib/key/leak";
 import { resumePostLinkAction } from "./actions";
 import { EndLink } from "./end-link";
 
@@ -190,7 +192,7 @@ function PostRow({ row, word, view, now, open }: { row: MemberPostRow; word: str
             <span className="k-sr"> {KEY_CONFIG.terms.metric},</span>
           </span>
           <span className="p-cash">
-            {formatMoney(stats.cashCents, { whole: true })}
+            {formatMoney(stats.cashCents)}
             <span className="k-sr"> earned</span>
           </span>
         </span>
@@ -331,7 +333,7 @@ function MainRow({ word, link, stats, split, best, now, open }: { word: string; 
             <span className="k-sr"> {KEY_CONFIG.terms.metric},</span>
           </span>
           <span className="p-cash">
-            {formatMoney(stats.cashCents, { whole: true })}
+            {formatMoney(stats.cashCents)}
             <span className="k-sr"> earned</span>
           </span>
         </span>
@@ -378,13 +380,15 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const now = new Date();
-  const [over, lounge, main] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), mainLink(member)]);
+  const [over, lounge, main, held] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), mainLink(member), memberHeldSalesCount(member.id).catch(() => 0)]);
+  /** Their sales held for review: a count only, never an amount. Not in the numbers above until approved. */
+  const heldLine = heldSalesLine(held);
   // No tab asked for: open on Live, or on All when no post is live.
   const view = postsView(sp, over.live.count > 0 ? "live" : "all");
   const [{ rows, more, top }, endedPost] = await Promise.all([listMemberPostRows(member.id, { tab: view.tab, sort: view.sort, limit: view.n, now }), sp.ended ? memberPostByNumber(member.id, sp.ended) : Promise.resolve(null)]);
   const word = member.vanity ?? "";
   const header = view.tab === "live" ? over.header.live : over.header.all;
-  const earned = formatMoney(header.cashCents, { whole: true });
+  const earned = formatMoney(header.cashCents);
   const onPost = sp.on && /^\d{1,5}$/.test(sp.on) ? sp.on : null;
   const hasPosts = over.all.count > 0;
   const mainBest = Boolean(word) && mainIsBest(over.main.stats, top);
@@ -442,6 +446,11 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
               </span>
             </li>
           </ul>
+        )}
+        {heldLine && (
+          <p id="p-held" style={{ margin: "-4px 0 0", fontSize: 12, lineHeight: "16px", color: "#b3a998" }}>
+            {heldLine}
+          </p>
         )}
         {hasPosts && (
           <div className="p-ctl">

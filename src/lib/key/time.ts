@@ -12,10 +12,14 @@
  * there. bonus.ts builds those boundaries from the helpers at the bottom of
  * this file (startOfKeyDay / addDays / daysBetween).
  *
+ * The Back Room's Command Center month (Bottles Sold "this month" and its
+ * per-day chart) is Pacific too (David, Dec 2026): it starts at midnight on
+ * the 1st in Los Angeles (startOfKeyMonth) and each bar is a Pacific day.
+ *
  * What is NOT here: the other money cut-offs (pending hold, code expiry,
- * spike window, monthly mini budget, "this month" totals). Those are still
- * computed in UTC or as plain durations elsewhere. `ruleDay` / `ruleMonth`
- * exist so a UTC-computed calendar date still reads correctly.
+ * spike window, monthly mini budget). Those are still computed in UTC or as
+ * plain durations elsewhere. `ruleDay` / `ruleMonth` exist so a
+ * UTC-computed calendar date still reads correctly.
  *
  * Unit tested in tests/key-time.test.ts.
  */
@@ -45,6 +49,11 @@ export function keyClock(d: Date, timeZone: string = ZONE): string {
 /** "Dec 11, 9:00 AM" */
 export function keyDayTime(d: Date, timeZone: string = ZONE): string {
   return show(d, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, timeZone);
+}
+
+/** "December": the Pacific month a moment falls in (the Command Center's "this month"). */
+export function keyMonth(d: Date, timeZone: string = ZONE): string {
+  return show(d, { month: "long" }, timeZone);
 }
 
 /** "2026-12-06" (the Back Room tables). */
@@ -122,6 +131,11 @@ export function daysBetween(fromIsoDay: string, toIsoDay: string): number {
     return Date.UTC(y, m - 1, d);
   };
   return Math.round((at(toIsoDay) - at(fromIsoDay)) / 86_400_000);
+}
+
+/** The first instant of the Pacific month `d` falls in: midnight on the 1st in Los Angeles. */
+export function startOfKeyMonth(d: Date = new Date(), timeZone: string = ZONE): Date {
+  return startOfKeyDay(`${keyIsoDay(d, timeZone).slice(0, 8)}01`, timeZone);
 }
 
 /** The first instant of a Pacific day: midnight on the wall clock in Los Angeles, daylight saving included. */

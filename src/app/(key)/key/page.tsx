@@ -21,6 +21,8 @@ import { inviteBonusCopy, inviteBonusLabel, inviteBonusLine, inviteOfferLive } f
 import { PausedNote, TrialLine, VipBanner } from "@/components/key/filter-parts";
 import { scentOffered } from "@/lib/key/path";
 import { daysLeftForVip, dollars, showVipCelebration, trialShopUrl } from "@/lib/key/filter";
+import { memberHeldSalesCount } from "@/lib/key/sales-service";
+import { heldSalesLine } from "@/lib/key/leak";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +35,7 @@ export default async function KeyHome() {
   const now = new Date();
   const q = quarterOf(now);
   const isTrial = member.vip === false && Boolean(member.trialCode);
-  const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds] = await Promise.all([
+  const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds, held] = await Promise.all([
     memberBottleSplit(member.id, q.start, q.end),
     memberBottles(member.id),
     memberEarnings(member.id, now),
@@ -44,7 +46,10 @@ export default async function KeyHome() {
     listMemberPosts(member.id),
     mainLink(member),
     isTrial ? trialCodeEndsAt(member).catch(() => null) : Promise.resolve(null),
+    memberHeldSalesCount(member.id).catch(() => 0),
   ]);
+  /** Their sales held for review: a count only, never an amount ("1 sale being reviewed"). Null when none. */
+  const heldLine = heldSalesLine(held);
   /** Days left in a trial member's 30 days (a fresh 30 after an un-pause; 0 once over, or not a trial member). */
   const trialDaysLeft = !member.vip && member.trialStartedAt ? daysLeftForVip(member, now) : 0;
   /** "You made it": for celebrateDays after joining the VIP List, with "Pick your free scent" until a scent is picked. */
@@ -124,11 +129,16 @@ export default async function KeyHome() {
           metric={KEY_CONFIG.terms.metric}
           periods={!starting}
           bottles={count(split.bottles)}
-          earned={formatMoney(earnings.totalCents, { whole: true })}
-          onTheWay={onTheWay > 0 ? formatMoney(onTheWay, { whole: true }) : null}
+          earned={formatMoney(earnings.totalCents)}
+          onTheWay={onTheWay > 0 ? formatMoney(onTheWay) : null}
           bottleRows={bottleRows}
           earnedRows={earnedRows}
         />
+        {heldLine && (
+          <p id="h-held" style={{ margin: "-6px 0 0", fontSize: 12, lineHeight: "16px", color: "#b3a998" }}>
+            {heldLine}
+          </p>
+        )}
         {!starting && <QuickActions link={link} keys={member.keysAvailable} inviteBonus={inviteBonus} receipt={receipt} invitePaused={member.status === "paused"} />}
       </section>
       {/* A brand-new member sells first: no big invite banner up here (their one invite prompt sits under the brief). */}

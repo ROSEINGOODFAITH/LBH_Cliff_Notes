@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { potRateLabel, type PotStanding } from "@/lib/key/bonus";
+import { potRateLabel, potSaleLine, type PotStanding } from "@/lib/key/bonus";
 import { keyDay, startOfKeyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 
@@ -146,10 +146,12 @@ export function PotArt({ level, width = 216, id = "pot" }: { level: number; widt
 
 /**
  * The hero: the live amount, "in the pot", and the pot itself. The whole
- * thing is the page heading, so a screen reader hears "$1,420 in the pot".
+ * thing is the page heading, so a screen reader hears "$1,420.35 in the pot".
  */
 export function PotHero({ potCents, level }: { potCents: number; level: number }) {
   const empty = potCents <= 0;
+  // Exact to the cent ("$1,420.35"), so a long amount steps down to stay on one line on a phone.
+  const amount = formatMoney(Math.max(0, potCents));
   return (
     <div className="flex flex-col items-center" style={{ gap: 0, textAlign: "center" }}>
       <span className="flex items-center" style={{ gap: 6 }}>
@@ -157,8 +159,8 @@ export function PotHero({ potCents, level }: { potCents: number; level: number }
         <span className="k-cap k-cap-b k-goldt">{KEY_CONFIG.terms.quarterlyBonus}</span>
       </span>
       <h1 className="flex flex-col items-center" style={{ margin: "6px 0 0", fontWeight: 400 }}>
-        <span className="k-ser k-goldt" style={{ fontSize: 84, lineHeight: "84px", fontVariantNumeric: "lining-nums" }}>
-          {formatMoney(Math.max(0, potCents), { whole: true })}
+        <span className="k-ser k-goldt" style={{ fontSize: amount.length > 10 ? 52 : amount.length > 7 ? 64 : 84, lineHeight: "84px", fontVariantNumeric: "lining-nums", whiteSpace: "nowrap" }}>
+          {amount}
         </span>
         <span className="k-ser k-it" style={{ fontSize: 26, lineHeight: "28px", color: "#f2e8d5" }}>
           in the pot
@@ -168,7 +170,7 @@ export function PotHero({ potCents, level }: { potCents: number; level: number }
         <PotArt level={level} />
       </div>
       <p style={{ margin: "12px 0 0", fontSize: 15, lineHeight: "21px", color: "#f2e8d5", textWrap: "balance" }}>
-        Laurel Bath House adds <b className="k-goldt">{potRateLabel()}</b> of every army sale.
+        Laurel Bath House adds <b className="k-goldt">{potRateLabel()}</b> of every sale to the pot.
         <br />
         On top of what you earn.
       </p>
@@ -239,7 +241,7 @@ const potPct = potRateLabel();
 /** The whole explanation: three icons, a few words each. */
 export function PotSteps() {
   const steps: Array<[ReactNode, string]> = [
-    [<IconBottleIn key="a" />, `Every bottle sold adds ${potPct} to the pot`],
+    [<IconBottleIn key="a" />, `${potPct} of every sale goes in the pot`],
     [<IconLaurel key="b" />, "Laurel Bath House funds it"],
     [<IconPodium key="c" />, `Top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it`],
   ];
@@ -338,7 +340,7 @@ export function PotStatus({ standing }: { standing: PotStanding }) {
       </div>
       <div className="flex flex-col items-end" style={{ flexShrink: 0, gap: 0 }}>
         <span className="k-ser k-goldt" style={{ fontSize: 34, lineHeight: "36px", whiteSpace: "nowrap" }}>
-          {formatMoney(standing.estimateCents, { whole: true })}
+          {formatMoney(standing.estimateCents)}
         </span>
         <span className="k-cap" style={{ color: "#cfc5b4", letterSpacing: ".14em" }}>
           Estimate
@@ -354,7 +356,7 @@ export function PotStatus({ standing }: { standing: PotStanding }) {
 export function HowPotWorks({ paysOn, lastDay }: { paysOn: Date; lastDay: string }) {
   const c = KEY_CONFIG.quarterlyBonus;
   const points = [
-    `Laurel Bath House adds ${potPct} of every sale the army makes to the pot. It is on top of what you earn on your own sales. Nothing comes out of your commission.`,
+    `${potSaleLine()} It is on top of what you earn on your own sales. Nothing comes out of your commission.`,
     `The quarter ends ${keyDay(startOfKeyDay(lastDay))} at midnight Pacific. Then the top ${c.topN} sellers split the pot. The more ${KEY_CONFIG.terms.metric} you have, the bigger your share.`,
     `You need at least ${plural(c.minBottlesToShare, "bottle")} sold this quarter to be in.`,
     `It pays ${keyDay(paysOn)}, after Laurel Bath House signs off.`,

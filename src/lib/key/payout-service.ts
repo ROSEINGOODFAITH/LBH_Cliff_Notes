@@ -18,11 +18,14 @@ import { formatMoney, isPending, payableNow, settleMemberPayout, storeCreditValu
 import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdown, potFillLevel, potStanding, previousQuarter, quarterOf, rankSellers, splitTopSellers, type BonusAllocation, type PotBreakdown, type PotStanding, type Quarter, type SellerBottles } from "./bonus";
 import { bigWinLedger, bigWinStatus } from "./bigwin";
 import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
-import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, monthStart, n, waitlistCount } from "./service";
-import { keyDay, keyIsoDay, pacificTime } from "./time";
+import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, n, waitlistCount } from "./service";
+import { keyDay, keyIsoDay, pacificTime, startOfKeyMonth } from "./time";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
 import { scheduleBonusResults } from "./lounge-service";
 import { INVITE_BONUS_KIND, isLegacyCreditBonus } from "./invite-bonus";
+
+/** The business time zone as a SQL literal (from config, checked, never user input): Command Center days are Pacific days. */
+const KEY_ZONE = /^[A-Za-z_]+(?:\/[A-Za-z_+-]+)*$/.test(KEY_CONFIG.timeZone) ? KEY_CONFIG.timeZone : "America/Los_Angeles";
 
 export type KeyBonusPool = typeof keyBonusPools.$inferSelect;
 
@@ -493,11 +496,17 @@ export async function bigWinAdmin() {
 
 /* ========================================================== admin stats */
 
+/**
+ * The Command Center. "This month" (the Bottles Sold total and its per-day chart) is the PACIFIC
+ * month (David, Dec 2026): from midnight on the 1st in Los Angeles, and each chart day is a Pacific
+ * day, so a 6pm sale in Los Angeles on Dec 31 is December's, not January's.
+ */
 export async function commandCenter(now = new Date()) {
   const q = quarterOf(now);
+  const monthFrom = startOfKeyMonth(now);
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
   const [month, week, quarter, members, waiting, held, receipts, preview, daily, [joinedWeek]] = await Promise.all([
-    armyTotals({ from: monthStart(now) }),
+    armyTotals({ from: monthFrom }),
     armyTotals({ from: weekAgo }),
     armyTotals({ from: q.start, to: q.end }),
     activeMemberCount(),
@@ -506,9 +515,9 @@ export async function commandCenter(now = new Date()) {
     pendingReceiptCount(),
     payoutPreview(now),
     db
-      .select({ day: sql<string>`to_char(${keyAttributedOrders.orderedAt} at time zone 'UTC', 'YYYY-MM-DD')`, b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` })
+      .select({ day: sql<string>`to_char(${keyAttributedOrders.orderedAt} at time zone ${sql.raw(`'${KEY_ZONE}'`)}, 'YYYY-MM-DD')`, b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` })
       .from(keyAttributedOrders)
-      .where(and(eq(keyAttributedOrders.status, "credited"), gte(keyAttributedOrders.orderedAt, monthStart(now))))
+      .where(and(eq(keyAttributedOrders.status, "credited"), gte(keyAttributedOrders.orderedAt, monthFrom)))
       .groupBy(sql`1`)
       .orderBy(sql`1`),
     db.select({ c: sql<number>`count(*)` }).from(keyMembers).where(and(eq(keyMembers.status, "active"), gte(keyMembers.joinedAt, weekAgo))),
@@ -516,6 +525,8 @@ export async function commandCenter(now = new Date()) {
   return {
     now,
     q,
+    /** The Pacific month the totals cover: its first instant (label it with keyMonth). */
+    monthFrom,
     month,
     week,
     quarter,

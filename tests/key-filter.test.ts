@@ -36,6 +36,7 @@ import {
   usedOwnTrialCode,
   variantNumber,
   vipWindow,
+  withRate,
 } from "../src/lib/key/filter";
 import { mockShopify, mockShopifyLog, trialDiscountCreateRequest } from "../src/lib/key/adapters";
 import { pathState } from "../src/lib/key/path";
@@ -153,7 +154,8 @@ test("trial copy: step 3 does not say they are already on the VIP List; less '15
   assert.equal(t.step3Line, "Then you join the VIP List \u2014 every future drop sent to you free.");
   assert.doesNotMatch(t.step3Line, /you're on the VIP List/i);
   assert.equal(t.accountLine, "Your own link and code to share.");
-  assert.match(t.accountButton, /earn 15%/, "15% stays in the step 2 button");
+  assert.match(t.accountButton, /earn \{rate\}/, "the step 2 button names the rate, filled in from config");
+  assert.equal(withRate(t.accountButton), "Get your commission link and code: earn 15%", "before an account exists: the standard rate");
   const mail = buildTrialEmail({ code: "TRIAL-ABCDEF", shopUrl: null, accountUrl: "https://a.example/key/i/t", trialUrl: "https://a.example/key/apply?done=trial&t=t", codeEndsAt: null });
   for (const v of [mail.text, mail.html]) {
     assert.ok(v.includes("Make a sale within 30 days".toUpperCase()) || v.includes("Make a sale within 30 days"));

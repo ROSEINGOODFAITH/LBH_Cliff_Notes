@@ -282,6 +282,18 @@ export async function heldSalesCount(): Promise<number> {
 }
 
 /**
+ * How many of ONE member's sales are held for review right now (every hold reason; refund
+ * adjustments are not sales). The creator sees this count only, never an amount: see heldSalesLine.
+ */
+export async function memberHeldSalesCount(memberId: string): Promise<number> {
+  const [row] = await db
+    .select({ c: sql<number>`count(*)` })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.memberId, memberId), eq(keyAttributedOrders.status, "held"), ne(keyAttributedOrders.source, "adjustment")));
+  return n(row?.c);
+}
+
+/**
  * Admin decision on a held sale: approve → credit, reject → no credit. Any
  * refund adjustments held with the sale are released or thrown away with it.
  * Approving a sale held because the member was paused also un-pauses them

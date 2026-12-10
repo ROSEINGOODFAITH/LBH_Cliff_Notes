@@ -18,6 +18,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { KEY_CONFIG } from "./config";
+import { rateLabel } from "./rates";
 
 const DAY = 86_400_000;
 
@@ -379,6 +380,18 @@ export function notNowMessage(r: { kind: string; email: string | null; emailed?:
   }
 }
 
+/* ------------------------------------------------------- rates in emails */
+
+/**
+ * Fill {rate} in an email or screen line with a link and code rate ("35%"). An email to a member
+ * passes THEIR rate (memberRate: their own rate, else the standard one); anything sent before an
+ * account exists (the trial email, the trial screen) uses the standard rate, KEY_CONFIG.commissionRate.
+ */
+export function withRate(text: string, rate: number | null | undefined = KEY_CONFIG.commissionRate): string {
+  const r = typeof rate === "number" && Number.isFinite(rate) && rate >= 0 ? rate : KEY_CONFIG.commissionRate;
+  return text.replace(/\{rate\}/g, rateLabel(r));
+}
+
 /* ------------------------------------------------------- the trial email */
 
 /** "Saturday, January 9", on the House's clock. */
@@ -390,12 +403,13 @@ function longDay(d: Date): string {
  * The trial email (Dec 9 2026): the same three steps as the trial screen, with real buttons.
  *  1. Order your bottle: the code (shown once), "Pick your bottle — save $39" → the trial screen's
  *     scent picker (trialUrl), and a small "Or browse all bottles" link (the shop, code applied).
- *  2. Start selling: "Get your commission link and code: earn 15%" → their account link.
+ *  2. Start selling: "Get your commission link and code: earn 15%" (the standard rate: no account
+ *     exists yet, so no own rate either) → their account link.
  *  3. Make a sale within 30 days: then the VIP List.
  * Inline styles and tables only (Gmail, iPhone Mail); the plain-text version says the same.
  */
 export function buildTrialEmail(args: { code: string | null; shopUrl: string | null; accountUrl: string; trialUrl: string; codeEndsAt: Date | null; codeRetry?: boolean; intro?: string | null }): { subject: string; text: string; html: string } {
-  const t = KEY_CONFIG.apply.trial;
+  const t = { ...KEY_CONFIG.apply.trial, accountButton: withRate(KEY_CONFIG.apply.trial.accountButton) };
   // One extra opening line before the steps (the Back Room's "Not now": KEY_CONFIG.apply.trial.notNowLine).
   const intro = (args.intro ?? "").trim();
   const until = args.code && args.codeEndsAt ? ` (works once, for this email, until ${longDay(args.codeEndsAt)})` : "";
@@ -535,10 +549,12 @@ function linkAndCode(link: string | null, code: string | null): string {
  * `why` = first_sale (their first sale did it) or team (added in the Back Room: no "You made it").
  * `scentUrl` = where the free scent is picked, or null when there is nothing to pick (already picked).
  * `link` = laurelbathhouse.com/word (no https), `code` = their main code; either may be missing.
+ * `linkRate` = the member's link and code rate (memberRate), so a member on their own rate reads it.
  */
-export function buildVipEmail(args: { why: "first_sale" | "team"; name?: string | null; link: string | null; code: string | null; scentUrl: string | null; homeUrl: string }): { subject: string; text: string; html: string } {
+export function buildVipEmail(args: { why: "first_sale" | "team"; name?: string | null; link: string | null; code: string | null; scentUrl: string | null; homeUrl: string; linkRate?: number | null }): { subject: string; text: string; html: string } {
   const v = KEY_CONFIG.vip;
-  const e = v.email;
+  // "Your link and code still earn 35% on every sale": the member's own link rate (standard when not given).
+  const e = { ...v.email, shareLine: withRate(v.email.shareLine, args.linkRate) };
   const first = args.why === "first_sale";
   const hi = (args.name ?? "").trim().split(/\s+/)[0];
   const subject = first ? e.subjectFirstSale : e.subjectTeam;

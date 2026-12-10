@@ -227,6 +227,15 @@ export function potRateLabel(rate: number = KEY_CONFIG.quarterlyBonus.potRateOfA
   return `${Math.round(rate * 1000) / 10}%`;
 }
 
+/**
+ * The one sentence that says what goes into the pot (David, Dec 2026): "Laurel Bath House adds 5% of
+ * every sale to the pot." Every screen and email words the pot as a share of every SALE, never
+ * "every bottle sold adds 5%" (the pot is built on sales dollars, not bottles).
+ */
+export function potSaleLine(rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): string {
+  return `Laurel Bath House adds ${potRateLabel(rate)} of every sale to the pot.`;
+}
+
 /** @deprecated The pot is no longer suggested, it is built: use potFromSalesCents. Kept so older callers still work. */
 export function suggestedPoolCents(armyNetCents: number, rate: number = KEY_CONFIG.quarterlyBonus.potRateOfArmySales): number {
   return potFromSalesCents(armyNetCents, rate);

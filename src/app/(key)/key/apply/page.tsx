@@ -6,7 +6,7 @@ import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/compone
 import { IconBanknote, IconBottle, IconClock, IconMail, IconVideo, KeyIconDefs } from "@/components/key/key-icons";
 import { LongTermBlock, MemberBenefits } from "@/components/key/filter-parts";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { dollars, replyLine, trialBuyOptions, trialCodeMissingLine, trialLinkView, trialShopUrl } from "@/lib/key/filter";
+import { dollars, replyLine, trialBuyOptions, trialCodeMissingLine, trialLinkView, trialShopUrl, withRate } from "@/lib/key/filter";
 import { trialLinkByToken } from "@/lib/key/filter-service";
 import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
@@ -348,7 +348,7 @@ function TrialScreen({ code, token }: { code: string | null; token: string }) {
             <TrialStepHead n={2} title={t.step2} />
             <Link href={`/key/i/${token}`} className="k-pill t-pill-wrap">
               {/* "Get your commission link and code: earn 15%" breaks after the colon on a phone. */}
-              {t.accountButton.split(/(?<=:) /).map((part, i) => (
+              {withRate(t.accountButton).split(/(?<=:) /).map((part, i) => (
                 <span key={i} className="block">
                   {part}
                 </span>

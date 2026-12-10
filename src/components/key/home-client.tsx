@@ -64,7 +64,9 @@ function numSize(text: string): { fontSize: number; lineHeight: string } {
   const len = text.length;
   if (len <= 4) return { fontSize: 54, lineHeight: "54px" };
   if (len <= 6) return { fontSize: 42, lineHeight: "54px" };
-  return { fontSize: 32, lineHeight: "54px" };
+  if (len <= 9) return { fontSize: 32, lineHeight: "54px" };
+  // "$12,345.67": money shows exact cents, so the longest amounts step down once more.
+  return { fontSize: 26, lineHeight: "54px" };
 }
 
 /**

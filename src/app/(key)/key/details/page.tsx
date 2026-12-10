@@ -86,7 +86,7 @@ export default async function DetailsPage() {
           </Row>
           <Row title={`The pot · ${c.terms.quarterlyBonus}`}>
             <span>
-              <b>Laurel Bath House adds {potRateLabel()}</b> of every sale the army makes to the pot.
+              <b>Laurel Bath House adds {potRateLabel()}</b> of every sale to the pot.
             </span>
             <span>
               That is <b>on top of</b> the {rateLabel(mine.link)} you earn. Nothing comes out of your commission.

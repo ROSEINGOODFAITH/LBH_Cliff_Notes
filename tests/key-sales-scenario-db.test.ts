@@ -295,7 +295,7 @@ test("2 · three orders from new customers through the post link: Bottles 3, Ear
   assert.equal(v.split.bottles, 3, "Bottles · this quarter");
   assert.deepEqual([v.split.linkBottles, v.split.receiptBottles, v.lifetime], [3, 0, 3]);
   assert.equal(v.earnings.totalCents, 3_159, "Earned · all time");
-  assert.equal(money.formatMoney(v.earnings.totalCents, { whole: true }), "$32", "the tile rounds to whole dollars");
+  assert.equal(money.formatMoney(v.earnings.totalCents), "$31.59", "the tile shows the exact amount, to the cent");
   assert.equal(v.earnings.pendingCents, 3_159, "all three are inside the 3-day check");
   assert.equal(v.earnings.payableCents, 0);
   assert.equal(v.onTheWay, 3_159);

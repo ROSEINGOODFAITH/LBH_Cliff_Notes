@@ -508,7 +508,8 @@ export const KEY_CONFIG = {
       saveBadge: "Save",
       codeLine: "Your discount is applied at checkout.",
       browseLink: "Or browse all bottles",
-      accountButton: "Get your commission link and code: earn 15%",
+      /** {rate} = the link and code rate (KEY_CONFIG.commissionRate: before an account exists, everyone is on the standard rate). */
+      accountButton: "Get your commission link and code: earn {rate}",
       accountLine: "Your own link and code to share.",
       /**
        * The trial code could not be made in Shopify. Nothing retries it on its own today (the
@@ -608,7 +609,8 @@ export const KEY_CONFIG = {
       dropsLine: "You're on the VIP List: every future drop, sent to you free.",
       scentLine: "Your free scent is ready to pick.",
       shareTitle: "Keep sharing",
-      shareLine: "Your link and code still earn 15% on every sale.",
+      /** {rate} = THIS member's link and code rate (their own rate when the team set one, else the standard rate). */
+      shareLine: "Your link and code still earn {rate} on every sale.",
       homeButton: "Open The Key",
     },
   },
