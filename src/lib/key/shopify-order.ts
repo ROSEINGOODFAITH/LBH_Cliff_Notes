@@ -46,6 +46,8 @@ export interface ShopifyOrderPayload {
   name?: string;
   test?: boolean;
   cancelled_at?: string | null;
+  /** paid | pending | authorized | partially_paid | voided | refunded | partially_refunded | … (absent in some test payloads). */
+  financial_status?: string | null;
   admin_graphql_api_id?: string;
   /**
    * Read only to compare the buyer with the credited creator and their inviter (see buyerOf), and to tell
@@ -95,6 +97,16 @@ function lineSubtotalCents(li: ShopifyLineItem): number {
   const gross = toCents(li.price) * Math.max(0, li.quantity || 0);
   const off = li.discount_allocations?.length ? li.discount_allocations.reduce((s, d) => s + toCents(d.amount), 0) : toCents(li.total_discount);
   return Math.max(0, gross - off);
+}
+
+/**
+ * Not paid (yet): an orders/create webhook for an order still waiting on its payment (pending, authorized,
+ * partially paid, voided, expired). It is not a sale until it is paid; orders/paid brings it back then.
+ * No status on the payload = trust the topic (orders/paid is only sent for paid orders).
+ */
+export function orderNotPaidYet(order: Pick<ShopifyOrderPayload, "financial_status">): boolean {
+  const s = (order.financial_status ?? "").trim().toLowerCase();
+  return s !== "" && s !== "paid" && s !== "partially_refunded" && s !== "refunded";
 }
 
 /** True when every line is a gift card: buying gift cards is not a sale (the later order paid with one is). */

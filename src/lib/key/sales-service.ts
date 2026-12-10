@@ -14,7 +14,7 @@ import { addressKey, judgeReceipt, miniBudget, miniRoute, personKey, receiptDedu
 import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
 import { buildMiniClaimEmail, buildReceiptRejectedEmail } from "./receipt-emails";
 import { slugFor } from "./vanity";
-import { bottlesInOrder, buyerOf, extractAttribution, isGiftCardOnlyOrder, orderNetCents, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
+import { bottlesInOrder, buyerOf, extractAttribution, isGiftCardOnlyOrder, orderNetCents, orderNotPaidYet, refundTotals, type ShopifyOrderPayload, type ShopifyRefundPayload } from "./shopify-order";
 import { buyerFlags, newCustomerFromLookup, newCustomerFromPayload, type Person } from "./invite-bonus";
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
@@ -129,6 +129,8 @@ export async function newCustomerOfOrder(order: ShopifyOrderPayload, ask: boolea
 
 export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise<{ status: "recorded" | "held" | "duplicate" | "unattributed" | "ignored"; memberId?: string }> {
   if (order.test || order.cancelled_at) return { status: "ignored" };
+  // orders/create for an order still waiting on its payment is not a sale (it would stay credited if it is never paid).
+  if (orderNotPaidYet(order)) return { status: "ignored" };
   // Gift cards never earn (David, Dec 8 2026): an order of only gift cards is not a sale for anyone.
   if (isGiftCardOnlyOrder(order)) return { status: "ignored" };
   // A trial code on the order: that one-time code is spent, so Home stops offering it. Never holds up the sale.

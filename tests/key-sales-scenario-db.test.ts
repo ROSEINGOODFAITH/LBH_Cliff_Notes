@@ -320,6 +320,12 @@ test("3 · duplicate deliveries (orders/create and orders/paid, Shopify retries)
   for (const topic of ["orders/create", "orders/paid", "orders/paid"]) assert.equal((await webhook(topic, shopOrder(810001, at(0), { ref: "remy/1", code: "REMY1" }))).status, "duplicate");
   const after = await screens(remyId, at(2));
   assert.deepEqual([after.lifetime, after.earnings.totalCents, after.pot.potCents], [before.lifetime, before.earnings.totalCents, before.pot.potCents]);
+  // An order still waiting on its payment (orders/create, pending) is not a sale yet; orders/paid credits it once.
+  const pendingPay = { ...shopOrder(810099, at(2), { ref: "remy/1", code: "REMY1" }), financial_status: "pending" };
+  assert.equal((await webhook("orders/create", pendingPay)).status, "ignored");
+  assert.equal((await screens(remyId, at(2))).lifetime, before.lifetime);
+  assert.equal((await webhook("orders/create", { ...pendingPay, financial_status: "voided", cancelled_at: at(3).toISOString() })).status, "ignored");
+  assert.equal((await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, "810099"))).length, 0, "a never-paid order never earns");
   // The Lounge sale shout-out only went out three times (one per real sale).
   const lounge = await db.select().from(s.keyLoungePosts).where(eq(s.keyLoungePosts.memberId, remyId));
   assert.ok(lounge.length <= 3);
