@@ -302,8 +302,8 @@ function BotChecks() {
     <>
       <div aria-hidden="true" style={{ position: "absolute", left: -10_000, top: "auto", width: 1, height: 1, overflow: "hidden" }}>
         <label>
-          Website
-          <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" defaultValue="" />
+          Leave blank
+          <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" data-1p-ignore data-lpignore="true" defaultValue="" />
         </label>
       </div>
       <input type="hidden" name={STAMP_FIELD} value={signFormStamp(Date.now(), formSecret())} />

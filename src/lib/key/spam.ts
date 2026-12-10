@@ -5,7 +5,7 @@
  * Bots were filling /key/apply overnight (gibberish handles, strangers' emails, dotted-Gmail tricks,
  * 0 proofs) and each one got a real $39 trial code and a trial email from the owner's Gmail.
  * Layered, cheap, server side, no third party needed:
- *  a. honeypot  — a hidden "website" field people never see. Any value = a bot: pretend success, store nothing.
+ *  a. honeypot  — a hidden field (odd name so phone autofill never fills it) people never see. Any value = a bot: pretend success, store nothing.
  *  b. fill time — a signed timestamp in the form. Sent < 4 s after the page was made, missing, forged or
  *                 older than 24 h = suspicious.
  *  c. rate      — per IP (hashed, never stored raw) and per email: more than 3 applications an hour from one IP,
@@ -18,7 +18,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 /** The hidden honeypot field. A plausible name, so form-filling bots fill it. */
-export const HONEYPOT_FIELD = "website";
+export const HONEYPOT_FIELD = "kx_hp_note";
 /** The signed "page made at" stamp. */
 export const STAMP_FIELD = "formStamp";
 /** The field Cloudflare's widget adds to the form by itself. */
