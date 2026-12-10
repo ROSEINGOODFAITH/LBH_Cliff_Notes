@@ -295,7 +295,8 @@ export async function pickScentAction(fd: FormData) {
   if (!scent) await back("scent");
   if (!shipToComplete(shipTo)) await back("scentaddress");
   const res = await requestScent(member, scent, shipTo, "card");
-  if (!res.ok) await back(res.reason === "scent" ? "scent" : res.reason === "picked" ? "scentpicked" : res.reason === "not_offered" ? "scentnew" : "scentaddress");
+  // Not offered: a trial member is told the scent unlocks with their first sale (not "for new members").
+  if (!res.ok) await back(res.reason === "scent" ? "scent" : res.reason === "picked" ? "scentpicked" : res.reason === "not_offered" ? (member.vip === false ? "scentvip" : "scentnew") : "scentaddress");
   await updateMember(member.id, { shipTo });
   (await cookies()).delete(SHIP_DRAFT_COOKIE);
   revalidatePath("/key/card");

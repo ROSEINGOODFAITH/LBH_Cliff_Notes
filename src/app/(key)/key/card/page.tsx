@@ -36,10 +36,11 @@ const ERR: Record<string, string> = {
   scentaddress: "We need a street, city and ZIP to send your scent.",
   scentpicked: "Your scent is already picked.",
   scentnew: "The free scent is for new members.",
+  scentvip: `${KEY_CONFIG.vip.locked}.`,
 };
 
 /** Which row an error belongs to, so it opens with the message showing. */
-const ERR_ROW: Record<string, string> = { paypal: "c-pay", venmo: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent", scentpicked: "c-scent", scentnew: "c-scent" };
+const ERR_ROW: Record<string, string> = { paypal: "c-pay", venmo: "c-pay", handle: "c-handles", address: "ship", boxaddress: "c-box", boxlocked: "c-box", scent: "c-scent", scentaddress: "c-scent", scentpicked: "c-scent", scentnew: "c-scent", scentvip: "c-scent" };
 
 /** ok = gold check, fix = "Fix" badge (hoisted to the top), add = a badge ("Add" unless the row names its own, like "Pick" or "Claim"), none = nothing to do. */
 type RowState = "ok" | "fix" | "add" | "none";
