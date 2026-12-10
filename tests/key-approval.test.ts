@@ -100,7 +100,7 @@ test("approval email: benefits first, the link once in the text and once in the 
     // What the Key opens, in order, right after "You're approved" and before the button: the money, the three stops of the path, the pot, The Big Win.
     const lines = [
       "Get paid on every bottle you sell: 15% through your link, 25% on Ulta receipts.",
-      "Pick your scent, on the House: we send it.",
+      "Pick your scent, on the House: we send a 50ml bottle.",
       `Sell ${UNLOCK} bottles: your VIP Ulta box unlocks.`,
       "$200 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
       `The pot: Laurel Bath House adds 5% of every sale, and every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,

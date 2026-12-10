@@ -92,7 +92,7 @@ export function approvalEmailBenefits(own?: Parameters<typeof approvalEmailFigur
   const bottles = `${f.unlockBottles} ${f.unlockBottles === 1 ? "bottle" : "bottles"}`;
   return [
     ["Get paid on every bottle you sell:", `${f.linkRate} through your link, ${f.ultaRate} on Ulta receipts.`],
-    ["Pick your scent, on the House:", "we send it."],
+    ["Pick your scent, on the House:", "we send a 50ml bottle."],
     [`Sell ${bottles}:`, `your ${KEY_CONFIG.path.vipBoxName} unlocks.`],
     [`${f.videoBonus} per approved video`, `filmed inside ${KEY_CONFIG.inStoreVideo.selectStores}. Only approved videos are paid.`],
     ["The pot:", `Laurel Bath House adds ${f.potRate} of every sale, and every quarter the top ${f.topN} sellers split it.`],
