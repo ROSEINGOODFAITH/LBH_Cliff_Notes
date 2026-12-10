@@ -382,9 +382,11 @@ test("6 · a refund drops Remy back to 4 before the box is claimed: locked again
   // The server agrees: claiming now is refused.
   signedIn = { userId: "t_remy", email: "remy@example.com", emailVerified: true, name: "Remy Ortiz" };
   assert.equal(await wentTo(actions.claimVipBoxAction(form({ back: "card" }))), "/key/card?err=boxlocked#c-box");
-  // Post 1 shows 2 bottles now (3 sold, 1 refunded), net of the refund.
+  // Post 1 shows 2 bottles now (3 sold, 1 refunded), net of the refund, and 2 orders (a refunded order is not an order any more).
   const p1 = await svc.postStats((await svc.currentPost(remyId))!.id);
-  assert.deepEqual([p1.bottles, p1.cashCents], [2, 2_106]);
+  assert.deepEqual([p1.ordered, p1.bottles, p1.cashCents], [2, 2, 2_106]);
+  const listed = await posts.listMemberPostRows(remyId, { tab: "all", sort: "best", now: at(4) });
+  assert.deepEqual([listed.rows[0].stats.ordered, listed.rows[0].stats.bottles], [2, 2], "Posts shows what Submit shows");
 });
 
 test("7 · a 2-bottle order unlocks the box again; claimed; a partial refund (1 of 2) takes back half, and the claimed box stays", { skip }, async () => {
@@ -408,6 +410,9 @@ test("7 · a 2-bottle order unlocks the box again; claimed; a partial refund (1 
   assert.equal(v.lifetime, 4);
   assert.equal(v.earnings.totalCents, 4_212 + 1_950 - 1_053);
   assert.equal(v.path.box.state, "on_its_way", "a claimed box is never taken back");
+  // Submit's tracker for post 1: the 2-bottle order was refunded in full, so it is not counted as ordered.
+  const p1 = await svc.postStats((await svc.currentPost(remyId))!.id);
+  assert.deepEqual([p1.ordered, p1.bottles, p1.cashCents], [2, 2, 2_106]);
 });
 
 test("8 · a code-only order from a coupon site is HELD: counts nowhere for the creator; the Back Room shows it; approving credits it once", { skip }, async () => {

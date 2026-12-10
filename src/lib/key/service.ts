@@ -434,10 +434,19 @@ export async function savePostUrl(memberId: string, postId: string, platform: "t
   return post ?? null;
 }
 
+/**
+ * 1 for a credited Shopify order that still counts after its refunds (some bottle or some money is left), else 0.
+ * "Ordered" on Submit and Posts counts these, so an order refunded in full stops counting, the same as its bottles.
+ */
+export const ORDER_STILL_COUNTS = sql<number>`case when ${keyAttributedOrders.source} = 'shopify' and (
+  ${keyAttributedOrders.bottles} + coalesce((select sum(r.bottles) from key_attributed_orders r where r.source = 'adjustment' and r.status = 'credited' and r.shopify_order_id = ${keyAttributedOrders.shopifyOrderId}), 0) > 0
+  or ${keyAttributedOrders.netCents} + coalesce((select sum(r.net_cents) from key_attributed_orders r where r.source = 'adjustment' and r.status = 'credited' and r.shopify_order_id = ${keyAttributedOrders.shopifyOrderId}), 0) > 0
+) then 1 else 0 end`;
+
 export async function postStats(postId: string) {
   const [row] = await db
     .select({
-      ordered: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'shopify' then 1 else 0 end), 0)`,
+      ordered: sql<number>`coalesce(sum(${ORDER_STILL_COUNTS}), 0)`,
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
       bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,

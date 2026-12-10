@@ -31,7 +31,7 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyInstoreVideos, keyLinks, keyPayouts, keyPosts } from "@/db/schema";
 import { keyShopify } from "./adapters";
 import { IN_STORE_SOURCE } from "./instore";
-import { bonusClawbacks, CREDITED, n, postStats, switchOffLink, type KeyLink, type KeyPost } from "./service";
+import { bonusClawbacks, CREDITED, n, ORDER_STILL_COUNTS, postStats, switchOffLink, type KeyLink, type KeyPost } from "./service";
 import { canEndLink, canResumeLink, ENDED_BY_MEMBER, POSTS_PAGE_SIZE, postLinkState, postsHeader, type PostsSort, type PostsTab, type SalesTotals } from "./posts";
 
 /**
@@ -81,7 +81,7 @@ function ledgerSums() {
   const o = keyAttributedOrders;
   return {
     entries: sql<number>`count(*)`.as("entries"),
-    ordered: sql<number>`coalesce(sum(case when ${o.source} = 'shopify' then 1 else 0 end), 0)`.as("ordered"),
+    ordered: sql<number>`coalesce(sum(${ORDER_STILL_COUNTS}), 0)`.as("ordered"),
     receipts: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then 1 else 0 end), 0)`.as("receipts"),
     bottles: sql<number>`coalesce(sum(${o.bottles}), 0)`.as("bottles"),
     cash: sql<number>`coalesce(sum(${o.commissionCents}), 0)`.as("cash"),
