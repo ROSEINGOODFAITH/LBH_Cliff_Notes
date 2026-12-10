@@ -410,11 +410,11 @@ test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and
   const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
   assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3, vipLocked: false });
   assert.equal(boxCount(fresh.box), "0 of 5");
-  assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "approved videos only" });
+  assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "shot inside an Ulta" });
 
   const two = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "requested" }, box: null, lifetimeBottles: 2 });
   assert.deepEqual(two.box, { state: "locked", bottles: 2, goal: 5, progress: 0.4 });
-  assert.deepEqual(pathStatusWords(two), { scent: "Cannoli · on its way", box: "2 of 5", video: "approved videos only" });
+  assert.deepEqual(pathStatusWords(two), { scent: "Cannoli · on its way", box: "2 of 5", video: "shot inside an Ulta" });
 
   const five = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: null, lifetimeBottles: 5 });
   assert.equal(five.box.state, "claim");

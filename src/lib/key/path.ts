@@ -392,7 +392,7 @@ export function pathStatusWords(s: PathState): { scent: string; box: string; vid
   return {
     scent: s.scent.state === "none" ? "" : s.scent.state === "vip_locked" ? KEY_CONFIG.vip.locked : s.scent.state === "pick" ? "Not picked yet" : s.scent.state === "sent" ? `${s.scent.scent} · sent` : `${s.scent.scent} · on its way`,
     box: s.box.state === "locked" ? boxCount(s.box) : s.box.state === "claim" ? "Unlocked" : s.box.state === "sent" ? "Sent" : "On its way",
-    video: s.video === "approved" ? "Approved" : s.video === "in_review" ? "In review" : "approved videos only",
+    video: s.video === "approved" ? "Approved" : s.video === "in_review" ? "In review" : "shot inside an Ulta",
   };
 }
 

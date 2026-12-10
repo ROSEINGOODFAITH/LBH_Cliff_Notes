@@ -91,7 +91,7 @@ export function PathStripView({ state }: { state: PathState }) {
               {state.videoDone && <Chk label="Done" />}
             </span>
             <span className="p-cell-val">{state.video === "open" ? `${f.videoBonus} video` : "Ulta video"}</span>
-            <span className="k-cap p-cell-cap">{state.video === "approved" ? "Approved" : state.video === "in_review" ? "In review" : "Approved videos only"}</span>
+            <span className="k-cap p-cell-cap">{state.video === "approved" ? "Approved" : state.video === "in_review" ? "In review" : "Shot inside an Ulta"}</span>
           </span>
         </span>
       </Link>
