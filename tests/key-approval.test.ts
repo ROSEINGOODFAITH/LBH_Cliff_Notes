@@ -14,6 +14,7 @@ import {
   clerkInviteFailureReason,
   clerkInviteLive,
   clerkInviteOffReason,
+  clerkEmailHasLogin,
   mockClerkInvite,
   realClerkInvite,
   safeClerkInvitationUrl,
@@ -34,6 +35,7 @@ import {
   approveWaitlistEntry,
   emailOutcome,
   inviteDestination,
+  resolveInviteDestination,
   isUuid,
   linkOutcome,
   memberSeedFromApplication,
@@ -878,6 +880,53 @@ test("opening a Key link: waitlist approvals skip the pitch screen, Share Key in
   assert.deepEqual(inviteDestination({ ...approved, waitlistApproval: false, signedIn: true }), { to: "invite_page" });
   // Used, expired, revoked, unknown: the invite page says why. Nothing is skipped and no cookie is set.
   for (const validity of ["used", "expired", "revoked", "not_found", "malformed"]) assert.deepEqual(inviteDestination({ ...approved, validity }), { to: "invite_page" }, validity);
+});
+
+test("opening an approved Key signed out, when the email already has a login: sign-in, not sign-up", async () => {
+  const ticket = "https://accounts.example.com/v1/tickets/accept?ticket=abc";
+  const approved = { validity: "ok", waitlistApproval: true, signedIn: false, linkKind: "ticket", clerkUrl: ticket };
+  // The pure rule.
+  assert.deepEqual(inviteDestination({ ...approved, hasLogin: true }), { to: "sign_in" }, "not Clerk's sign-up ticket");
+  assert.deepEqual(inviteDestination({ ...approved, linkKind: "plain", clerkUrl: null, hasLogin: true }), { to: "sign_in" });
+  assert.deepEqual(inviteDestination({ ...approved, hasLogin: false }), { to: "clerk", url: ticket });
+  assert.deepEqual(inviteDestination({ ...approved, hasLogin: null }), { to: "clerk", url: ticket });
+  assert.deepEqual(inviteDestination({ ...approved, signedIn: true, hasLogin: true }), { to: "onboarding" }, "signed in wins");
+  for (const validity of ["used", "expired", "revoked"]) assert.deepEqual(inviteDestination({ ...approved, validity, hasLogin: true }), { to: "invite_page" }, validity);
+
+  // With the Clerk lookup injected: asked only when it matters.
+  let asked = 0;
+  const yes = async () => (asked++, true);
+  assert.deepEqual(await resolveInviteDestination(approved, yes), { to: "sign_in" });
+  assert.deepEqual(await resolveInviteDestination({ ...approved, linkKind: "plain", clerkUrl: null }, yes), { to: "sign_in" });
+  assert.equal(asked, 2);
+  assert.deepEqual(await resolveInviteDestination({ ...approved, signedIn: true }, yes), { to: "onboarding" });
+  assert.deepEqual(await resolveInviteDestination({ ...approved, waitlistApproval: false }, yes), { to: "invite_page" });
+  assert.deepEqual(await resolveInviteDestination({ ...approved, validity: "used" }, yes), { to: "invite_page" });
+  assert.equal(asked, 2, "no Clerk call when signed in, for Share Keys, or for unusable Keys");
+  // No login, or the lookup failing: the old path.
+  assert.deepEqual(await resolveInviteDestination(approved, async () => false), { to: "clerk", url: ticket });
+  assert.deepEqual(await resolveInviteDestination({ ...approved, linkKind: "plain", clerkUrl: null }, async () => { throw new Error("clerk down"); }), { to: "sign_up" });
+});
+
+test("clerkEmailHasLogin: asks the client with a clean email, answers false on anything odd, never calls real Clerk in tests", async () => {
+  const seen: string[] = [];
+  const client = { hasUserWithEmail: async (e: string) => (seen.push(e), e === "jules@example.com") };
+  assert.equal(await clerkEmailHasLogin("  Jules@Example.com ", client), true);
+  assert.deepEqual(seen, ["jules@example.com"]);
+  assert.equal(await clerkEmailHasLogin("noa@example.com", client), false);
+  assert.equal(await clerkEmailHasLogin(null, client), false);
+  assert.equal(await clerkEmailHasLogin("not-an-email", client), false);
+  assert.equal(seen.length, 2, "no call without a usable email");
+  assert.equal(await clerkEmailHasLogin("a@b.co", { hasUserWithEmail: async () => { throw new Error("boom"); } }), false);
+  assert.equal(await clerkEmailHasLogin("a@b.co"), false, "the real client is off while tests run");
+});
+
+test("the Key link route sends an existing login to sign-in with a way back to onboarding (where the Key is claimed)", () => {
+  const src = fs.readFileSync(path.join(process.cwd(), "src/app/(key)/key/i/[token]/open/route.ts"), "utf8");
+  assert.match(src, /resolveInviteDestination\(/);
+  assert.match(src, /clerkEmailHasLogin\(/);
+  assert.match(src, /keySignInRedirect\("\/key\/onboarding"\)/);
+  assert.match(src, /res\.cookies\.set\(INVITE_COOKIE, token/);
 });
 
 test("onboarding: a waitlist approval starts on Pick your scent with the applied handle saved, and sees three steps; Share Key sees four", () => {
