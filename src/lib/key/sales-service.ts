@@ -20,6 +20,7 @@ import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMembe
 import { announceSale } from "./lounge-service";
 import { usedOwnTrialCode } from "./filter";
 import { promoteTrialIfEarned, unpauseMember } from "./filter-service";
+import { inviteBonusAfterSale } from "./invite-bonus-service";
 import { noteTrialCodeUsed } from "./onboarding-service";
 
 export type KeyReceipt = typeof keyReceipts.$inferSelect;
@@ -194,6 +195,7 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
   if (match.status === "held") return { status: "held", memberId: member.id };
   await announceSale(member.id, bottles);
   await promoteTrialIfEarned(member.id).catch(() => false); // a trial member's first sale: onto the VIP List
+  await inviteBonusAfterSale(member.id); // an invited creator's sale: look for their inviter's bonus now (never throws)
   return { status: "recorded", memberId: member.id };
 }
 
@@ -306,6 +308,7 @@ export async function reviewHeldSale(id: string, approve: boolean, by: string, n
     const heldForPause = ((sale.holdReasons ?? []) as HoldReason[]).some((r) => r.kind === "paused");
     const unpaused = heldForPause ? await unpauseMember(sale.memberId, now).catch(() => false) : false;
     await promoteTrialIfEarned(sale.memberId, now, mailer).catch(() => false);
+    await inviteBonusAfterSale(sale.memberId, now, mailer ? { mailer } : {});
     if (unpaused) return { ok: true, message: "Approved — the creator is credited and un-paused (a fresh 30 days)." };
   }
   return { ok: true, message: approve ? "Approved — the creator is credited." : "Rejected — no credit." };

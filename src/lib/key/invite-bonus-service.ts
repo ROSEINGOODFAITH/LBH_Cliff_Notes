@@ -1,9 +1,10 @@
 /**
  * The Key — invite bonus (server only). Rules live in invite-bonus.ts.
  *
- * There is no timer in this app, so bonuses are found when someone looks:
- * `syncInviteBonuses` runs when David opens the queue and when an inviter
- * opens Share Key. It is safe to run any number of times.
+ * Bonuses are found by `syncInviteBonuses`: when David opens the queue, when an
+ * inviter opens Share Key, right after an invited creator's sale is credited
+ * (inviteBonusAfterSale) and in the daily job (Dec 9 2026). It is safe to run any
+ * number of times; a NEW bonus emails the inviter and David once (notifyNewInviteBonus).
  *
  * Race safety (Neon HTTP has no interactive transactions, so each step is one
  * guarded statement):
@@ -19,9 +20,12 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm"
 import { db } from "@/db";
 import { keyAttributedOrders, keyInviteBonuses, keyMembers, keyPayouts, keyReceipts } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
-import { INVITE_BONUS_KIND, bottlesStillCounting, firstQualifyingSale, inviteBonusLabel, inviteBonusPayout, inviteBonusWindow, newCustomerFromLookup, saleStillCounts, selfDealingSignals, type InviteSaleRow, type Person } from "./invite-bonus";
-import { keyShopify, type KeyShopifyAdapter } from "./adapters";
+import { INVITE_BONUS_KIND, buildInviteBonusAdminEmail, bottlesStillCounting, firstQualifyingSale, inviteBonusLabel, inviteBonusPayout, inviteBonusWindow, newCustomerFromLookup, saleStillCounts, selfDealingSignals, type InviteSaleRow, type Person } from "./invite-bonus";
+import { keyEmail, keyShopify, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
 import { handleOf, n } from "./service";
+import { buildInviteEarnedEmail } from "./filter";
+import { applyAlertGateNow } from "./apply-alert";
+import { APP_ORIGIN, fixedAppUrl } from "./canonical-host";
 
 export type KeyInviteBonus = typeof keyInviteBonuses.$inferSelect;
 
@@ -74,7 +78,7 @@ async function ledgerFor(memberIds: string[]): Promise<Map<string, InviteSaleRow
  * is synced (the Back Room, no `inviterId`), Shopify sales whose buyer is not
  * known yet as new or repeat are looked up first (read only, a few at a time).
  */
-export async function syncInviteBonuses(now = new Date(), inviterId?: string, shopify: Pick<KeyShopifyAdapter, "live" | "orderCustomerHistory"> = keyShopify()): Promise<{ created: number; voided: number }> {
+export async function syncInviteBonuses(now = new Date(), inviterId?: string, shopify: Pick<KeyShopifyAdapter, "live" | "orderCustomerHistory"> = keyShopify(), notify: Partial<InviteBonusNotifyDeps> = {}): Promise<{ created: number; voided: number }> {
   const invited = await db
     .select({ id: keyMembers.id, invitedById: keyMembers.invitedById, status: keyMembers.status })
     .from(keyMembers)
@@ -108,8 +112,86 @@ export async function syncInviteBonuses(now = new Date(), inviterId?: string, sh
       .onConflictDoNothing()
       .returning({ id: keyInviteBonuses.id });
     created += made.length;
+    // Only the call whose INSERT made the row gets it back: the two emails go out once per bonus.
+    if (made[0]) await notifyNewInviteBonus({ inviterId: m.invitedById!, invitedId: m.id, bonusCents: KEY_CONFIG.inviteBonus.bonusCents }, notify);
   }
   return { created, voided };
+}
+
+/* ------------------------------------------------- "You earned $50" emails */
+
+export interface InviteBonusNotifyDeps {
+  mailer: KeyEmailAdapter;
+  /** David's address(es): the apply alert's (KEY_APPLY_ALERT_EMAIL, else KEY_CONFIG.applyAlert.to); [] when that alert is off. */
+  adminTo: () => string[];
+  /** The app's public address for the buttons. */
+  origin: string;
+}
+
+function notifyDefaults(d: Partial<InviteBonusNotifyDeps>): InviteBonusNotifyDeps {
+  return {
+    mailer: d.mailer ?? keyEmail(),
+    adminTo:
+      d.adminTo ??
+      (() => {
+        const g = applyAlertGateNow();
+        return g.ok ? g.to : [];
+      }),
+    origin: (d.origin ?? fixedAppUrl() ?? APP_ORIGIN).replace(/\/+$/, ""),
+  };
+}
+
+/**
+ * A NEW pending bonus was just found (David, Dec 9 2026): (1) "You earned $50" to the inviter,
+ * (2) "Invite bonus to approve" to David. Called only by the one INSERT that made the row, so each
+ * goes out once. Never throws: a failed send is logged (no address) and nothing else changes.
+ */
+export async function notifyNewInviteBonus(b: { inviterId: string; invitedId: string; bonusCents: number }, deps: Partial<InviteBonusNotifyDeps> = {}): Promise<{ inviter: boolean; admin: boolean }> {
+  const out = { inviter: false, admin: false };
+  try {
+    const d = notifyDefaults(deps);
+    const people = await db.select({ id: keyMembers.id, email: keyMembers.email, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo }).from(keyMembers).where(inArray(keyMembers.id, [b.inviterId, b.invitedId]));
+    const inviter = people.find((p) => p.id === b.inviterId);
+    const invited = people.find((p) => p.id === b.invitedId);
+    const amount = inviteBonusLabel(b.bonusCents);
+    const invitedHandle = invited ? handleOf(invited) : "Your invited creator";
+    if (inviter?.email) {
+      try {
+        const msg = buildInviteEarnedEmail({ amount, invited: invitedHandle, shareUrl: `${d.origin}/key/share` });
+        out.inviter = (await d.mailer.send({ to: inviter.email, ...msg })).sent;
+      } catch {
+        /* logged below */
+      }
+    }
+    const admin = d.adminTo();
+    if (admin.length) {
+      try {
+        const msg = buildInviteBonusAdminEmail({ inviter: inviter ? handleOf(inviter) : "a member", invited: invitedHandle, amount, reviewUrl: `${d.origin}/key-admin/posts#invite-bonuses` });
+        out.admin = (await d.mailer.send({ to: admin.join(", "), ...msg })).sent;
+      } catch {
+        /* logged below */
+      }
+    }
+  } catch {
+    /* never throws */
+  }
+  console.log(`[key] invite bonus found: inviter email ${out.inviter ? "sent" : "not sent"}, admin email ${out.admin ? "sent" : "not sent"}`);
+  return out;
+}
+
+/**
+ * Right after a sale is credited (David, Dec 9 2026): look for this creator's invite bonus now,
+ * instead of waiting for someone to open a queue. Only invited creators; safe to run any number
+ * of times (syncInviteBonuses). Never throws. Note: a sale counts for the bonus only after its
+ * check window (KEY_CONFIG.pendingHoldDays), so most bonuses are found by the daily job.
+ */
+export async function inviteBonusAfterSale(memberId: string, now: Date = new Date(), notify: Partial<InviteBonusNotifyDeps> = {}): Promise<void> {
+  try {
+    const [m] = await db.select({ invitedById: keyMembers.invitedById }).from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
+    if (m?.invitedById) await syncInviteBonuses(now, m.invitedById, keyShopify(), notify);
+  } catch {
+    /* the daily job and the queues find it later */
+  }
 }
 
 /**

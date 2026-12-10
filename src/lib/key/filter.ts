@@ -639,3 +639,27 @@ export function buildTrialReminderEmail(args: { daysLeft: number; name?: string 
   ].join("\n");
   return { subject, text, html: brandedEmail({ title: subject, preheader: r.preheader, kicker: "The Trial", headline, cards: [darkCard(top), lightCard(share), lightCard(tip)] }) };
 }
+
+/* --------------------------------------------- the invite bonus emails */
+
+/** Fill {amount}, {invited}, {inviter} in an invite bonus email line. */
+function fillBonus(t: string, v: { amount: string; invited: string; inviter?: string }): string {
+  return t.replace(/\{amount\}/g, v.amount).replace(/\{invited\}/g, v.invited).replace(/\{inviter\}/g, v.inviter ?? "");
+}
+
+/**
+ * "You earned $50" (David, Dec 9 2026): to the inviter, once, when their invited creator's first sale
+ * to a new customer is found. `invited` = "@handle", `amount` = "$50", `shareUrl` = The Key's Share Key.
+ */
+export function buildInviteEarnedEmail(args: { amount: string; invited: string; shareUrl: string }): { subject: string; text: string; html: string } {
+  const e = KEY_CONFIG.inviteBonus.email;
+  const v = { amount: args.amount, invited: args.invited };
+  const subject = fillBonus(e.subject, v);
+  const headline = fillBonus(e.headline, v);
+  const line = fillBonus(e.line, v);
+  const text = ["LAUREL BATH HOUSE · THE KEY", "", headline, "", line, e.paid, "", `${e.button}: ${args.shareUrl}`, "", "Grow it together. Split it together.", "", "Laurel Bath House", ""].join("\n");
+  const [lead, gold] = headline.split(/(?=\$)/);
+  const top = [para(line, "font-size:16px;line-height:23px;font-weight:600;color:#f2e8d5;margin:0 0 10px;"), para(e.paid, "font-size:14px;line-height:20px;color:#cfc5b4;"), pill(args.shareUrl, e.button, true)].join("\n");
+  const head = gold ? `${typo(lead)}<i style="color:#e6c780;">${typo(gold)}</i>` : typo(headline);
+  return { subject, text, html: brandedEmail({ title: subject, preheader: line, kicker: "The Key", headline: head, cards: [darkCard(top)] }) };
+}

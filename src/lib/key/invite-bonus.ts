@@ -289,3 +289,32 @@ export function selfDealingSignals(args: { flags: readonly string[] | null | und
   if (args.flags == null) out.push("The buyer was not compared for this sale (it came in before this check existed).");
   return out;
 }
+
+/* ------------------------------------------------- the email to David */
+
+const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/**
+ * To David (the apply alert's address), once per new pending bonus: "Invite bonus to approve:
+ * @inviter → @invited, $50", with a button to the Back Room queue (Posts → Invite bonuses).
+ */
+export function buildInviteBonusAdminEmail(args: { inviter: string; invited: string; amount: string; reviewUrl: string | null }): { subject: string; text: string; html: string } {
+  const e = KEY_CONFIG.inviteBonus.email;
+  const subject = e.adminSubject.replace(/\{inviter\}/g, args.inviter).replace(/\{invited\}/g, args.invited).replace(/\{amount\}/g, args.amount);
+  const what = `${args.invited} (invited by ${args.inviter}) made their first sale to a new customer. Approve it and ${args.amount} cash goes to ${args.inviter} with their next payout.`;
+  const where = args.reviewUrl ? `${e.adminButton}: ${args.reviewUrl}` : `${e.adminButton}: open the app and go to /key-admin/posts`;
+  const text = [subject, "", what, "", where, "", "Sent by The Key once per bonus.", ""].join("\n");
+  const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${escHtml(subject)}</title></head>
+<body style="margin:0;padding:20px;background:#ffffff;">
+<p style="margin:0 0 12px;font-family:${sans};font-size:16px;font-weight:600;color:#1a1714;">${escHtml(subject)}</p>
+<p style="margin:0 0 16px;font-family:${sans};font-size:14px;line-height:20px;color:#1a1714;">${escHtml(what)}</p>
+<p style="margin:0 0 16px;font-family:${sans};font-size:14px;color:#1a1714;">${args.reviewUrl ? `<a href="${escHtml(args.reviewUrl)}" style="color:#1a1714;font-weight:600;">${escHtml(e.adminButton)}</a>` : escHtml(where)}</p>
+<p style="margin:0;font-family:${sans};font-size:12px;color:#8f8576;">Sent by The Key once per bonus.</p>
+</body>
+</html>
+`;
+  return { subject, text, html };
+}

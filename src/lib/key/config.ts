@@ -224,6 +224,20 @@ export const KEY_CONFIG = {
       /** The button on the Home banner. */
       button: "Invite",
     },
+    /**
+     * DAVID'S DECISION (Dec 9 2026): when a NEW pending bonus is found (after a sale is credited,
+     * in the daily job, or when a queue is opened), two emails go out once: one to the inviter,
+     * one to David (the apply alert's address). "{amount}", "{invited}", "{inviter}" are filled in.
+     */
+    email: {
+      subject: "You earned {amount}",
+      headline: "You earned {amount}.",
+      line: "{invited}, the creator you invited, made their first sale to a new customer.",
+      paid: "It's paid with your next payout, once we approve it.",
+      button: "Open The Key",
+      adminSubject: "Invite bonus to approve: {inviter} \u2192 {invited}, {amount}",
+      adminButton: "Review it in the Back Room",
+    },
   },
 
   /* --------------------------------------------------------------- codes */
