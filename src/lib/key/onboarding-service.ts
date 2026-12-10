@@ -47,8 +47,13 @@ export async function trialCodeEndsAt(member: Pick<KeyMember, "inviteId" | "tria
 /**
  * An order used a trial code: remember it on the member it belongs to, so
  * Home stops offering it. Case does not matter. Nothing else on the member changes.
+ *
+ * The order can come in BEFORE they claim their Key (buy first, then sign up): there
+ * is no member yet, so the application's code end date is moved up to now as well (a
+ * one-use code ends when it is used). Home reads that date, so the "$39 code" card
+ * never shows a spent code, whichever came first.
  */
-export async function noteTrialCodeUsed(codes: readonly string[]): Promise<void> {
+export async function noteTrialCodeUsed(codes: readonly string[], now: Date = new Date()): Promise<void> {
   const prefix = `${KEY_CONFIG.trial.codePrefix}-`.toUpperCase();
   const trial = codes.map((c) => c.trim().toUpperCase()).filter((c) => c.startsWith(prefix));
   for (const code of trial) {
@@ -56,5 +61,9 @@ export async function noteTrialCodeUsed(codes: readonly string[]): Promise<void>
       .update(keyMembers)
       .set({ verified: sql`coalesce(${keyMembers.verified}, '{}'::jsonb) || '{"trialCodeUsed": true}'::jsonb` })
       .where(sql`upper(${keyMembers.trialCode}) = ${code}`);
+    await db
+      .update(keyWaitlist)
+      .set({ trialCodeEndsAt: now })
+      .where(and(sql`upper(${keyWaitlist.trialCode}) = ${code}`, sql`(${keyWaitlist.trialCodeEndsAt} is null or ${keyWaitlist.trialCodeEndsAt} > ${now.toISOString()}::timestamptz)`));
   }
 }
