@@ -593,3 +593,64 @@ test("rule 5: the team un-pauses an onboarding trial member with no sale: back t
   await filter.changeMemberStatus(id, "active", day(73));
   assert.equal((await member(id)).status, "onboarding");
 });
+
+test("approving a receipt sent in while paused un-pauses the creator (a fresh 30 days), once", { skip }, async () => {
+  const [m] = await db
+    .insert(s.keyMembers)
+    .values({ clerkUserId: "t_kit", memberNo: 840, vanity: "kit", email: "kit@example.com", status: "paused", pausedAt: day(30), pauseReason: "no_sale_30d", pauseEmailedAt: day(30), verified: { trialReminderAt: day(20).toISOString() }, vip: false, keysAvailable: 0, trialStartedAt: T0, joinedAt: T0 })
+    .returning();
+  const rec = await sales.submitReceipt({ member: m, postNumber: null, imageUrl: "k.jpg", receiptNumber: "R-840", storeNumber: "202", purchaseDate: day(33).toISOString().slice(0, 10), totalCents: 7_800, bottles: 1, ocrSawNoLbhItem: false, miniPick: null, shopperEmail: "kitfan@example.com", ocr: {} });
+  assert.equal(rec.status, "pending", "a paused creator's receipt always goes to review");
+  const [r] = await db.select().from(s.keyReceipts).where(eq(s.keyReceipts.receiptNumber, "R-840"));
+  assert.ok((r.reviewReasons as string[]).includes("creator_paused"));
+  assert.equal(await sales.approveReceipt(r.id, "david", false, undefined, undefined, day(36)), true);
+  const after = await member(m.id);
+  assert.equal(after.status, "active");
+  assert.equal(after.unpausedAt.getTime(), day(36).getTime());
+  assert.equal(after.pauseEmailedAt, null);
+  assert.equal(after.verified.trialReminderAt, undefined, "the reminder marker is cleared for the new 30 days");
+  assert.equal(await svc.memberBottles(m.id), 1);
+  // A second tap changes nothing.
+  assert.equal(await sales.approveReceipt(r.id, "david", false, undefined, undefined, day(37)), false);
+  assert.equal((await member(m.id)).unpausedAt.getTime(), day(36).getTime());
+
+  // The same rule as a held sale: a receipt sent in while active (in review for another reason) does not un-pause on its own.
+  const [k2] = await db.insert(s.keyMembers).values({ clerkUserId: "t_kip", memberNo: 841, vanity: "kip", email: "kip@example.com", status: "active", vip: false, keysAvailable: 0, trialStartedAt: T0, joinedAt: T0 }).returning();
+  const rec2 = await sales.submitReceipt({ member: k2, postNumber: null, imageUrl: "k2.jpg", receiptNumber: "R-841", storeNumber: "202", purchaseDate: day(3).toISOString().slice(0, 10), totalCents: null, bottles: 1, ocrSawNoLbhItem: false, ocrUnsure: true, miniPick: null, shopperEmail: "kipfan@example.com", ocr: {} });
+  assert.equal(rec2.status, "pending");
+  await filter.changeMemberStatus(k2.id, "paused", day(31));
+  const [r2] = await db.select().from(s.keyReceipts).where(eq(s.keyReceipts.receiptNumber, "R-841"));
+  assert.equal(await sales.approveReceipt(r2.id, "david", false, undefined, undefined, day(36)), true);
+  assert.equal((await member(k2.id)).status, "paused");
+});
+
+test("a refund that arrives before its order is kept, then applied once when the order lands (retries change nothing)", { skip }, async () => {
+  const [m] = await db.insert(s.keyMembers).values({ clerkUserId: "t_rex", memberNo: 2850, vanity: "rex", email: "rex@example.com", status: "active", vip: true, vipSource: "team", joinedAt: T0 }).returning();
+  await db.insert(s.keyLinks).values({ memberId: m.id, slug: "rex", code: "REX", shopifyDiscountId: "mock-discount-REX" });
+  const refund = { id: 501, order_id: 7701, refund_line_items: [{ quantity: 1, subtotal: "78.00", line_item: { id: 1, quantity: 1, price: "78.00", sku: "LBH-NV-50" } }] } as never;
+  const adjustments = async () => (await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.shopifyOrderId, "7701"))).filter((x: { source: string }) => x.source === "adjustment");
+  const kept = async () => (await db.select().from(s.events).where(eq(s.events.type, "key.refund.early"))).filter((e: { payload: { orderId?: string } }) => e.payload?.orderId === "7701");
+
+  // The refund first: no sale yet, so it is kept (once, however often Shopify retries it).
+  assert.equal((await sales.reverseShopifyRefund(refund)).status, "not_attributed");
+  assert.equal((await sales.reverseShopifyRefund(refund)).status, "not_attributed");
+  assert.equal((await kept()).length, 1);
+  assert.equal((await adjustments()).length, 0);
+
+  // Then the order: the sale is recorded and the kept refund applied right away.
+  assert.equal((await sales.attributeShopifyOrder(order(7701, "rex", day(3)))).status, "recorded");
+  let adj = await adjustments();
+  assert.equal(adj.length, 1);
+  assert.equal(adj[0].netCents, -7_800);
+  assert.equal(adj[0].bottles, -1);
+  assert.equal(adj[0].status, "credited");
+  assert.equal(await svc.memberBottles(m.id), 0);
+
+  // Retries of both webhooks: still refunded once.
+  assert.equal((await sales.reverseShopifyRefund(refund)).status, "duplicate");
+  assert.equal((await sales.attributeShopifyOrder(order(7701, "rex", day(3)))).status, "duplicate");
+  adj = await adjustments();
+  assert.equal(adj.length, 1);
+  assert.equal(await svc.memberBottles(m.id), 0);
+  assert.equal((await kept()).length, 1, "kept rows are never removed");
+});

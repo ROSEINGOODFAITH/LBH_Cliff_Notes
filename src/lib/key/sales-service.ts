@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { affiliates, keyAttributedOrders, keyLinks, keyMembers, keyPosts, keyReceipts } from "@/db/schema";
+import { affiliates, events, keyAttributedOrders, keyLinks, keyMembers, keyPosts, keyReceipts } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { adjustmentStatus, bottlesSold, refundReversal } from "./money";
 import { memberCommissionCents, memberRate } from "./rates";
@@ -193,13 +193,77 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
     })
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
+  // A refund that came in before this order was kept for it: apply it now, before anything counts the sale
+  // (safe to repeat, so a retried order tries again).
+  const early = await applyEarlyRefunds(String(order.id));
   if (!inserted.length) return { status: "duplicate", memberId: member.id };
   if (match.status === "held") return { status: "held", memberId: member.id };
   // The sale's own time picks the quarter the rank shout-out is about (a late webhook must not rank it in the next quarter).
-  await announceSale(member.id, bottles, orderedAt);
+  await announceSale(member.id, early ? await creditedBottlesOfOrder(String(order.id)) : bottles, orderedAt);
   await promoteTrialIfEarned(member.id).catch(() => false); // a trial member's first sale: onto the VIP List
   await inviteBonusAfterSale(member.id); // an invited creator's sale: look for their inviter's bonus now (never throws)
   return { status: "recorded", memberId: member.id };
+}
+
+/** events.type for a refund that came in before its order (see reverseShopifyRefund). */
+const EARLY_REFUND = "key.refund.early";
+
+async function saleForOrder(orderId: string): Promise<KeySale | undefined> {
+  const [sale] = await db
+    .select()
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.externalId, orderId)))
+    .limit(1);
+  return sale;
+}
+
+/**
+ * Keep a refund whose order has no sale here (yet), once per refund id, in the
+ * events table: only what the reversal reads (line quantities, subtotals, price,
+ * SKU, gift card), never the shopper. Most are refunds of orders no creator
+ * sold, which simply never get used.
+ */
+async function keepEarlyRefund(orderId: string, refund: ShopifyRefundPayload): Promise<void> {
+  const key = `${orderId}:refund:${refund.id}`;
+  const [seen] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.type, EARLY_REFUND), sql`${events.payload}->>'key' = ${key}`))
+    .limit(1);
+  if (seen) return;
+  const kept: ShopifyRefundPayload = {
+    id: refund.id,
+    order_id: refund.order_id,
+    refund_line_items: (refund.refund_line_items ?? []).map((r) => ({
+      quantity: r.quantity,
+      subtotal: r.subtotal,
+      line_item: r.line_item ? { quantity: r.line_item.quantity, price: r.line_item.price, sku: r.line_item.sku ?? null, gift_card: r.line_item.gift_card } : undefined,
+    })),
+  };
+  await db.insert(events).values({ type: EARLY_REFUND, payload: { key, orderId, refund: kept } });
+}
+
+/** Apply every refund kept for this order before its sale was recorded. Each refund applies once (see reverseShopifyRefund). True = one was applied now. */
+async function applyEarlyRefunds(orderId: string): Promise<boolean> {
+  const kept = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .where(and(eq(events.type, EARLY_REFUND), sql`${events.payload}->>'orderId' = ${orderId}`));
+  let applied = false;
+  for (const k of kept) {
+    const refund = (k.payload as { refund?: ShopifyRefundPayload } | null)?.refund;
+    if (refund && (await reverseShopifyRefund(refund)).status === "reversed") applied = true;
+  }
+  return applied;
+}
+
+/** Bottles a Shopify order still counts for: its credited sale plus its credited refund reversals (negative). */
+async function creditedBottlesOfOrder(orderId: string): Promise<number> {
+  const [row] = await db
+    .select({ b: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)` })
+    .from(keyAttributedOrders)
+    .where(and(eq(keyAttributedOrders.status, "credited"), eq(keyAttributedOrders.shopifyOrderId, orderId)));
+  return n(row?.b);
 }
 
 /**
@@ -207,15 +271,18 @@ export async function attributeShopifyOrder(order: ShopifyOrderPayload): Promise
  * the sale it reverses: credited → nets out of the next payout (or, if the
  * sale was already paid, out of future earnings); held → held with it;
  * rejected → rejected (nothing was credited).
+ * A refund can arrive before its order (webhooks are not in order): it is kept
+ * (not_attributed) and applied the moment that order's sale is recorded.
  */
 export async function reverseShopifyRefund(refund: ShopifyRefundPayload): Promise<{ status: "reversed" | "duplicate" | "not_attributed" | "nothing_to_reverse" }> {
   const orderId = String(refund.order_id);
-  const [sale] = await db
-    .select()
-    .from(keyAttributedOrders)
-    .where(and(eq(keyAttributedOrders.source, "shopify"), eq(keyAttributedOrders.externalId, orderId)))
-    .limit(1);
-  if (!sale) return { status: "not_attributed" };
+  let sale = await saleForOrder(orderId);
+  if (!sale) {
+    await keepEarlyRefund(orderId, refund);
+    // The order may have been recorded while this was kept (it would have missed it): look once more.
+    sale = await saleForOrder(orderId);
+    if (!sale) return { status: "not_attributed" };
+  }
   const externalId = `${orderId}:refund:${refund.id}`;
   const [seen] = await db
     .select({ id: keyAttributedOrders.id })
@@ -487,14 +554,16 @@ export async function submitReceipt(args: {
  * Approve → credit the creator through one ledger row. One receipt bottle =
  * one Bottle Sold. The creator earns the Ulta receipt rate on the receipt
  * amount (the link rate applies only to link and code sales). Idempotent.
+ * Approving a receipt sent in while the creator was paused also un-pauses them,
+ * the same as approving a sale held for the pause (a fresh 30 days).
  */
-export async function approveReceipt(id: string, reviewer: string, auto = false, fix?: { bottles?: number | null; totalCents?: number | null }, deps?: MiniClaimDeps): Promise<boolean> {
+export async function approveReceipt(id: string, reviewer: string, auto = false, fix?: { bottles?: number | null; totalCents?: number | null }, deps?: MiniClaimDeps, now: Date = new Date()): Promise<boolean> {
   // The shopper no longer types the receipt details: the reviewer can set bottles and the LBH amount as they approve.
   const bottlesFix = fix?.bottles != null && Number.isFinite(fix.bottles) ? Math.min(Math.max(Math.round(fix.bottles), 1), 20) : null;
   const totalFix = fix?.totalCents != null && Number.isFinite(fix.totalCents) && fix.totalCents > 0 ? Math.round(fix.totalCents) : null;
   const [r] = await db
     .update(keyReceipts)
-    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: new Date(), autoApproved: auto, ...(bottlesFix ? { bottles: bottlesFix } : {}), ...(totalFix ? { totalCents: totalFix } : {}) })
+    .set({ status: "approved", reviewedBy: reviewer, reviewedAt: now, autoApproved: auto, ...(bottlesFix ? { bottles: bottlesFix } : {}), ...(totalFix ? { totalCents: totalFix } : {}) })
     .where(and(eq(keyReceipts.id, id), eq(keyReceipts.status, "pending")))
     .returning();
   if (!r) return false;
@@ -528,7 +597,8 @@ export async function approveReceipt(id: string, reviewer: string, auto = false,
     .returning({ id: keyAttributedOrders.id });
   if (inserted.length) {
     await announceSale(r.memberId, bottles, orderedAt);
-    await promoteTrialIfEarned(r.memberId).catch(() => false);
+    if (((r.reviewReasons ?? []) as ReviewReason[]).includes("creator_paused")) await unpauseMember(r.memberId, now).catch(() => false);
+    await promoteTrialIfEarned(r.memberId, now).catch(() => false);
   }
   // The shopper's free mini: a $0 claim link by email (older receipts with an address are shipped by hand).
   if (r.miniStatus === "to_ship" && miniRoute(r.shipTo) === "claim_link") {

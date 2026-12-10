@@ -156,7 +156,7 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   mini_budget: "This month's mini budget is used up",
   no_lbh_item: "The receipt reader found no LBH item",
   ocr_unsure: "The receipt reader was off or unsure: check the photo",
-  creator_paused: "Creator paused: never auto-approved. Approve to credit them (un-pause in Members & Keys)",
+  creator_paused: "Creator paused: never auto-approved. Approve to credit them and un-pause them (a fresh 30 days)",
   trial_self_purchase: "A trial member's own purchase (the shopper looks like them): it does not count as their sale, so reject it unless you know otherwise",
 };
 

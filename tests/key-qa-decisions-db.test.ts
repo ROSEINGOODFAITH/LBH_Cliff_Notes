@@ -192,9 +192,12 @@ test("a paused creator's receipt is taken but held for David (creator paused), n
   assert.equal(receiptPageOpen("active"), true);
   assert.equal(receiptPageOpen("removed"), false);
   assert.equal(receiptPageOpen("onboarding"), false);
-  // David approves: credited like any receipt.
+  // David approves: credited like any receipt, and the creator is un-paused (the same as approving a sale held for the pause).
   assert.equal(await sales.approveReceipt(row.id, "david@example.com"), true);
   assert.equal((await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.receiptId, row.id))).length, 1);
+  assert.equal((await db.select().from(s.keyMembers).where(eq(s.keyMembers.id, paused.id)))[0].status, "active");
+  // Paused again for the tests below.
+  await db.update(s.keyMembers).set({ status: "paused" }).where(eq(s.keyMembers.id, paused.id));
 });
 
 /* ------------------------------------------------------------ 3. paused creators make no invite links */
