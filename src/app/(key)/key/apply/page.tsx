@@ -1,5 +1,6 @@
 import "./apply.css";
 import Link from "next/link";
+import Script from "next/script";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { BigWinStamp, Cap, Chk, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
@@ -12,6 +13,7 @@ import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
 import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
+import { formSecret, HONEYPOT_FIELD, signFormStamp, STAMP_FIELD, TURNSTILE_SCRIPT, turnstileKeys } from "@/lib/key/spam";
 
 /** DAVID'S DECISION (Dec 8 2026): the four call-outs on the apply page. */
 const CALLOUTS = KEY_CONFIG.apply.callouts;
@@ -146,6 +148,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
           <div className="flex flex-1 flex-col" style={{ gap: 14 }}>
           <LongTermBlock />
           <form action={applyAction} className="flex flex-1 flex-col" style={{ color: "#1a1714", gap: 14 }}>
+            <BotChecks />
             <HandleSniffer />
             <ProofGuard message={GUARD} />
             <section aria-labelledby="ca-h" className="flex flex-col" style={{ background: "#ece6dc", borderRadius: 20, padding: "14px 10px 16px", gap: 10 }}>
@@ -285,6 +288,32 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
         )}
       </main>
     </KeyShell>
+  );
+}
+
+/**
+ * The bot checks' fields (spam.ts): a honeypot people never see (off screen, hidden from screen readers,
+ * skipped by Tab, no autofill), the signed "page made at" stamp, and Cloudflare Turnstile only when both
+ * of its keys are set (its widget adds its own hidden field; "interaction-only" = shown only if it needs a tap).
+ */
+function BotChecks() {
+  const ts = turnstileKeys();
+  return (
+    <>
+      <div aria-hidden="true" style={{ position: "absolute", left: -10_000, top: "auto", width: 1, height: 1, overflow: "hidden" }}>
+        <label>
+          Website
+          <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" defaultValue="" />
+        </label>
+      </div>
+      <input type="hidden" name={STAMP_FIELD} value={signFormStamp(Date.now(), formSecret())} />
+      {ts && (
+        <>
+          <Script src={TURNSTILE_SCRIPT} strategy="afterInteractive" />
+          <div className="cf-turnstile" data-sitekey={ts.siteKey} data-appearance="interaction-only" data-size="flexible" data-theme="light" />
+        </>
+      )}
+    </>
   );
 }
 

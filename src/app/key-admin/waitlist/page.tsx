@@ -8,7 +8,9 @@ import { getWaitlistInvite, listWaitlist } from "@/lib/key/service";
 import { invitersForWaitlist } from "@/lib/key/invite-request-service";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
-import { waitlistAction } from "../actions";
+import { spamAction, waitlistAction } from "../actions";
+import { listSuspectedSpam, type SpamRow } from "@/lib/key/spam-service";
+import { spamReasonLabel } from "@/lib/key/spam";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
 import { isRenderableImage } from "@/lib/key/adapters";
 import { proofBadge } from "@/lib/key/filter";
@@ -55,7 +57,7 @@ export const dynamic = "force-dynamic";
 export default async function WaitlistPage({ searchParams }: { searchParams: Promise<{ invite?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, origin, shown, pre] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps()]);
+  const [rows, origin, shown, pre, spam] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps(), listSuspectedSpam().catch(() => ({ rows: [] as SpamRow[], archived: 0 }))]);
   // Asked with a member's Key (Dec 9 2026): who sent it. Approve / Not now work as for anyone.
   const inviters = await invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>());
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
@@ -88,6 +90,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
           </span>
         </Card>
       )}
+      <SuspectedSpam rows={spam.rows} archived={spam.archived} />
       {!rows.length ? (
         <Empty>Nobody on the waitlist.</Empty>
       ) : (
@@ -123,6 +126,12 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                         <span className="a-mute k-mono">{w.trialCode ?? "no trial code"}</span>
                         {w.trialCodeNote && <span className="a-warn" style={{ maxWidth: 220, textAlign: "right" }}>{w.trialCodeNote}</span>}
                         <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
+                        <form action={spamAction}>
+                          <input type="hidden" name="rowId" value={w.id} />
+                          <button type="submit" name="op" value="mark" className="a-btn" style={{ marginTop: 4 }} title="Switches their trial code off in Shopify, retires their unused trial link, and moves them to Suspected spam">
+                            Mark spam
+                          </button>
+                        </form>
                       </div>
                     ) : (
                     <form action={waitlistAction} className="flex justify-end" style={{ gap: 8 }}>
@@ -150,5 +159,67 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
         </div>
       )}
     </KeyAdminShell>
+  );
+}
+
+/**
+ * Held by the bot checks (spam.ts), collapsed, count in the header. Each row says why. Nothing was sent to
+ * them and no code was made. "Not spam → trial" runs the normal trial (code + email); "→ waitlist" puts them
+ * in line; "Archive" hides them for good (never deleted).
+ */
+function SuspectedSpam({ rows, archived }: { rows: SpamRow[]; archived: number }) {
+  return (
+    <details className="a-card" style={{ padding: "12px 18px", borderRadius: 14 }}>
+      <summary className="flex flex-wrap items-baseline" style={{ gap: 10 }}>
+        <span className="k-ser k-goldt" style={{ fontSize: 22 }}>Suspected spam</span>
+        <span className={rows.length ? "a-tag a-tag-gold" : "a-tag"}>{rows.length}</span>
+        <span className="a-dim" style={{ fontSize: 12 }}>
+          Held by the bot checks: no code, no email, no alert.{archived ? ` ${archived} archived.` : ""} Tap to open.
+        </span>
+      </summary>
+      {!rows.length ? (
+        <Empty>Nothing held.</Empty>
+      ) : (
+        <div style={{ overflowX: "auto", paddingTop: 10 }}>
+          <table style={{ minWidth: 1000 }}>
+            <thead><tr><th>Handle</th><th>Email</th><th>Why held</th><th>Asked</th><th className="a-num">Action</th></tr></thead>
+            <tbody>
+              {rows.map((w) => (
+                <tr key={w.id}>
+                  <td style={{ fontSize: 13 }}>
+                    {w.tiktokHandle && <a href={`https://www.tiktok.com/@${w.tiktokHandle}`} target="_blank" rel="noreferrer">TikTok @{w.tiktokHandle}</a>}
+                    {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
+                    {!w.tiktokHandle && !w.igHandle && "—"}
+                    <div className="a-dim" style={{ fontSize: 12 }}>{proofBadge(w.proofCount) ?? ""}</div>
+                  </td>
+                  <td className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>{w.email}</td>
+                  <td style={{ fontSize: 12, maxWidth: 280 }}>
+                    {w.reasons.length ? w.reasons.map((r) => <div key={r}>{spamReasonLabel(r)}</div>) : <span className="a-dim">—</span>}
+                    {w.trialAt && <div className="a-warn">{w.trialCodeNote ?? "Was a trial; code switched off."}</div>}
+                  </td>
+                  <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
+                  <td className="a-num">
+                    <form action={spamAction} className="flex flex-wrap justify-end" style={{ gap: 6 }}>
+                      <input type="hidden" name="rowId" value={w.id} />
+                      {!w.trialAt && (
+                        <button type="submit" name="op" value="trial" className="a-btn a-btn-gold" title="Makes their one-use trial code and sends the trial email">
+                          Not spam → trial
+                        </button>
+                      )}
+                      <button type="submit" name="op" value="waitlist" className="a-btn" title="Back in the normal line. Nothing is sent">
+                        Not spam → waitlist
+                      </button>
+                      <button type="submit" name="op" value="archive" className="a-btn" title="Hidden for good (never deleted)">
+                        Archive
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
   );
 }

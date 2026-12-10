@@ -22,6 +22,10 @@ import { scentOffered } from "./path";
 import { APP_ORIGIN, fixedAppUrl } from "./canonical-host";
 import { memberRate } from "./rates";
 
+/** Waitlist statuses for the bot checks (no migration: status is plain text). spam = held for review; archived = the team said spam (hidden, never deleted). */
+export const SPAM_STATUS = "spam";
+export const ARCHIVED_STATUS = "archived";
+
 export type KeyWaitlistRow = typeof keyWaitlist.$inferSelect;
 
 export interface ApplicationInput {
@@ -39,7 +43,7 @@ export interface ApplicationInput {
  * "approved" = already approved, not joined yet: their Key is re-sent (see resendToApproved).
  * "joined" = already approved AND already has an account: nothing is sent, they sign in.
  */
-export type ApplyOutcome = { kind: "added" | "updated" | "approved" | "joined" | "already" } | { kind: "trial"; token: string };
+export type ApplyOutcome = { kind: "added" | "updated" | "approved" | "joined" | "already" } | { kind: "trial"; token: string } | { kind: "held"; waitlistId: string | null };
 
 /** An approved email that applies again gets its Key re-sent at most once per this window. */
 export const AUTO_RESEND_MS = 10 * 60_000;
@@ -57,8 +61,14 @@ async function trialsToday(now: Date): Promise<number> {
  *  - Otherwise the old rules: new → in line; again → updated and back in line; approved → their Key re-sent
  *    (not joined yet, at most once per 10 minutes) or, if they already joined, told to sign in.
  * A trial that already exists for this email shows the same screen and the same code (never a second code).
+ *
+ * Bot checks (spam.ts, Dec 10 2026): `hold` = the reasons it looked like a bot. A held NEW application is
+ * stored with status "spam" (Back Room → Waitlist → Suspected spam) and gets no code, no email, no alert.
+ * A held re-apply changes nothing and sends nothing (no Key re-sent either). Both answer "held", which the
+ * page shows as the plain "You're in line" screen. An archived application (the team said spam) is never
+ * moved by re-applying; a "spam" one that re-applies clean goes back in line like any re-apply.
  */
-export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now?: Date }): Promise<ApplyOutcome> {
+export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now?: Date; hold?: readonly string[] }): Promise<ApplyOutcome> {
   const now = deps.now ?? new Date();
   const proofCols = {
     agreedAt: now,
@@ -68,11 +78,14 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
     proofStatsShot: v.proofs.statsShot,
     proofCount: v.proofs.count,
   };
+  const held = Boolean(deps.hold?.length);
   const inserted = await db
     .insert(keyWaitlist)
-    .values({ email: v.email, name: v.name, tiktokHandle: v.tiktokHandle, igHandle: v.igHandle, ...proofCols })
+    .values({ email: v.email, name: v.name, tiktokHandle: v.tiktokHandle, igHandle: v.igHandle, ...proofCols, ...(held ? { status: SPAM_STATUS } : {}) })
     .onConflictDoNothing()
     .returning();
+  if (inserted[0] && held) return { kind: "held", waitlistId: inserted[0].id };
+  if (held) return { kind: "held", waitlistId: null };
   if (inserted[0]) {
     const row = inserted[0];
     if (trialAllowed({ proofCount: v.proofs.count, newApplication: true, trialsToday: await trialsToday(now) })) {
@@ -83,6 +96,7 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   }
   const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.email, v.email)).limit(1);
   if (!row) return { kind: "added" };
+  if (row.status === ARCHIVED_STATUS) return { kind: "held", waitlistId: null };
   // An email that already has a trial gets the neutral screen: never another applicant's code or link.
   if (row.status === "trial") return { kind: "already" };
   if (row.status === "invited") return resendToApproved(row, { mailer: deps.mailer ?? keyEmail(), clerk: deps.clerk, origin: deps.origin, now });
@@ -91,7 +105,7 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   await db
     .update(keyWaitlist)
     .set({ tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name, status: "new", ...proofCols })
-    .where(and(eq(keyWaitlist.id, row.id), sql`${keyWaitlist.status} not in ('invited', 'trial')`));
+    .where(and(eq(keyWaitlist.id, row.id), sql`${keyWaitlist.status} not in ('invited', 'trial', 'archived')`));
   return { kind: "updated" };
 }
 
@@ -181,7 +195,7 @@ export type NotNowResult =
  * The owner's tap is not held back by the daily trial cap (trial.maxPerDay), but the code it makes
  * counts toward that day's cap, like every trial code.
  */
-export async function trialFromWaitlist(waitlistId: string, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; origin: string; now?: Date }): Promise<NotNowResult> {
+export async function trialFromWaitlist(waitlistId: string, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; origin: string; now?: Date; notNow?: boolean }): Promise<NotNowResult> {
   const now = deps.now ?? new Date();
   const [row] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.id, waitlistId)).limit(1);
   if (!row) return { kind: "not_found", email: null };
@@ -195,7 +209,8 @@ export async function trialFromWaitlist(waitlistId: string, deps: { shopify?: Ke
   const [member] = await db.select({ id: keyMembers.id }).from(keyMembers).where(sql`lower(${keyMembers.email}) = ${row.email.trim().toLowerCase()}`).limit(1);
   if (member || usedLink.length) return { kind: "joined", email: row.email };
   if (row.status !== "new") return { kind: "not_new", email: row.email };
-  const token = await startTrial(row, { shopify: deps.shopify ?? keyShopify(), mailer: deps.mailer ?? keyEmail(), origin: deps.origin, now, notNow: true });
+  // notNow false = the applicant's own trial, as if they had passed the bot checks ("Not spam → trial").
+  const token = await startTrial(row, { shopify: deps.shopify ?? keyShopify(), mailer: deps.mailer ?? keyEmail(), origin: deps.origin, now, notNow: deps.notNow ?? true });
   if (!token) return { kind: "already_trial", email: row.email };
   const [invite] = await db.select({ emailStatus: keyInvites.emailStatus, emailError: keyInvites.emailError }).from(keyInvites).where(eq(keyInvites.token, token)).limit(1);
   return { kind: "trial", email: row.email, emailed: invite?.emailStatus === "sent", emailError: invite?.emailStatus === "sent" ? null : (invite?.emailError ?? null) };

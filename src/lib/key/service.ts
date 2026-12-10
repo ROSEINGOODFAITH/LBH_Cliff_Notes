@@ -10,7 +10,7 @@
  * Neon HTTP has no interactive transactions, so every race-sensitive step is a
  * single guarded statement (UPDATE … WHERE … RETURNING / ON CONFLICT DO NOTHING).
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInstoreVideos, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
@@ -782,6 +782,8 @@ export async function listWaitlist() {
     .select({ w: keyWaitlist, inviteStatus: keyInvites.status, inviteUsedAt: keyInvites.usedAt, inviteExpiresAt: keyInvites.expiresAt, emailStatus: keyInvites.emailStatus, inviteNote: keyInvites.note })
     .from(keyWaitlist)
     .leftJoin(keyInvites, eq(keyWaitlist.inviteId, keyInvites.id))
+    // Held by the bot checks ("spam") or archived: their own section (spam-service.ts listSuspectedSpam), never here.
+    .where(notInArray(keyWaitlist.status, ["spam", "archived"]))
     .orderBy(desc(keyWaitlist.createdAt))
     .limit(200);
   // notNowTrial: a trial the team started with "Not now" (its link's note; see NOT_NOW_TRIAL_NOTE in filter-service.ts).

@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
@@ -13,6 +13,8 @@ import { applyStorageKey, loungeStorageKey, recipientFor, storage, type AdCheck,
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
+import { clientIp, formSecret, hashFor, HONEYPOT_FIELD, STAMP_FIELD, TURNSTILE_FIELD } from "@/lib/key/spam";
+import { logApply, screenApplication } from "@/lib/key/spam-service";
 import {
   claimVanity,
   createMemberInvite,
@@ -105,6 +107,13 @@ function proofFile(fd: FormData, key: string): File | null | "bad" {
  * All three skipped → the trial screen; anything given → in line for David.
  */
 export async function applyAction(fd: FormData) {
+  // Bot checks (spam.ts). The honeypot first: any value = a bot. It is told it is in line; nothing is stored.
+  const ip = clientIp(await headers());
+  const honeypot = s(fd, HONEYPOT_FIELD);
+  if (honeypot) {
+    await logApply({ ipHash: hashFor("ip", ip, formSecret()), emailHash: null, outcome: "honeypot", waitlistId: null, reasons: ["honeypot"] });
+    redirect("/key/apply?done=1");
+  }
   const email = s(fd, "email")?.toLowerCase() ?? null;
   // A pasted TikTok / Instagram profile link names its own platform and is cut down to the handle.
   const { handle: h, platform } = parseHandleInput(s(fd, "handle"), s(fd, "platform"));
@@ -126,14 +135,19 @@ export async function applyAction(fd: FormData) {
   // Check before storing anything, so a sent-back form leaves no stray files.
   const check = checkProofs({ saleUrl, saleShot: saleFile ? "pending" : null, lastSale, statsShot: statsFile ? "pending" : null, ...skips });
   if (!check.ok) redirect(`/key/apply?err=proof_${check.missing}`);
+  // The other checks: fill time, rate per IP / email, random-looking handle or email, Turnstile (when on).
+  // Suspicious = held for the Back Room: stored, but no code, no email, no alert, and the same "You're in line".
+  const screen = await screenApplication({ honeypot: null, stamp: s(fd, STAMP_FIELD), turnstileToken: typeof fd.get(TURNSTILE_FIELD) === "string" ? (fd.get(TURNSTILE_FIELD) as string).trim() || null : null, ip, handle: h, email, proofCount: check.count });
   const store = async (f: File | null) => (f ? (await storage().put(applyStorageKey(h, f.name.split(".").pop() ?? "jpg"), f, f.type)).url : null);
   const [saleShot, statsShot] = await Promise.all([store(saleFile as File | null), store(statsFile as File | null)]);
 
   const origin = await appOrigin();
   const outcome = await submitApplication(
     { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
-    { origin },
+    { origin, hold: screen.verdict.kind === "suspect" ? screen.verdict.reasons : undefined },
   );
+  await logApply({ ipHash: screen.ipHash, emailHash: screen.emailHash, outcome: outcome.kind, waitlistId: outcome.kind === "held" ? outcome.waitlistId : null, reasons: screen.verdict.reasons });
+  if (outcome.kind === "held") redirect("/key/apply?done=1"); // never tell a bot it was caught
   // A brand-new application emails David in the background (after the reply); repeats send nothing. Never changes the redirect.
   alertNewApplication(outcome.kind, { name: s(fd, "name"), email, handle: h, platform, proofCount: check.count, proofUrl: saleUrl, origin });
   if (outcome.kind === "trial") redirect(`/key/apply?done=trial&t=${encodeURIComponent(outcome.token)}`);

@@ -10,6 +10,7 @@ import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
 import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
 import { notNowMessage } from "@/lib/key/filter";
+import { archiveSpam, markSpamMessage, markTrialSpam, spamToTrial, spamToWaitlist } from "@/lib/key/spam-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
@@ -345,4 +346,30 @@ export async function waitlistAction(fd: FormData) {
   revalidatePath("/key-admin/waitlist");
   if (!res?.ok) go("/key-admin/waitlist", "Couldn't find that person on the waitlist.");
   else go(`/key-admin/waitlist?invite=${res.inviteId}`);
+}
+
+/**
+ * Waitlist → Suspected spam (bot checks, Dec 10 2026), and "Mark spam" on a trial row.
+ *  - trial:   "Not spam → trial" — the normal trial (code + trial email).
+ *  - waitlist: "Not spam → waitlist" — back in the normal line; nothing is sent.
+ *  - archive: hidden for good (never deleted).
+ *  - mark:    a trial row → its trial code switched off in Shopify, its unused link retired, into Suspected spam.
+ * Each is one guarded update, so a double tap does it once.
+ */
+export async function spamAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const op = s(fd, "op");
+  const back = "/key-admin/waitlist";
+  if (!id) go(back, "Missing application.");
+  let msg: string;
+  if (op === "mark") msg = markSpamMessage(await markTrialSpam(id!, { by }));
+  else if (op === "archive") msg = (await archiveSpam(id!)).message;
+  else if (op === "waitlist") msg = (await spamToWaitlist(id!)).message;
+  else if (op === "trial") {
+    const res = await spamToTrial(id!, { origin: await appOrigin() });
+    msg = res.kind === "not_spam" ? "That one is not in Suspected spam any more (or it was a trial before: use Not spam → waitlist)." : notNowMessage(res);
+  } else msg = "Unknown action.";
+  revalidatePath(back);
+  go(back, msg);
 }

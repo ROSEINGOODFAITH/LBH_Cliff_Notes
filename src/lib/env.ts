@@ -66,6 +66,10 @@ const envSchema = z.object({
   KEY_EMAIL: z.string().optional(), // "off" = never send the approval email (KEY_MOCK alone does not turn it off)
   KEY_CLERK_INVITE: z.string().optional(), // "off" = approval links use the normal sign-up (with a code) instead of a Clerk invitation
   KEY_ALERT_EMAIL: z.string().optional(), // where the quarter-end alert goes (owner only); unset = the first team email in brand.config.ts
+  // Cloudflare Turnstile on /key/apply (optional; both set = on, either missing = off). The site key is public
+  // by design (it is rendered into the page); the secret stays on the server. See spam.ts.
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().min(1).optional(),
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -52,7 +52,8 @@ export async function requestKeyFromInvite(v: KeyRequestInput, now: Date = new D
   const [member] = await db.select({ id: keyMembers.id }).from(keyMembers).where(sql`lower(trim(${keyMembers.email})) = ${email}`).limit(1);
   if (member) return { kind: "joined" };
   const [existing] = await db.select().from(keyWaitlist).where(eq(keyWaitlist.email, email)).limit(1);
-  if (existing && existing.status !== "new" && existing.status !== "declined") return { kind: "already" };
+  // "spam" (held by the apply form's bot checks, e.g. a bot used this email): a member's Key vouches, so back in line.
+  if (existing && existing.status !== "new" && existing.status !== "declined" && existing.status !== "spam") return { kind: "already" };
   if (existing) {
     // Already tied to a member's Key: one inviter per application (the first Key wins).
     const [tied] = await db.select({ id: keyInvites.id }).from(keyInvites).where(and(eq(keyInvites.waitlistId, existing.id), isNotNull(keyInvites.inviterId))).limit(1);
@@ -80,7 +81,7 @@ export async function requestKeyFromInvite(v: KeyRequestInput, now: Date = new D
     const [updated] = await db
       .update(keyWaitlist)
       .set({ status: "new", tiktokHandle: v.tiktokHandle ?? row.tiktokHandle, igHandle: v.igHandle ?? row.igHandle, name: v.name ?? row.name })
-      .where(and(eq(keyWaitlist.id, row.id), inArray(keyWaitlist.status, ["new", "declined"])))
+      .where(and(eq(keyWaitlist.id, row.id), inArray(keyWaitlist.status, ["new", "declined", "spam"])))
       .returning();
     row = updated ?? row;
   }
