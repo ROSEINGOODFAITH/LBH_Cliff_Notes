@@ -97,6 +97,7 @@ default, and always in tests). The Command Center shows which is which at the bo
 | Scheduled Lounge posts | `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (already set) | Posts still go out the next time anyone opens The Lounge |
 | Approval email (Waitlist → Approve) | `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (already set for CLIFF NOTES), and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. The Waitlist says "Couldn't email — copy the link and send it yourself" and shows the link |
 | Quarter-end alert email | Gmail vars (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`) + the Inngest vars above | No email. The Command Center says "Quarter-end alert: off" and why |
+| New application alert (email to David on every new apply) | Gmail vars, and not `KEY_EMAIL=off`, and not `MOCK=1` | No email. One log line per application says "skipped" |
 
 | No-code sign-up link (rides on the approval email) | `CLERK_SECRET_KEY` (already set), and not `KEY_CLERK_INVITE=off`, and not `MOCK=1` | The emailed link uses the normal sign-up, so Clerk asks them for an emailed code |
 
@@ -114,6 +115,7 @@ sign-up link**, which have their own off switches (`KEY_EMAIL=off`, `KEY_CLERK_I
 | `GMAIL_SENDER` | Optional. The From address. Unset = the connected Gmail mailbox |
 | `KEY_CLERK_INVITE` | `off` = approval links use the normal sign-up (Clerk asks for a code). Anything else (or unset) = the emailed link carries a Clerk invitation, so no code is asked |
 | `KEY_ALERT_EMAIL` | Where the quarter-end alert goes. Owner only: it shows the 5% and every share. Optional: if empty it goes to the first email in `teamEmails` in `brand.config.ts`. Several addresses can be separated by commas |
+| `KEY_APPLY_ALERT_EMAIL` | Where the new application alert goes. Optional: if empty it goes to `applyAlert.to` in `src/lib/key/config.ts` (david@un8brands.com). Several addresses can be separated by commas |
 | `SHOPIFY_WEBHOOK_SECRET` | Verifying Shopify webhooks |
 | `SHOPIFY_STORE_DOMAIN` | `laurelbathhouse.myshopify.com` (just `laurelbathhouse` works too) |
 | `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | The new way to sign in: a Shopify Dev Dashboard app. See "Connecting Shopify" below |
@@ -310,6 +312,24 @@ It follows rotations (returns the new code) and reports an expired per-post code
 - **See it now:** Command Center → the pot panel → "Send me a test alert". Same email with
   today's numbers, marked TEST, to the same address. It does not use up the real one. The
   "What's live" strip at the bottom shows "Quarter-end alert: on" or why it is off.
+
+### New application alert (email to you)
+
+- **When:** every time a creator applies at `/key/apply` and it is a new application: in line on
+  the Waitlist, or started as a trial (no proofs). Applying again sends nothing.
+- **What it says:** subject "New Creator Army application: @handle"; their name, email, handle
+  and platform with a profile link, how many proofs they gave (0 to 3) and the sale post link if
+  they pasted one (never the uploaded screenshots), trial yes or no, and a link to Back Room →
+  Waitlist.
+- **Who gets it:** `applyAlert.to` in `src/lib/key/config.ts` (david@un8brands.com), or
+  `KEY_APPLY_ALERT_EMAIL` if set. `applyAlert.enabled: false` turns it off.
+- **It never slows or breaks applying:** it is sent after the applicant's page has been answered
+  (Next `after()`), through the same Gmail sender as the approval email. A failed send is
+  counted and logged, and the applicant sees exactly the same screen.
+- **It will not send** when `MOCK=1`, `KEY_EMAIL=off`, Gmail is not set, or in tests.
+  `KEY_MOCK=1` does not stop it (same as the approval email).
+- **Logs:** one line per application with the outcome (sent, failed, skipped), trial yes or no,
+  the proof count and running counts. Never an address, a name, a handle or the email itself.
 
 ## 8. The Lounge
 

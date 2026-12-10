@@ -11,6 +11,7 @@ import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMembe
 import { applyStorageKey, loungeStorageKey, recipientFor, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
+import { alertNewApplication } from "@/lib/key/apply-alert-service";
 import {
   claimVanity,
   createMemberInvite,
@@ -104,10 +105,13 @@ export async function applyAction(fd: FormData) {
   const store = async (f: File | null) => (f ? (await storage().put(applyStorageKey(h, f.name.split(".").pop() ?? "jpg"), f, f.type)).url : null);
   const [saleShot, statsShot] = await Promise.all([store(saleFile as File | null), store(statsFile as File | null)]);
 
+  const origin = await appOrigin();
   const outcome = await submitApplication(
     { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
-    { origin: await appOrigin() },
+    { origin },
   );
+  // A brand-new application emails David in the background (after the reply); repeats send nothing. Never changes the redirect.
+  alertNewApplication(outcome.kind, { name: s(fd, "name"), email, handle: h, platform, proofCount: check.count, proofUrl: saleUrl, origin });
   if (outcome.kind === "trial") redirect(`/key/apply?done=trial&t=${encodeURIComponent(outcome.token)}`);
   // Applying again with the same email is answered plainly, not silently dropped.
   // An email that already has a trial: the neutral screen (their code and link are in their inbox, never on this page).

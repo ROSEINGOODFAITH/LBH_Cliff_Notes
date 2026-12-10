@@ -617,6 +617,18 @@ export const KEY_CONFIG = {
     creatorEmail: "davidt@laurelbathhouse.com",
   },
 
+  /**
+   * DAVID'S DECISION (Dec 9 2026): email David every time a creator applies at /key/apply.
+   * Only a brand-new application alerts (in line on the Waitlist, or started as a trial);
+   * applying again sends nothing. KEY_APPLY_ALERT_EMAIL (one address, or several separated by
+   * commas) overrides `to`. Same off switches as every Key email: KEY_EMAIL=off, MOCK=1, tests,
+   * Gmail not connected. See apply-alert.ts.
+   */
+  applyAlert: {
+    enabled: true,
+    to: "david@un8brands.com",
+  },
+
   /* -------------------------------------------------------------- lounge */
 
   lounge: {
