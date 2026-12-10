@@ -2,6 +2,7 @@ import "../home.css";
 import "./card.css";
 import Image from "next/image";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { BackLink, Cap, Chk, KeyShell, LinkText, Notice } from "@/components/key/key-ui";
 import { IconAt, IconBag, IconBanknote, IconBottle, IconCamera, IconChevron, IconForm, IconGift, IconKey, IconLink, IconMail, IconPhone, IconPin, IconReceipt, KeyIconDefs } from "@/components/key/key-icons";
@@ -11,6 +12,7 @@ import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
 import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney, storeCreditValue } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
+import { decodeShipDraft, isShipDraftError, SHIP_DRAFT_COOKIE, shipForForm } from "@/lib/key/onboarding";
 import { getMonthScents, getPath, mainLink, memberEarnings, memberNoLabel } from "@/lib/key/service";
 import { CopyButton } from "@/components/key/key-client";
 import { GuideIcon } from "@/components/key/guide-icons";
@@ -69,8 +71,11 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const [path, scents, earnings, lounge, link] = await Promise.all([getPath(member), getMonthScents(), memberEarnings(member.id), loungeUnread(member), mainLink(member)]);
-  const ship = (member.shipTo ?? {}) as Record<string, string | null>;
-  const hasAddress = Boolean(ship.address1 && ship.city && ship.zip);
+  const onFile = (member.shipTo ?? {}) as Record<string, string | null>;
+  const hasAddress = Boolean(onFile.address1 && onFile.city && onFile.zip);
+  // Sent back from the address or scent form: what they typed comes back (a short-lived cookie, this member only).
+  const draft = isShipDraftError(sp.err) ? decodeShipDraft((await cookies()).get(SHIP_DRAFT_COOKIE)?.value, member.id) : null;
+  const ship = shipForForm(onFile, draft);
   const method = member.payoutMethod as PayoutMethod;
   const needsDest = method !== "store_credit" && !member.payoutHandle;
   const verified = (member.verified ?? {}) as Record<string, boolean>;
@@ -86,7 +91,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
   const openRow = sp.err ? ERR_ROW[sp.err] : sp.open === "c-scent" || sp.open === "c-box" || sp.open === "c-receipt" ? sp.open : undefined;
   const methodLabel = opts.find((o) => o.id === method)?.label ?? "Store credit";
   const handles = [member.tiktokHandle, member.igHandle].filter((h): h is string => Boolean(h)).map((h) => `@${h}`);
-  const address = hasAddress ? `${ship.address1}, ${ship.city}` : null;
+  const address = hasAddress ? `${onFile.address1}, ${onFile.city}` : null;
 
   const rows: Array<{ key: string; state: RowState; node: ReactNode }> = [];
 
@@ -277,7 +282,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
             <b>{KEY_CONFIG.vip.locked}.</b> {KEY_CONFIG.apply.trial.vipLine}
           </span>
         ) : path.scent.state !== "on_its_way" && path.scent.state !== "sent" ? (
-          <ScentPickForm scents={scents} ship={ship} memberName={member.name} action={pickScentAction} />
+          <ScentPickForm scents={scents} ship={ship} memberName={member.name} action={pickScentAction} picked={draft?.scent} />
         ) : (
           <div className="flex items-center" style={{ gap: 12 }}>
             {scentShot && (
@@ -336,7 +341,7 @@ export default async function CardPage({ searchParams }: { searchParams: Promise
         )}
         {box.state === "claim" && (
           <div style={{ marginTop: 12 }}>
-            <ClaimBoxForm ship={ship} memberName={member.name} action={claimVipBoxAction} back="card" />
+            <ClaimBoxForm ship={onFile} memberName={member.name} action={claimVipBoxAction} back="card" />
           </div>
         )}
       </Row>

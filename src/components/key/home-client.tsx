@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ReceiptLinkPanel, type ReceiptLinkInfo } from "./receipt-link";
-import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconGift, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, type IconProps } from "./key-icons";
+import { IconBanknote, IconBottle, IconCamera, IconCheck, IconChevron, IconClock, IconCoin, IconGift, IconHourglass, IconKey, IconLink, IconPlus, IconPot, IconReceipt, IconShare, type IconProps } from "./key-icons";
 
 /** Home dashboard pieces that need a tap handler: the two big tiles, the quick actions and the Start here strip. */
 
@@ -15,6 +15,23 @@ async function copyText(text: string): Promise<boolean> {
     window.prompt("Copy this:", text);
     return false;
   }
+}
+
+/**
+ * Share the link: the phone's share sheet when there is one, else copy it.
+ * "none" = they closed the sheet (or nothing worked).
+ */
+async function shareLink(link: string, code: string | null): Promise<"shared" | "copied" | "none"> {
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ url: link, text: code ? `Use my code ${code} at Laurel Bath House` : undefined });
+      return "shared";
+    } catch (e) {
+      if ((e as { name?: string } | null)?.name === "AbortError") return "none";
+      // Share failed for another reason (not allowed here): fall back to copying.
+    }
+  }
+  return (await copyText(link)) ? "copied" : "none";
 }
 
 const ROW_ICONS = { link: IconLink, receipt: IconReceipt, bottle: IconBottle, hourglass: IconHourglass, clock: IconClock, banknote: IconBanknote, pot: IconPot, gift: IconGift } satisfies Record<string, (p: IconProps) => React.ReactNode>;
@@ -233,13 +250,17 @@ export function QuickActions({ link, keys, inviteBonus, receipt, invitePaused = 
 
 /**
  * "Start here" for a member with no sale yet: 1 Copy your link, 2 Post it, 3 Add your post.
- * Step 1 ticks when they copy the link, step 2 when they tap it, and all three tick once a
- * post has been added (`added`, from the server). Steps 1 and 2 are remembered on this phone only.
+ * Under the steps: their code ("Code JULES", its own copy) and Share (the phone's share sheet,
+ * or copy where there is none). Step 1 ticks when they copy or share the link or the code,
+ * step 2 when they tap it, and all three tick once a post has been added (`added`, from the
+ * server). Steps 1 and 2 are remembered on this phone only.
  */
-export function StartHere({ link, storageKey, added }: { link: string | null; storageKey: string; added: boolean }) {
+export function StartHere({ link, code = null, storageKey, added }: { link: string | null; code?: string | null; storageKey: string; added: boolean }) {
   const [copied, setCopied] = useState(false);
   const [posted, setPosted] = useState(false);
   const [flash, setFlash] = useState(false);
+  const [codeFlash, setCodeFlash] = useState(false);
+  const [shareFlash, setShareFlash] = useState<"shared" | "copied" | null>(null);
 
   useEffect(() => {
     try {
@@ -257,6 +278,11 @@ export function StartHere({ link, storageKey, added }: { link: string | null; st
     } catch {
       /* ignore */
     }
+  };
+
+  const markCopied = () => {
+    setCopied(true);
+    save({ copied: true, posted });
   };
 
   const d1 = copied || added;
@@ -282,8 +308,7 @@ export function StartHere({ link, storageKey, added }: { link: string | null; st
               className="h-act"
               onClick={async () => {
                 if (await copyText(link)) {
-                  setCopied(true);
-                  save({ copied: true, posted });
+                  markCopied();
                   setFlash(true);
                   setTimeout(() => setFlash(false), 1800);
                 }
@@ -343,6 +368,49 @@ export function StartHere({ link, storageKey, added }: { link: string | null; st
           </Link>
         </div>
       </div>
+      {link && (
+        <div className="h-start-share">
+          {code ? (
+            <button
+              type="button"
+              id="h-copy-code"
+              className="h-codebtn"
+              onClick={async () => {
+                if (await copyText(code)) {
+                  markCopied();
+                  setCodeFlash(true);
+                  setTimeout(() => setCodeFlash(false), 1800);
+                }
+              }}
+            >
+              <span className="k-cap" style={{ color: "#b3a998" }}>
+                Code
+              </span>
+              <b className="k-mono k-goldt">{code}</b>
+              <span className="h-codebtn-do" aria-live="polite">
+                {codeFlash ? "Copied" : "Copy"}
+              </span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            id="h-share"
+            className="h-sharebtn"
+            onClick={async () => {
+              const how = await shareLink(link, code);
+              if (how === "none") return;
+              markCopied();
+              setShareFlash(how);
+              setTimeout(() => setShareFlash(null), 1800);
+            }}
+          >
+            <IconShare label="Share your link" quiet size={18} tone="current" />
+            <span aria-live="polite">{shareFlash === "copied" ? "Link copied" : shareFlash === "shared" ? "Shared" : "Share"}</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

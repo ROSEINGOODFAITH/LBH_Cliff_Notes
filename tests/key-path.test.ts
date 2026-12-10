@@ -20,6 +20,8 @@ import {
   monthScentRows,
   monthScentsFrom,
   onboardingSteps,
+  onboardingHasScent,
+  ONBOARDING_STEP,
   pathCopy,
   pathFigures,
   pathState,
@@ -218,7 +220,9 @@ test("new people only: someone mid-onboarding at the cutoff is offered it, and k
   assert.equal(scentOffered({ joinedAt: null, status: "active" }), false);
   // The onboarding code really does leave step 5 on finish, and the older flow left 4.
   const actions = fs.readFileSync(path.join(ROOT, "src/app/(key)/key/actions.ts"), "utf8");
-  assert.match(actions, new RegExp(`status: "active", onboardingStep: ${SCENT_FLOW_DONE_STEP}`));
+  // (Link first, Dec 9 2026: it is written by name; tests/key-onboarding-db.test.ts checks the 5 on a real row.)
+  assert.match(actions, new RegExp(`status: "active", onboardingStep: (${SCENT_FLOW_DONE_STEP}|SCENT_FLOW_DONE_STEP)\\b`));
+  assert.equal(SCENT_FLOW_DONE_STEP, 5);
 });
 
 test("new people only: an existing member's scent request is untouched and still shown", async () => {
@@ -539,15 +543,23 @@ test("a scent's draft order (only when Shopify is live) carries the scent, never
 
 /* ----------------------------------------------------------- step counters */
 
-test("step counters: a waitlist approval sees three steps (scent, code, path); a Share Key invitee sees four (handles, scent, code, path)", () => {
-  const names = ["", "handles", "scent", "code", "path"];
-  const walk = (skipsProfile: boolean) => [1, 2, 3, 4].map((s) => onboardingSteps(skipsProfile, s)).filter((v, i, a) => i === 0 || v.step !== a[i - 1].step).map((v) => `${names[v.step]} ${v.shown}/${v.of}`);
-  assert.deepEqual(walk(true), ["scent 1/3", "code 2/3", "path 3/3"]);
-  assert.deepEqual(walk(false), ["handles 1/4", "scent 2/4", "code 3/4", "path 4/4"]);
-  // The first screen has no Back.
-  assert.equal(onboardingSteps(true, 2).first, true);
-  assert.equal(onboardingSteps(false, 1).first, true);
-  assert.equal(onboardingSteps(false, 2).first, false);
+test("step counters, link first: approved = link → scent; trial = link only; Share Key invitee = handles → link → scent; no Your path step", () => {
+  const names = ["", "handles", "link", "scent", "path"];
+  const walk = (opts: { skipsProfile: boolean; skipsScent?: boolean }) =>
+    [1, 2, 3, 4].map((s) => onboardingSteps(opts, s)).filter((v, i, a) => i === 0 || v.step !== a[i - 1].step).map((v) => `${names[v.step]} ${v.shown}/${v.of}${v.last ? " last" : ""}`);
+  assert.deepEqual(walk({ skipsProfile: true }), ["link 1/2", "scent 2/2 last"]);
+  assert.deepEqual(walk({ skipsProfile: true, skipsScent: true }), ["link 1/1 last"]);
+  assert.deepEqual(walk({ skipsProfile: false }), ["handles 1/3", "link 2/3", "scent 3/3 last"]);
+  assert.deepEqual(walk({ skipsProfile: false, skipsScent: true }), ["handles 1/2", "link 2/2 last"]);
+  // The first screen has no Back: the link screen for everyone who applied.
+  assert.equal(onboardingSteps({ skipsProfile: true }, 2).first, true);
+  assert.equal(onboardingSteps({ skipsProfile: false }, 1).first, true);
+  assert.equal(onboardingSteps({ skipsProfile: false }, 2).first, false);
+  assert.equal(ONBOARDING_STEP.link, 2, "a waitlist approval's seed (onboardingStep 2) starts them on the link");
+  // The scent step: everyone on the VIP List; not a trial member.
+  assert.equal(onboardingHasScent({ vip: true }), true);
+  assert.equal(onboardingHasScent({}), true);
+  assert.equal(onboardingHasScent({ vip: false }), false);
 });
 
 /* --------------------------------------------------------------- migration */

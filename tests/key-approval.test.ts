@@ -937,19 +937,22 @@ test("onboarding: a waitlist approval starts on Pick your scent with the applied
   assert.equal(memberSeedFromApplication({ tiktok: null, instagram: null, email: "x@y.co" }), null);
   assert.equal(memberSeedFromApplication(applicationPrefill({ inviterId: "33333333-3333-4333-8333-333333333333", waitlistId: null }, null)), null);
 
-  // Waitlist approval: three steps (scent, code, path). "Pick your scent" is Step 1 of 3 with no Back; step 1 (profile) can't be reached.
-  assert.deepEqual(onboardingSteps(true, 2), { step: 2, shown: 1, of: 3, first: true });
-  assert.deepEqual(onboardingSteps(true, 3), { step: 3, shown: 2, of: 3, first: false });
-  assert.deepEqual(onboardingSteps(true, 4), { step: 4, shown: 3, of: 3, first: false });
-  assert.deepEqual(onboardingSteps(true, 1), { step: 2, shown: 1, of: 3, first: true });
-  // Share Key invite: four (handles, scent, code, path).
-  assert.deepEqual(onboardingSteps(false, 1), { step: 1, shown: 1, of: 4, first: true });
-  assert.deepEqual(onboardingSteps(false, 2), { step: 2, shown: 2, of: 4, first: false });
-  assert.deepEqual(onboardingSteps(false, 3), { step: 3, shown: 3, of: 4, first: false });
-  assert.deepEqual(onboardingSteps(false, 4), { step: 4, shown: 4, of: 4, first: false });
-  // Nothing past the last screen, nothing before the first.
-  assert.deepEqual(onboardingSteps(false, 9), { step: 4, shown: 4, of: 4, first: false });
-  assert.deepEqual(onboardingSteps(true, 0), { step: 2, shown: 1, of: 3, first: true });
+  // Waitlist approval, link first: two steps (link and code, then the optional scent). "Here's your link and code" is Step 1 of 2 with no Back; step 1 (profile) can't be reached.
+  const approved = { skipsProfile: true };
+  assert.deepEqual(onboardingSteps(approved, 2), { step: 2, shown: 1, of: 2, first: true, last: false });
+  assert.deepEqual(onboardingSteps(approved, 3), { step: 3, shown: 2, of: 2, first: false, last: true });
+  assert.deepEqual(onboardingSteps(approved, 1), { step: 2, shown: 1, of: 2, first: true, last: false });
+  // A trial member: one screen, the link and code, and it is the last (no free scent until their first sale).
+  assert.deepEqual(onboardingSteps({ skipsProfile: true, skipsScent: true }, 3), { step: 2, shown: 1, of: 1, first: true, last: true });
+  // Share Key invite: three (handles, link and code, scent).
+  const invited = { skipsProfile: false };
+  assert.deepEqual(onboardingSteps(invited, 1), { step: 1, shown: 1, of: 3, first: true, last: false });
+  assert.deepEqual(onboardingSteps(invited, 2), { step: 2, shown: 2, of: 3, first: false, last: false });
+  assert.deepEqual(onboardingSteps(invited, 3), { step: 3, shown: 3, of: 3, first: false, last: true });
+  // Nothing past the last screen (an old "step 4 · Your path" link lands on the last one), nothing before the first.
+  assert.deepEqual(onboardingSteps(invited, 4), { step: 3, shown: 3, of: 3, first: false, last: true });
+  assert.deepEqual(onboardingSteps(invited, 9), { step: 3, shown: 3, of: 3, first: false, last: true });
+  assert.deepEqual(onboardingSteps(approved, 0), { step: 2, shown: 1, of: 2, first: true, last: false });
 });
 
 test("waitlist form: a pasted profile link names its own platform and is cut down to the handle", () => {

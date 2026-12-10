@@ -21,12 +21,12 @@ type Ship = Record<string, string | null | undefined>;
 
 /* ------------------------------------------------------------ scent cards */
 
-export function ScentCards({ scents, picked, small }: { scents: MonthScent[]; picked?: string | null; small?: boolean }) {
+export function ScentCards({ scents, picked, small, required }: { scents: MonthScent[]; picked?: string | null; small?: boolean; /** The browser asks for a pick before sending (the server checks again). */ required?: boolean }) {
   return (
     <div role="radiogroup" aria-label="Pick your scent" className="p-scents">
       {scents.map((s) => (
         <label key={s.name} style={{ display: "block" }}>
-          <input className="k-sr" type="radio" name="scent" value={s.name} defaultChecked={picked?.toLowerCase() === s.name.toLowerCase()} />
+          <input className="k-sr" type="radio" name="scent" value={s.name} defaultChecked={picked?.toLowerCase() === s.name.toLowerCase()} required={required} />
           <span className={`p-scent ${small ? "p-scent-sm" : ""}`}>
             {s.image ? (
               // A plain <img>: the Back Room can point a scent at any image address, which next/image would refuse.
@@ -48,10 +48,14 @@ export function ScentCards({ scents, picked, small }: { scents: MonthScent[]; pi
 
 /* ---------------------------------------------------------------- ship to */
 
-/** The address on file with an "Edit" that opens the fields, or just the fields when there is none yet. Field names match My Card. */
-export function ShipToBlock({ ship, memberName, note, bare }: { ship: Ship; memberName?: string | null; note?: ReactNode; bare?: boolean }) {
+/**
+ * The address on file with an "Edit" that opens the fields, or just the fields when there is none yet. Field names match My Card.
+ * `required`: the browser asks for street, city and a ZIP before sending (the server checks again and keeps what was typed).
+ */
+export function ShipToBlock({ ship, memberName, note, bare, required }: { ship: Ship; memberName?: string | null; note?: ReactNode; bare?: boolean; required?: boolean }) {
   const has = Boolean(ship.address1 && ship.city && ship.zip);
-  const field = (name: string, label: string, value: string | null | undefined, extra: Record<string, string | number> = {}) => (
+  const need: Record<string, boolean> = required ? { required: true } : {};
+  const field = (name: string, label: string, value: string | null | undefined, extra: Record<string, string | number | boolean> = {}) => (
     <label className="p-field">
       {label}
       <input className="k-input" name={name} defaultValue={value ?? ""} {...extra} />
@@ -77,12 +81,12 @@ export function ShipToBlock({ ship, memberName, note, bare }: { ship: Ship; memb
         <summary style={{ color: "#8a6420", fontSize: 14, fontWeight: 600, minHeight: 44, display: has ? "flex" : "none", alignItems: "center" }}>Edit</summary>
         <div className="flex flex-col" style={{ gap: 8, paddingTop: 2 }}>
           {field("shipName", "Full name", ship.name ?? memberName, { autoComplete: "name" })}
-          {field("address1", "Street address", ship.address1, { autoComplete: "address-line1" })}
+          {field("address1", "Street address", ship.address1, { autoComplete: "address-line1", ...need })}
           {field("address2", "Apt, suite (optional)", ship.address2, { autoComplete: "address-line2" })}
-          {field("city", "City", ship.city, { autoComplete: "address-level2" })}
+          {field("city", "City", ship.city, { autoComplete: "address-level2", ...need })}
           <div className="grid grid-cols-2" style={{ gap: 8 }}>
             {field("province", "State", ship.province, { autoComplete: "address-level1", maxLength: 2 })}
-            {field("zip", "ZIP", ship.zip, { autoComplete: "postal-code", inputMode: "numeric" })}
+            {field("zip", "ZIP", ship.zip, { autoComplete: "postal-code", inputMode: "numeric", ...(required ? { required: true, pattern: "[0-9]{5}(-[0-9]{4})?", title: "5-digit ZIP" } : {}) })}
           </div>
           <input type="hidden" name="country" value={ship.country ?? "US"} />
         </div>
@@ -94,12 +98,12 @@ export function ShipToBlock({ ship, memberName, note, bare }: { ship: Ship; memb
 
 /* ------------------------------------------------------------- small forms */
 
-/** Pick the scent later (My Card): the same cards, the address, one button. */
-export function ScentPickForm({ scents, ship, memberName, action }: { scents: MonthScent[]; ship: Ship; memberName?: string | null; action: (fd: FormData) => void | Promise<void> }) {
+/** Pick the scent later (My Card): the same cards, the address, one button. `picked` = what they tapped before the form came back. */
+export function ScentPickForm({ scents, ship, memberName, action, picked }: { scents: MonthScent[]; ship: Ship; memberName?: string | null; action: (fd: FormData) => void | Promise<void>; picked?: string | null }) {
   return (
     <form action={action} className="flex flex-col" style={{ gap: 12 }}>
-      <ScentCards scents={scents} small />
-      <ShipToBlock ship={ship} memberName={memberName} bare />
+      <ScentCards scents={scents} small picked={picked} required />
+      <ShipToBlock ship={ship} memberName={memberName} bare required />
       <button type="submit" className="k-pill k-pill-sm" style={{ alignSelf: "flex-end", height: 48 }}>
         Send it
       </button>

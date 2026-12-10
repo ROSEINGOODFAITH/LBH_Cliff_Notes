@@ -8,6 +8,7 @@ import { keyDay } from "@/lib/key/time";
 import { formatMoney } from "@/lib/key/money";
 import type { LeaderRow } from "@/lib/key/service";
 import { headlineParts, type InviteBonusCopy } from "@/lib/key/invite-bonus";
+import { CopyButton } from "./key-client";
 
 /**
  * Home dashboard cards. One idea per card: an icon, one number or status, and a
@@ -344,5 +345,33 @@ export function InviteRow({ keys, bonus }: { keys: number; bonus?: { label: stri
         <IconChevron label="Open" quiet size={18} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
       </span>
     </Link>
+  );
+}
+
+/* -------------------------------------------------------------- trial code */
+
+/**
+ * A trial member's one-time code, small, near the top of Home while it is
+ * unused and not expired: "Your $39 code · TRIAL-… · Buy now". Buy now opens
+ * the store with the code already applied; the code can be copied too.
+ */
+export function TrialCodeCard({ title, code, href, button }: { title: string; code: string; href: string; button: string }) {
+  return (
+    <section id="h-trial-code" aria-label={title} className="flex items-center" style={{ gap: 12, padding: "12px 12px 12px 16px", borderRadius: 18, background: "#ece6dc", color: "#1a1714" }}>
+      <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+        <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
+          {title}
+        </span>
+        <span className="flex items-center" style={{ gap: 4, minWidth: 0 }}>
+          <span className="k-mono" style={{ fontSize: 15, fontWeight: 600, letterSpacing: ".06em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {code}
+          </span>
+          <CopyButton text={code} label="Copy" className="k-link" style={{ height: 36, flexShrink: 0, fontSize: 13 }} />
+        </span>
+      </span>
+      <a href={href} id="h-trial-buy" className="k-pill k-pill-sm k-gold k-pill-gold" style={{ flexShrink: 0, height: 44 }}>
+        {button}
+      </a>
+    </section>
   );
 }
