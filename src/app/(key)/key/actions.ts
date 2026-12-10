@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
-import { isWellFormedToken } from "@/lib/key/invites";
+import { isWellFormedToken, needsRequest } from "@/lib/key/invites";
+import { requestKeyFromInvite } from "@/lib/key/invite-request-service";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
@@ -16,6 +17,7 @@ import {
   claimVanity,
   createMemberInvite,
   getDrop,
+  getInviteByToken,
   getOrCreateDraftPost,
   claimVipBox,
   requestScent,
@@ -63,9 +65,31 @@ function shipToFrom(fd: FormData): ShipTo {
 export async function acceptInviteAction(fd: FormData) {
   const token = s(fd, "token");
   if (!isWellFormedToken(token)) redirect("/key/apply");
+  // A member's Key asks David first (Dec 9 2026): back to its page, where the button is "Request my Key".
+  if (needsRequest(await getInviteByToken(token).catch(() => null))) redirect(`/key/i/${token}`);
   (await cookies()).set(INVITE_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: true, maxAge: 7 * 86_400, path: "/" });
   const user = await getKeyUser();
   redirect(user ? "/key/onboarding" : "/key/sign-up?redirect_url=/key/onboarding");
+}
+
+/**
+ * A member's Key → "Request my Key" (David, Dec 9 2026): handle + email, no proofs. Uses the Key,
+ * puts them in line tied to the member who sent it, emails David the usual new-application alert
+ * ("Invited by @member"), then the "You're in line" screen.
+ */
+export async function requestKeyAction(fd: FormData) {
+  const token = s(fd, "token");
+  if (!isWellFormedToken(token)) redirect("/key/apply");
+  const back = (err: string): never => redirect(`/key/i/${token}?err=${err}`);
+  const email = s(fd, "email")?.toLowerCase() ?? null;
+  const { handle: h, platform } = parseHandleInput(s(fd, "handle"), s(fd, "platform"));
+  if (!h) back("handle");
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back("email");
+  const out = await requestKeyFromInvite({ token, email: email!, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null });
+  if (out.kind === "invalid") redirect(`/key/i/${token}`); // the page explains (used, expired…)
+  if (out.kind !== "added") redirect(out.kind === "joined" ? "/key/apply?done=joined" : "/key/apply?done=requestedAlready");
+  if (out.fresh) alertNewApplication("added", { name: s(fd, "name"), email: email!, handle: h!, platform, proofCount: 0, proofUrl: null, origin: await appOrigin(), invitedBy: out.inviterHandle });
+  redirect("/key/apply?done=requested");
 }
 
 /** A screenshot from the apply form: an image under the upload cap, or nothing. "bad" = sent but not usable. */
@@ -131,6 +155,7 @@ async function onboardingMember() {
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");
     // Link first: claiming the Key also makes the word, link and code when we already know a handle.
     const res = await claimKeyWithLink({ token, clerkUserId: user.userId, email: user.email, name: user.name });
+    if (!res.ok && res.reason === "request") redirect(`/key/i/${token}`); // a member's Key: request it first
     if (!res.ok) redirect(`/key/apply?err=${res.reason}`);
     member = res.member;
   }

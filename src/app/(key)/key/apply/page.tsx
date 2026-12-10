@@ -50,11 +50,15 @@ const DONE: Record<string, string> = {
   // PRIVACY: the same words whether or not a send happened (throttled, email off): no code, no link, no detail.
   approved: "This email is already approved. We just sent your Key again. Check your inbox and spam.",
   joined: "You already have a Key. Sign in to open it.",
+  // Asked with a member's Key (Dec 9 2026): in line for David, tied to the member who sent it.
+  requested: KEY_CONFIG.invites.request.done,
+  // PRIVACY: the same words whether that email is in line, in the trial or approved. The Key was not used.
+  requestedAlready: "This email already applied, so the Key wasn\u2019t used. Watch your inbox (and spam) for our reply.",
   // PRIVACY: an email that already has a trial. Nothing about that trial (code, link) is shown here.
   already: "You\u2019re already in \u2014 check your inbox (and spam) for your code and link.",
 };
 /** The "done" screens that mean "already in" (no "what happens next" steps). */
-const ALREADY_IN = new Set(["approved", "joined", "already"]);
+const ALREADY_IN = new Set(["approved", "joined", "already", "requestedAlready"]);
 
 /** The waitlist: "Join the Creator Army." What it is, what you get (three icons), one form, one button. */
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ done?: string; err?: string; t?: string }> }) {

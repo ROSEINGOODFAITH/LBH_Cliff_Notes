@@ -5,6 +5,7 @@ import { emailOutcome, linkOutcome } from "@/lib/key/approval";
 import { keyEmailLive, keyEmailOffReason } from "@/lib/key/adapters";
 import { appOrigin } from "@/lib/key/session";
 import { getWaitlistInvite, listWaitlist } from "@/lib/key/service";
+import { invitersForWaitlist } from "@/lib/key/invite-request-service";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { waitlistAction } from "../actions";
@@ -55,6 +56,8 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const [rows, origin, shown, pre] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps()]);
+  // Asked with a member's Key (Dec 9 2026): who sent it. Approve / Not now work as for anyone.
+  const inviters = await invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>());
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
   const mail = shown ? emailOutcome(shown.invite, shown.email) : null;
   const code = shown ? linkOutcome(shown.invite) : null; // only set when they will be asked for a code (or to sign in)
@@ -100,10 +103,15 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                       {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
                       {!w.tiktokHandle && !w.igHandle && "—"}
                     </div>
+                    {inviters.get(w.id) && (
+                      <span className="a-tag a-tag-gold" style={{ display: "inline-block", marginTop: 6 }}>
+                        Invited by {inviters.get(w.id)!.handle}
+                      </span>
+                    )}
                     <PrebuiltTags pre={pre.byWaitlist.get(w.id)} href={w.inviteId ? `/key-admin/add-creator?invite=${w.inviteId}` : undefined} />
                   </td>
                   <td>
-                    <Proofs w={w} />
+                    {inviters.get(w.id) && w.proofCount == null ? <span className="a-dim" style={{ fontSize: 12 }}>Asked with a member&apos;s Key · no proofs asked</span> : <Proofs w={w} />}
                   </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>

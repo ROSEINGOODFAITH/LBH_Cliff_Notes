@@ -5,11 +5,11 @@ import { BackLink, Cap, Chk, GoldKey, InfoDot, KeyShell, LinkText, Notice, Steps
 import { ScentCards, ShipToBlock } from "@/components/key/path-parts";
 import { CopyButton, SaveQrButton } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { isWellFormedToken } from "@/lib/key/invites";
+import { isWellFormedToken, needsRequest } from "@/lib/key/invites";
 import { qrSvg } from "@/lib/key/qr";
 import { memberSeedFromApplication, onboardingHandleFields } from "@/lib/key/approval";
 import { getKeyUser, getMemberForUser, INVITE_COOKIE } from "@/lib/key/session";
-import { activeMemberCount, applicationForInvite, getMemberByClerkId, getMonthScents, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
+import { activeMemberCount, applicationForInvite, getInviteByToken, getMemberByClerkId, getMonthScents, getShipRequests, mainLink, memberNoLabel, updateMember } from "@/lib/key/service";
 import { claimKeyWithLink, ensureMemberLink } from "@/lib/key/onboarding-service";
 import { decodeShipDraft, isShipDraftError, SHIP_DRAFT_COOKIE, shipForForm } from "@/lib/key/onboarding";
 import { findMonthScent, ONBOARDING_STEP, onboardingHasScent, onboardingSteps, scentReachOut } from "@/lib/key/path";
@@ -45,6 +45,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   if (!member) {
     const token = (await cookies()).get(INVITE_COOKIE)?.value;
     if (!isWellFormedToken(token)) redirect("/key/apply?err=invite");
+    // A member's Key (even one presented before Dec 9 2026) asks David first: back to its "Request my Key" page.
+    if (needsRequest(await getInviteByToken(token).catch(() => null))) redirect(`/key/i/${token}`);
     inviteToken = token;
   }
   // Approved from the waitlist? The application already gave us their handle, so "Create Your

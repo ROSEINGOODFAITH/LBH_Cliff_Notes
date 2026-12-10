@@ -58,3 +58,18 @@ export function expiresInLabel(expiresAt: Date, now: Date = new Date()): string 
 export function keysAfterGrant(current: number, grant: number): number {
   return Math.max(0, Math.floor(current) + Math.floor(grant));
 }
+
+/**
+ * Share Key: a Key used by a friend's request (David, Dec 9 2026). "Requested by @handle · waiting
+ * for approval", then where their application stands. `joined` once they have an account.
+ */
+export function keyRequestLine(handle: string, status: string): string {
+  const r = KEY_CONFIG.invites.request;
+  const state = status === "trial" ? r.inTrial : status === "invited" ? r.approved : status === "declined" ? r.notNow : r.waiting;
+  return `Requested by ${handle} · ${state}`;
+}
+
+/** A member's Key opens the request form, not the sign-up (inviterId set = a member's Key). */
+export function needsRequest(invite: { inviterId?: string | null } | null | undefined): boolean {
+  return Boolean(invite?.inviterId);
+}

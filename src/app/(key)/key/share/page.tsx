@@ -2,7 +2,8 @@ import { BackLink, BigWinStamp, Cap, Chk, GoldKey, KeyShell, Notice, heroGradien
 import { ShareMenu, SubmitOnce } from "@/components/key/key-client";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyDay } from "@/lib/key/time";
-import { inviteValidity } from "@/lib/key/invites";
+import { inviteValidity, keyRequestLine } from "@/lib/key/invites";
+import { requestsForInvites } from "@/lib/key/invite-request-service";
 import { appOrigin, requireKeyMember } from "@/lib/key/session";
 import { getMemberByClerkId, lineage, listInvites, reclaimExpiredInvites } from "@/lib/key/service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -47,7 +48,10 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const sent = live.filter((i) => inviteValidity(i, now) === "ok");
   const usedCount = live.filter((i) => i.status === "used").length;
   const total = usedCount + sent.length + member.keysAvailable;
-  const pickFor = (inviteId: string) => line.picks.find((p) => p.inviteId === inviteId);
+  // A Key that opened their account, or (since Dec 9 2026) a Key whose request David approved and who then joined.
+  const pickFor = (inv: { id: string; usedById: string | null }) => line.picks.find((p) => p.inviteId === inv.id || (inv.usedById != null && p.id === inv.usedById));
+  // Keys used by a friend's request that hasn't become an account yet: "Requested by @handle · waiting for approval".
+  const requests = await requestsForInvites(live.filter((i) => i.status === "used" && !i.usedById).map((i) => i.id)).catch(() => new Map<string, { handle: string; status: string }>());
   const slots = [
     ...live.filter((i) => i.status === "used").map((i) => ({ kind: "used" as const, invite: i })),
     ...sent.map((i) => ({ kind: "sent" as const, invite: i })),
@@ -97,7 +101,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               { left: 136, top: 60, transform: undefined },
               { left: 171, top: 54, transform: "rotate(-22deg)" },
             ][i];
-            const name = slot.invite ? pickFor(slot.invite.id)?.handle.replace(/^@/, "").split(/[^a-z0-9]/i)[0] ?? null : null;
+            const name = slot.invite ? pickFor(slot.invite)?.handle.replace(/^@/, "").split(/[^a-z0-9]/i)[0] ?? null : null;
             return (
               <div key={i} style={{ position: "absolute", left: pos.left, top: pos.top, transform: pos.transform, transformOrigin: "35px 0" }}>
                 <div style={{ opacity: slot.kind === "used" ? 0.28 : 1, lineHeight: 0 }}>
@@ -142,7 +146,19 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
               );
               const top = i ? "1px solid #cfc6b8" : undefined;
               if (slot.kind === "used") {
-                const pick = pickFor(slot.invite.id);
+                const pick = pickFor(slot.invite);
+                const asked = pick ? undefined : requests.get(slot.invite.id);
+                if (asked) {
+                  return (
+                    <div key={slot.invite.id} className="flex items-center" style={{ gap: 12, minHeight: 58, borderTop: top }}>
+                      {num}
+                      <div className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>{keyRequestLine(asked.handle, asked.status)}</span>
+                        <span style={{ fontSize: 12, color: "#4f4840" }}>Asked {keyDay(slot.invite.usedAt ?? slot.invite.createdAt)}</span>
+                      </div>
+                    </div>
+                  );
+                }
                 // Where this Key's invite bonus stands (the member's own money on their own screen).
                 const bonus = pick ? bonusStates.get(pick.id) : undefined;
                 return (

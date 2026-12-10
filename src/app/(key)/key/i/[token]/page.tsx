@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { BigWinStamp, Cap, KeyHero, KeyShell, heroGradient } from "@/components/key/key-ui";
+import { BigWinStamp, Cap, KeyHero, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { potRateLabel } from "@/lib/key/bonus";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { expiresInLabel, isWellFormedToken, inviteValidity } from "@/lib/key/invites";
+import { expiresInLabel, isWellFormedToken, inviteValidity, needsRequest } from "@/lib/key/invites";
 import { getInviteByToken, memberNoLabel, nextMemberNo } from "@/lib/key/service";
-import { acceptInviteAction } from "../../actions";
+import { acceptInviteAction, requestKeyAction } from "../../actions";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { getMemberById } from "@/lib/key/service";
@@ -14,9 +14,16 @@ import { inviteProblemView } from "@/lib/key/invite-landing";
 
 export const dynamic = "force-dynamic";
 
+/** "Request my Key" sent back (checked again on the server). */
+const REQUEST_ERR: Record<string, string> = {
+  handle: "Add your TikTok or Instagram handle.",
+  email: "Add an email so we can send your Key.",
+};
+
 /** Invite landing: "You've been sent a Key." */
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
+export default async function InvitePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ err?: string }> }) {
   const { token } = await params;
+  const sp = await searchParams;
   const invite = isWellFormedToken(token) ? await getInviteByToken(token) : null;
   const validity = isWellFormedToken(token) ? inviteValidity(invite) : "malformed";
 
@@ -58,6 +65,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     );
   }
 
+  const req = KEY_CONFIG.invites.request;
   const keyNo = memberNoLabel(await nextMemberNo());
   const sender = invite.inviterHandle ?? "Laurel Bath House";
   const path = pathCopy();
@@ -136,12 +144,47 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             ))}
           </div>
         </div>
-        <form action={acceptInviteAction} style={{ marginTop: "auto" }}>
-          <input type="hidden" name="token" value={token} />
-          <button type="submit" className="k-pill">
-            Present your Key
-          </button>
-        </form>
+        {needsRequest(invite) ? (
+          // A member's Key asks David first (Dec 9 2026): handle + email, then "You're in line".
+          <form action={requestKeyAction} className="flex flex-col" style={{ marginTop: "auto", gap: 12, color: "#1a1714" }}>
+            <input type="hidden" name="token" value={token} />
+            <p className="text-center" style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
+              {req.intro}
+            </p>
+            {sp.err && <Notice tone="warn">{REQUEST_ERR[sp.err] ?? "Something went wrong. Try again."}</Notice>}
+            <label className="k-cap k-label">
+              TikTok or IG handle
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="text" name="handle" placeholder="@yourhandle" autoCapitalize="none" autoCorrect="off" required />
+            </label>
+            <div className="grid grid-cols-2" role="radiogroup" aria-label="Where is that handle" style={{ gap: 8 }}>
+              {[
+                ["tiktok", "TikTok"],
+                ["instagram", "Instagram"],
+              ].map(([v, l], i) => (
+                <label key={v} style={{ display: "block" }}>
+                  <input className="k-sr" type="radio" name="platform" value={v} defaultChecked={i === 0} />
+                  <span className="k-choice" style={{ height: 44, fontSize: 14 }}>
+                    {l}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="k-cap k-label">
+              Email
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="email" name="email" placeholder="you@email.com" autoComplete="email" required />
+            </label>
+            <button type="submit" className="k-pill">
+              {req.button}
+            </button>
+          </form>
+        ) : (
+          <form action={acceptInviteAction} style={{ marginTop: "auto" }}>
+            <input type="hidden" name="token" value={token} />
+            <button type="submit" className="k-pill">
+              Present your Key
+            </button>
+          </form>
+        )}
         <div className="flex items-center justify-between" style={{ marginTop: -8 }}>
           <Link href="/key/apply" className="k-plain k-u flex items-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
             No Key? Join the waitlist

@@ -192,10 +192,14 @@ test("link first, trial: the word is made on claim too; the link screen is their
   assert.equal(jar.has("lbh_key_invite"), false, "the invite cookie is cleared");
 });
 
-test("a Share Key invitee: no handle yet, so Create Your Profile comes first; the word is made the moment they give one", { skip }, async () => {
+test("a house Key with no application: no handle yet, so Create Your Profile comes first; the word is made the moment they give one", { skip }, async () => {
+  // A member's Share Key no longer opens an account (Dec 9 2026): it makes a request for David (key-invite-request-db.test.ts).
   const [inviter] = await db.insert(s.keyMembers).values({ clerkUserId: "t_host", memberNo: 900, vanity: "hostess", status: "active", keysAvailable: 3, tiktokHandle: "hostess" }).returning();
-  const inv = await svc.createMemberInvite(inviter.id);
-  assert.ok(inv.ok);
+  const memberKey = await svc.createMemberInvite(inviter.id);
+  assert.ok(memberKey.ok);
+  assert.deepEqual(await ob.claimKeyWithLink({ token: memberKey.invite.token, clerkUserId: "t_noa", email: "noa@example.com", name: null }), { ok: false, reason: "request" });
+  // A team-made house Key (no application behind it) still starts on Create Your Profile.
+  const inv = { invite: await svc.createHouseInvite("house key for Noa") };
   const res = await ob.claimKeyWithLink({ token: inv.invite.token, clerkUserId: "t_noa", email: "noa@example.com", name: null });
   assert.ok(res.ok);
   assert.equal(res.member.vanity, null, "nothing to make the word from yet");

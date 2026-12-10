@@ -154,6 +154,24 @@ export const KEY_CONFIG = {
     tokenBytes: 24,
     /** One-time invite links expire after this many days. */
     expiryDays: 7, // PLACEHOLDER
+    /**
+     * DAVID'S DECISION (Dec 9 2026): a friend invited with a member's Key needs David's approval.
+     * Opening the Key shows the same pitch; the button becomes "Request my Key": a short form
+     * (handle + email) that puts them in line on the Waitlist, tied to the member who sent it.
+     * The Key is used by the request. Approve sends the normal approval email; Not now, the trial.
+     */
+    request: {
+      button: "Request my Key",
+      sending: "Sending\u2026",
+      intro: "Leave your handle and email. We look at every audience by hand.",
+      /** Share Key, a Key used by a request (by status of their application). */
+      waiting: "waiting for approval",
+      inTrial: "in the trial",
+      approved: "approved · not joined yet",
+      notNow: "not this time",
+      /** The "You're in line" screen after a request. */
+      done: "Your Key request is in. If it's a fit, your Key lands in your inbox. Check spam too.",
+    },
   },
 
   /* ------------------------------------------------------- invite bonus */

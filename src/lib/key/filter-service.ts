@@ -188,7 +188,8 @@ export async function trialFromWaitlist(waitlistId: string, deps: { shopify?: Ke
   const usedLink = await db
     .select({ id: keyInvites.id })
     .from(keyInvites)
-    .where(and(eq(keyInvites.waitlistId, row.id), or(eq(keyInvites.status, "used"), isNotNull(keyInvites.usedAt))))
+    // House links only: a member's Key tied to this row was "used" by the request itself (invite-request-service.ts).
+    .where(and(eq(keyInvites.waitlistId, row.id), isNull(keyInvites.inviterId), or(eq(keyInvites.status, "used"), isNotNull(keyInvites.usedAt))))
     .limit(1);
   const [member] = await db.select({ id: keyMembers.id }).from(keyMembers).where(sql`lower(${keyMembers.email}) = ${row.email.trim().toLowerCase()}`).limit(1);
   if (member || usedLink.length) return { kind: "joined", email: row.email };

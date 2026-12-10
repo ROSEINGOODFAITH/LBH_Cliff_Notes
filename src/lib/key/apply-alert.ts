@@ -75,6 +75,8 @@ export interface ApplyAlertInput {
   trial: boolean;
   /** The app's public address, for the Waitlist link (null = unknown). */
   origin: string | null;
+  /** A request made with a member's Key (Dec 9 2026): that member's handle ("Invited by @handle"). */
+  invitedBy?: string | null;
 }
 
 export const APPLY_ALERT_SUBJECT = "New Creator Army application";
@@ -117,11 +119,14 @@ export function buildApplyAlert(input: ApplyAlertInput): Omit<KeyEmailMessage, "
   const proofUrl = httpLink(input.proofUrl);
   const review = waitlistLink(input.origin);
   const trial = input.trial ? "Yes. They skipped the proofs and started the trial." : "No. Waiting on the Waitlist for you.";
-  const subject = handle ? `${APPLY_ALERT_SUBJECT}: @${handle}` : APPLY_ALERT_SUBJECT;
+  const inviter = bareHandle(input.invitedBy ?? "");
+  const invitedBy = inviter ? `Invited by @${inviter}` : null;
+  const subject = `${handle ? `${APPLY_ALERT_SUBJECT}: @${handle}` : APPLY_ALERT_SUBJECT}${invitedBy ? ` · ${invitedBy}` : ""}`;
 
   const rows: Array<[string, string, string | null]> = [
     ["Name", name, null],
     ["Email", email, null],
+    ...(invitedBy ? ([["Invited", `${invitedBy} (they used their Key to ask; no proofs asked)`, null]] as Array<[string, string, string | null]>) : []),
     ["Handle", handle ? `@${handle} on ${platform}` : `(none) on ${platform}`, null],
     ["Profile", profile ?? "(none)", profile],
     ["Proofs", `${proofs} of 3`, null],

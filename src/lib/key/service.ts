@@ -10,14 +10,14 @@
  * Neon HTTP has no interactive transactions, so every race-sensitive step is a
  * single guarded statement (UPDATE … WHERE … RETURNING / ON CONFLICT DO NOTHING).
  */
-import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInstoreVideos, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { storeCreditValue, summarizeEarnings } from "./money";
 import { isLegacyCreditBonus } from "./invite-bonus";
 import { bottlesToTopN, quarterOf, rankSellers, risingMembers, type RankedSeller } from "./bonus";
-import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant } from "./invites";
+import { generateInviteToken, inviteExpiry, inviteValidity, keysAfterGrant, needsRequest } from "./invites";
 import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplication, type ApplicationPrefill, type ApprovalResult, type ApprovalStore } from "./approval";
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
@@ -120,6 +120,8 @@ export async function claimInviteAndCreateMember(args: {
   const invite = await getInviteByToken(args.token);
   const validity = inviteValidity(invite);
   if (validity !== "ok" || !invite) return { ok: false, reason: validity };
+  // A member's Key no longer opens an account (David, Dec 9 2026): it makes a request for David to approve.
+  if (needsRequest(invite)) return { ok: false, reason: "request" };
 
   const [claimed] = await db
     .update(keyInvites)
@@ -132,6 +134,9 @@ export async function claimInviteAndCreateMember(args: {
   const seed = memberSeedFromApplication(await applicationForInvite({ inviteId: invite.id }).catch(() => null));
   // Skipped all three proofs on the apply page: a TRIAL member (not on the VIP List until their first sale).
   const trial = await trialSeedForInvite(invite.waitlistId).catch(() => null);
+  // Came in on a member's Key (a request, then approved or sent the trial): that member is their inviter,
+  // so the invite bonus is credited exactly as when a Key opened the account directly.
+  const viaKey = await memberKeyForWaitlist(invite.waitlistId).catch(() => null);
   const [member] = await db
     .insert(keyMembers)
     .values({
@@ -139,7 +144,7 @@ export async function claimInviteAndCreateMember(args: {
       email: args.email,
       name: args.name,
       memberNo: await nextMemberNo(),
-      invitedById: invite.inviterId,
+      invitedById: invite.inviterId ?? viaKey?.inviterId ?? null,
       inviteId: invite.id,
       keysAvailable: KEY_CONFIG.invites.keysPerMember,
       verified: { email: Boolean(args.email) },
@@ -148,9 +153,23 @@ export async function claimInviteAndCreateMember(args: {
     })
     .returning();
   await db.update(keyInvites).set({ usedById: member.id }).where(eq(keyInvites.id, invite.id));
+  // The member's Key that made the request now shows who joined with it (Share Key).
+  if (viaKey) await db.update(keyInvites).set({ usedById: member.id }).where(and(eq(keyInvites.id, viaKey.id), isNull(keyInvites.usedById)));
   // A pre-built account ("Add a creator"): tie it to this member and give them the rates that were set for them.
   const preset = await applyPrebuildToMember(invite.id, member.id).catch(() => null);
   return { ok: true, member: preset ? { ...member, ...preset } : member };
+}
+
+/** The member's Key a waitlist row was requested with (see invite-request-service.ts), if any. */
+async function memberKeyForWaitlist(waitlistId: string | null | undefined): Promise<{ id: string; inviterId: string } | null> {
+  if (!isUuid(waitlistId)) return null;
+  const [k] = await db
+    .select({ id: keyInvites.id, inviterId: keyInvites.inviterId })
+    .from(keyInvites)
+    .where(and(eq(keyInvites.waitlistId, waitlistId), isNotNull(keyInvites.inviterId)))
+    .orderBy(keyInvites.createdAt)
+    .limit(1);
+  return k?.inviterId ? { id: k.id, inviterId: k.inviterId } : null;
 }
 
 /** The trial fields for a member who joins through a trial link (null for everyone else). */
