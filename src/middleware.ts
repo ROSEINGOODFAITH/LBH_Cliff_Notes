@@ -3,6 +3,7 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server
 import { brandConfig } from "../brand.config";
 import { isTeamEmail } from "./lib/clerk-email";
 import { canonicalRedirect } from "./lib/key/canonical-host";
+import { isKeySignInArea, keySignInRedirect } from "./lib/key/sign-in-redirect";
 
 /**
  * Public routes — everything else requires a signed-in user.
@@ -55,6 +56,12 @@ async function isTeamUser(userId: string): Promise<boolean> {
 
 const clerk = clerkMiddleware(async (auth, req) => {
   if (isPublicRoute(req)) return NextResponse.next();
+  // Signed out on a Key page (/key/…, /key-admin): our own sign-in, then back here.
+  // Only page loads (GET/HEAD); /api and form posts keep Clerk's 404 below. /key/sign-in is public, so no loop.
+  const { pathname, search } = req.nextUrl;
+  if (isKeySignInArea(pathname) && (req.method === "GET" || req.method === "HEAD") && !(await auth()).userId) {
+    return NextResponse.redirect(new URL(keySignInRedirect(pathname, search), req.url));
+  }
   const { userId } = await auth.protect();
   if (isCreatorRoute(req)) return NextResponse.next();
   if (!(await isTeamUser(userId))) {
