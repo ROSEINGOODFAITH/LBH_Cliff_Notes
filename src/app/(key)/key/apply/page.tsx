@@ -277,7 +277,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
                 </span>
               )}
               <Link href="/key/sign-in" className="k-plain k-u flex items-center justify-center" style={{ height: 44, fontSize: 14, fontWeight: 500, color: "#1a1714" }}>
-                I have a Key
+                Already a member? Sign in
               </Link>
             </div>
           </form>
