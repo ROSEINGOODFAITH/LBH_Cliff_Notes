@@ -357,6 +357,7 @@ async function postSystem(v: { type: LoungeSystemType; key: string; body: string
  * the member moved up inside the top group (config: rankShoutoutTop) this quarter. Never throws — a
  * Lounge hiccup must not fail a sale.
  */
+/** `now` is the sale's own time (its orderedAt): the rank shout-out is about the quarter the sale counts in. */
 export async function announceSale(memberId: string, bottles: number, now = new Date()): Promise<void> {
   if (bottles <= 0) return;
   try {

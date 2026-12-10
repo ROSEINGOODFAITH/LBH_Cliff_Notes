@@ -221,6 +221,12 @@ export const KEY_CONFIG = {
       steps: ["Invite", "They're accepted", "They sell 1 bottle to a new customer"] as readonly string[],
       payoff: "You get {amount} cash",
       terms: "Paid in cash with your payout after we approve it. New customers only. Terms apply.",
+      /**
+       * The same two lines for a member who gets paid in store credit (My Card): their bonus goes out as
+       * store credit with the usual "+25%" ({credit} = $62.50 for a $50 bonus), so "cash" would be wrong for them.
+       */
+      payoffStoreCredit: "You get {credit} in store credit",
+      termsStoreCredit: "Paid as store credit with your payout after we approve it. New customers only. Terms apply.",
       /** The button on the Home banner. */
       button: "Invite",
     },

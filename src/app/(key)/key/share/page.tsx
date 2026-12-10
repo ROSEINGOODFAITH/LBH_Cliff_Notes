@@ -41,7 +41,8 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
   const offerLive = inviteOfferLive(now) && member.vip && member.status !== "paused";
   /** Paused (David, Dec 8 2026): no new links and no sharing; the pause note stands where the buttons were. */
   const paused = member.status === "paused";
-  const offer = inviteBonusCopy();
+  // Paid in store credit? Their bonus is store credit too ($62.50 for $50), so the payoff says so.
+  const offer = inviteBonusCopy(undefined, undefined, member.payoutMethod);
   /** The offer leads the screen, so the key ring (and the dark-to-gold fade behind it) sits this much lower. */
   const lift = offerLive ? 340 : 0;
   const live = invites.filter((i) => i.status !== "revoked");

@@ -66,8 +66,8 @@ export default async function KeyHome() {
   const starting = lifetime <= 0;
   const addedPost = posts.some((p) => p.status !== "draft");
   const count = (v: number) => v.toLocaleString("en-US");
-  /** Sales being checked or ready to pay, plus approved invite bonuses not paid yet. */
-  const onTheWay = earnings.pendingCents + earnings.payableCents + earnings.inviteOnTheWayCents;
+  /** Sales being checked or ready to pay (less refunds still owed), plus approved quarterly and invite bonuses not paid yet. */
+  const onTheWay = earnings.onTheWayCents;
   /** The invite bonus: the banner, the badge and the copy show only while the offer is on. */
   // A trial member has no Keys until their first sale (the VIP List), so the invite offer waits until then.
   const offerLive = inviteOfferLive(now) && member.vip && member.status !== "paused";
@@ -82,6 +82,8 @@ export default async function KeyHome() {
     { icon: "hourglass", label: `Being checked · ${KEY_CONFIG.pendingHoldDays} days`, value: formatMoney(earnings.pendingCents) },
     { icon: "clock", label: "Ready to pay", value: formatMoney(earnings.payableCents) },
     { icon: "banknote", label: "Paid", value: formatMoney(earnings.paidCents) },
+    // A refund on a sale that was already paid: Earned drops below Paid, so say where the difference goes.
+    ...(earnings.owedCents > 0 ? [{ icon: "clock" as const, label: "Refunds · out of your next payout", value: `−${formatMoney(earnings.owedCents)}` }] : []),
     ...(earnings.bonusCents > 0 ? [{ icon: "pot" as const, label: "Quarterly Bonus", value: formatMoney(earnings.bonusCents) }] : []),
     ...(earnings.inviteCashCents > 0 ? [{ icon: "gift" as const, label: "Invite bonus", value: formatMoney(earnings.inviteCashCents) }] : []),
     ...(earnings.inviteCreditCents > 0 ? [{ icon: "gift" as const, label: "Invite bonus · store credit", value: formatMoney(earnings.inviteCreditCents) }] : []),

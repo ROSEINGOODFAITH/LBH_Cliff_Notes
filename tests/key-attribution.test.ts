@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { bottlesInOrder, extractAttribution, isGiftCardLine, isGiftCardOnlyOrder, orderNetCents, refundTotals, verifyShopifyHmac } from "../src/lib/key/shopify-order";
+import { bottlesInOrder, extractAttribution, isGiftCardLine, isGiftCardOnlyOrder, orderNetCents, orderNotPaidYet, refundTotals, verifyShopifyHmac } from "../src/lib/key/shopify-order";
 import { codeFor, displayLink, slugFor, validatePostUrl, validateVanity, vanityCandidates } from "../src/lib/key/vanity";
 import { qrSvg } from "../src/lib/key/qr";
 
@@ -109,4 +109,9 @@ test("QR is generated server-side as SVG", async () => {
   const svg = await qrSvg("https://laurelbathhouse.com/jules");
   assert.match(svg, /^<svg/);
   assert.match(svg, /<path/);
+});
+
+test("orderNotPaidYet: only a paid order is a sale; no status on the payload trusts the topic", () => {
+  for (const s of ["pending", "authorized", "partially_paid", "voided", "expired", "PENDING"]) assert.equal(orderNotPaidYet({ financial_status: s }), true, s);
+  for (const s of ["paid", "partially_refunded", "refunded", "", null, undefined]) assert.equal(orderNotPaidYet({ financial_status: s }), false, String(s));
 });

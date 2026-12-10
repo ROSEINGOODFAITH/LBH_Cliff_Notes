@@ -328,3 +328,17 @@ test("signs of self-dealing are worked out and shown, never acted on", () => {
   // A sale from before this check existed says so, instead of looking clean.
   assert.match(selfDealingSignals({ flags: null, invitedSaleCount: 3, inviter: jules, invited: remy })[0], /was not compared/);
 });
+
+test("Share Key's payoff for a member paid in store credit says store credit ($62.50 for $50), never cash", () => {
+  const cash = inviteBonusCopy(5_000, undefined, "venmo");
+  assert.equal(cash.payoff, "You get $50 cash");
+  assert.match(cash.terms, /^Paid in cash/);
+  const credit = inviteBonusCopy(5_000, undefined, "store_credit");
+  assert.equal(credit.payoff, "You get $62.50 in store credit");
+  assert.equal(storeCreditValue(5_000), 6_250);
+  assert.doesNotMatch(credit.terms, /cash/i);
+  assert.equal(credit.headline, cash.headline, "the headline stays the same for everyone");
+  assert.equal(inviteBonusCopy(8_000, undefined, "store_credit").payoff, "You get $100 in store credit");
+  // No method (the approval email, the public details page): the cash words.
+  assert.equal(inviteBonusCopy().payoff, "You get $50 cash");
+});

@@ -453,10 +453,19 @@ export async function savePostUrl(memberId: string, postId: string, platform: "t
   return post ?? null;
 }
 
+/**
+ * 1 for a credited Shopify order that still counts after its refunds (some bottle or some money is left), else 0.
+ * "Ordered" on Submit and Posts counts these, so an order refunded in full stops counting, the same as its bottles.
+ */
+export const ORDER_STILL_COUNTS = sql<number>`case when ${keyAttributedOrders.source} = 'shopify' and (
+  ${keyAttributedOrders.bottles} + coalesce((select sum(r.bottles) from key_attributed_orders r where r.source = 'adjustment' and r.status = 'credited' and r.shopify_order_id = ${keyAttributedOrders.shopifyOrderId}), 0) > 0
+  or ${keyAttributedOrders.netCents} + coalesce((select sum(r.net_cents) from key_attributed_orders r where r.source = 'adjustment' and r.status = 'credited' and r.shopify_order_id = ${keyAttributedOrders.shopifyOrderId}), 0) > 0
+) then 1 else 0 end`;
+
 export async function postStats(postId: string) {
   const [row] = await db
     .select({
-      ordered: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'shopify' then 1 else 0 end), 0)`,
+      ordered: sql<number>`coalesce(sum(${ORDER_STILL_COUNTS}), 0)`,
       receipts: sql<number>`coalesce(sum(case when ${keyAttributedOrders.source} = 'ulta_receipt' then 1 else 0 end), 0)`,
       bottles: sql<number>`coalesce(sum(${keyAttributedOrders.bottles}), 0)`,
       cash: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)`,
@@ -593,8 +602,40 @@ export function standing(board: Board, memberId: string) {
   return { rank: me?.rank ?? null, bottles, toTop: bottlesToTopN(bottles, board.ranked, memberId), inTop: Boolean(me && me.rank <= KEY_CONFIG.quarterlyBonus.topN) };
 }
 
+/**
+ * Refunds on sales that were already paid, which a payout batch took out of a bonus paid in the
+ * same batch (settleMemberPayout): the bonus row then holds only what was sent. The refund itself
+ * is already on the sales ledger (a negative row, swept into that batch's earnings payout), so to
+ * show what the member WON the amount taken is added back to the bonus here, or it would be counted
+ * twice. The batch takes from the quarterly bonus first, then the invite bonus (payoutPreview order).
+ */
+export async function bonusClawbacks(memberId: string): Promise<{ quarterlyCents: number; inviteCents: number }> {
+  const [swept, bonusRows] = await Promise.all([
+    db
+      .select({ batchId: keyPayouts.batchId, cents: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)` })
+      .from(keyPayouts)
+      .innerJoin(keyAttributedOrders, eq(keyAttributedOrders.payoutId, keyPayouts.id))
+      .where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "earnings")))
+      .groupBy(keyPayouts.id, keyPayouts.batchId),
+    db
+      .select({ batchId: keyPayouts.batchId, kind: keyPayouts.kind })
+      .from(keyPayouts)
+      .where(and(eq(keyPayouts.memberId, memberId), eq(keyPayouts.kind, "quarterly_bonus"))),
+  ]);
+  const quarterlyBatches = new Set(bonusRows.map((b) => b.batchId).filter(Boolean));
+  let quarterlyCents = 0;
+  let inviteCents = 0;
+  for (const s of swept) {
+    const taken = Math.max(0, -n(s.cents));
+    if (!taken) continue;
+    if (s.batchId && quarterlyBatches.has(s.batchId)) quarterlyCents += taken;
+    else inviteCents += taken;
+  }
+  return { quarterlyCents, inviteCents };
+}
+
 export async function memberEarnings(memberId: string, now = new Date()) {
-  const [rows, bonus] = await Promise.all([
+  const [rows, bonus, clawed] = await Promise.all([
     db
       .select({ orderedAt: keyAttributedOrders.orderedAt, commissionCents: keyAttributedOrders.commissionCents, payoutId: keyAttributedOrders.payoutId, status: keyAttributedOrders.status })
       .from(keyAttributedOrders)
@@ -603,12 +644,16 @@ export async function memberEarnings(memberId: string, now = new Date()) {
       .select({ kind: keyPayouts.kind, cashCents: keyPayouts.cashCents, creditCents: keyPayouts.creditCents, status: keyPayouts.status })
       .from(keyPayouts)
       .where(and(eq(keyPayouts.memberId, memberId), inArray(keyPayouts.kind, ["quarterly_bonus", "invite_bonus"]))),
+    bonusClawbacks(memberId),
   ]);
   const s = summarizeEarnings(rows.map((r) => ({ commissionCents: r.commissionCents, orderedAt: r.orderedAt, status: r.status, paid: Boolean(r.payoutId) })), now);
-  const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0);
+  // What they won: the bonus rows, plus any refund a batch took out of them (already on the sales ledger, see bonusClawbacks).
+  const bonusCents = bonus.filter((b) => b.kind === "quarterly_bonus").reduce((t, b) => t + b.cashCents, 0) + clawed.quarterlyCents;
   const invite = bonus.filter((b) => b.kind === "invite_bonus");
+  /** The quarterly bonus she won, not paid yet (approved, waiting for its pay day or the batch): "on the way", like an invite bonus. */
+  const bonusOnTheWayCents = bonus.filter((b) => b.kind === "quarterly_bonus" && b.status !== "sent").reduce((t, b) => t + b.cashCents, 0);
   /** Approved invite bonuses paid in cash with the payout (since Dec 8 2026). */
-  const inviteCashCents = invite.filter((b) => !isLegacyCreditBonus(b)).reduce((t, b) => t + b.cashCents, 0);
+  const inviteCashCents = invite.filter((b) => !isLegacyCreditBonus(b)).reduce((t, b) => t + b.cashCents, 0) + clawed.inviteCents;
   /** Of those, the ones not paid yet: they are "on the way" until the batch that pays them is sent. */
   const inviteOnTheWayCents = invite.filter((b) => !isLegacyCreditBonus(b) && b.status !== "sent").reduce((t, b) => t + b.cashCents, 0);
   /** Invite bonuses approved before Dec 8 2026: flat LBH store credit (never cash, never the +25%). */
@@ -618,6 +663,10 @@ export async function memberEarnings(memberId: string, now = new Date()) {
     totalCents: s.totalCents + bonusCents + inviteCashCents + inviteCreditCents,
     pendingCents: s.pendingCents,
     payableCents: Math.max(0, s.payableCents),
+    /** Refunds on sales that were already paid, not yet taken back: they come out of the next payout. 0 when nothing is owed. */
+    owedCents: Math.max(0, -s.payableCents),
+    /** Home's "on the way": sales being checked or ready to pay, less refunds still owed, plus approved quarterly and invite bonuses not paid yet. */
+    onTheWayCents: Math.max(0, s.pendingCents + s.payableCents) + inviteOnTheWayCents + bonusOnTheWayCents,
     paidCents: s.paidCents,
     bonusCents,
     inviteCashCents,
