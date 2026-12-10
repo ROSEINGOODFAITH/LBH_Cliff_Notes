@@ -419,6 +419,8 @@ export async function submitReceipt(args: {
     ocrSawNoLbhItem: args.ocrSawNoLbhItem,
     ocrUnsure: args.ocrUnsure,
     creatorPaused: args.member.status === "paused",
+    // A trial member sending in their own receipt: the same rule as their own Shopify order (never their sale on its own).
+    trialSelfPurchase: args.member.vip === false && Boolean(args.member.trialStartedAt) && buyerFlags({ email: args.shopperEmail, name: args.shipTo?.name ?? null, address: args.shipTo ?? null }, args.member as Person, null).includes("buyer_is_creator"),
   });
   let postId: string | null = null;
   if (args.postNumber) {

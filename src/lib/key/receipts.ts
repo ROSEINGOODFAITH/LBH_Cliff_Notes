@@ -98,7 +98,7 @@ export function miniBudget(
 /* ------------------------------------------------------------ the decision */
 
 export type ReceiptDecision = "auto_approve" | "review" | "duplicate";
-export type ReviewReason = "missing_details" | "over_auto_limit" | "repeat_person" | "repeat_address" | "mini_budget" | "no_lbh_item" | "ocr_unsure" | "creator_paused";
+export type ReviewReason = "missing_details" | "over_auto_limit" | "repeat_person" | "repeat_address" | "mini_budget" | "no_lbh_item" | "ocr_unsure" | "creator_paused" | "trial_self_purchase";
 
 export interface ReceiptVerdict {
   decision: ReceiptDecision;
@@ -128,6 +128,8 @@ export function judgeReceipt(args: {
   ocrUnsure?: boolean;
   /** The creator is paused (David, Dec 8 2026): the shopper's receipt is taken as usual, but David always reviews it. */
   creatorPaused?: boolean;
+  /** A trial member's own purchase (the shopper looks like them): it must not count as their sale, so a person checks it. */
+  trialSelfPurchase?: boolean;
   autoApproveMaxCents?: number;
 }): ReceiptVerdict {
   if (args.isDuplicate) return { decision: "duplicate", reasons: [], sendMini: false };
@@ -141,6 +143,7 @@ export function judgeReceipt(args: {
   if (args.ocrSawNoLbhItem) reasons.push("no_lbh_item");
   if (args.ocrUnsure) reasons.push("ocr_unsure");
   if (args.creatorPaused) reasons.push("creator_paused");
+  if (args.trialSelfPurchase) reasons.push("trial_self_purchase");
   const repeat = Boolean(args.repeatPerson || args.repeatAddress);
   return { decision: reasons.length ? "review" : "auto_approve", reasons, sendMini: !repeat && args.budgetHasRoom !== false };
 }
@@ -154,6 +157,7 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   no_lbh_item: "The receipt reader found no LBH item",
   ocr_unsure: "The receipt reader was off or unsure: check the photo",
   creator_paused: "Creator paused: never auto-approved. Approve to credit them (un-pause in Members & Keys)",
+  trial_self_purchase: "A trial member's own purchase (the shopper looks like them): it does not count as their sale, so reject it unless you know otherwise",
 };
 
 /** Whose receipt page takes receipts: active creators, and paused ones (held for David's review, never auto-approved). */
