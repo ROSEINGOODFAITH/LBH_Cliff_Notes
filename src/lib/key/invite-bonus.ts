@@ -47,7 +47,7 @@ export function inviteBonusLabel(cents: number = CFG.bonusCents): string {
 
 /* ---------------------------------------------------------------- the words */
 
-type CopyConfig = { headline: string; sub: string; steps: readonly string[]; payoff: string; terms: string; button: string };
+type CopyConfig = { headline: string; sub: string; steps: readonly string[]; payoff: string; terms: string; button: string; payoffStoreCredit?: string; termsStoreCredit?: string };
 
 export interface InviteBonusCopy {
   /** "$50" */
@@ -66,11 +66,25 @@ export interface InviteBonusCopy {
   button: string;
 }
 
-/** Every line about the offer, from KEY_CONFIG.inviteBonus.copy, with "{amount}" filled in. One source, so every screen says the same thing. */
-export function inviteBonusCopy(cents: number = CFG.bonusCents, copy: CopyConfig = KEY_CONFIG.inviteBonus.copy): InviteBonusCopy {
+/**
+ * Every line about the offer, from KEY_CONFIG.inviteBonus.copy, with "{amount}" filled in. One source, so every screen says the same thing.
+ * Pass the member's payout method: a member paid in store credit gets the bonus as store credit with the usual
+ * "+25%" ($62.50 for $50), so their payoff and terms say store credit, not cash.
+ */
+export function inviteBonusCopy(cents: number = CFG.bonusCents, copy: CopyConfig = KEY_CONFIG.inviteBonus.copy, method?: string | null): InviteBonusCopy {
   const amount = inviteBonusLabel(cents);
-  const fill = (v: string) => v.replace(/\{amount\}/g, amount);
-  return { amount, headline: fill(copy.headline), sub: fill(copy.sub), steps: copy.steps.map(fill), payoff: fill(copy.payoff), terms: fill(copy.terms), button: fill(copy.button) };
+  const credit = formatMoney(storeCreditValue(cents), { whole: storeCreditValue(cents) % 100 === 0 });
+  const fill = (v: string) => v.replace(/\{amount\}/g, amount).replace(/\{credit\}/g, credit);
+  const asCredit = method === "store_credit" && copy.payoffStoreCredit && copy.termsStoreCredit;
+  return {
+    amount,
+    headline: fill(copy.headline),
+    sub: fill(copy.sub),
+    steps: copy.steps.map(fill),
+    payoff: fill(asCredit ? copy.payoffStoreCredit! : copy.payoff),
+    terms: fill(asCredit ? copy.termsStoreCredit! : copy.terms),
+    button: fill(copy.button),
+  };
 }
 
 /** "Invite a creator. Get $50." → ["Invite a creator.", "Get $50."]: screens set the second sentence in gold. One sentence → [it, ""]. */
