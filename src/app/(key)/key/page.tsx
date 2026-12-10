@@ -45,8 +45,8 @@ export default async function KeyHome() {
     mainLink(member),
     isTrial ? trialCodeEndsAt(member).catch(() => null) : Promise.resolve(null),
   ]);
-  /** Days left in a trial member's 30 days (0 once they are over, or not a trial member). */
-  const trialDaysLeft = !member.vip && member.trialStartedAt ? daysLeftForVip(member.trialStartedAt, now) : 0;
+  /** Days left in a trial member's 30 days (a fresh 30 after an un-pause; 0 once over, or not a trial member). */
+  const trialDaysLeft = !member.vip && member.trialStartedAt ? daysLeftForVip(member, now) : 0;
   /** "You made it": for celebrateDays after joining the VIP List, with "Pick your free scent" until a scent is picked. */
   const celebrating = showVipCelebration(member, now);
   const ship = celebrating ? await getShipRequests(member.id).catch(() => null) : null;

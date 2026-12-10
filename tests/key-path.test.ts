@@ -221,7 +221,10 @@ test("new people only: someone mid-onboarding at the cutoff is offered it, and k
   // The onboarding code really does leave step 5 on finish, and the older flow left 4.
   const actions = fs.readFileSync(path.join(ROOT, "src/app/(key)/key/actions.ts"), "utf8");
   // (Link first, Dec 9 2026: it is written by name; tests/key-onboarding-db.test.ts checks the 5 on a real row.)
-  assert.match(actions, new RegExp(`status: "active", onboardingStep: (${SCENT_FLOW_DONE_STEP}|SCENT_FLOW_DONE_STEP)\\b`));
+  // Since Dec 9 2026 the write is guarded (a member paused mid-onboarding stays paused): completeOnboarding.
+  assert.match(actions, new RegExp(`completeOnboarding\\(member\\.id, (${SCENT_FLOW_DONE_STEP}|SCENT_FLOW_DONE_STEP)\\)`));
+  const obService = fs.readFileSync(path.join(ROOT, "src/lib/key/onboarding-service.ts"), "utf8");
+  assert.match(obService, /status: "active", onboardingStep: doneStep\b/);
   assert.equal(SCENT_FLOW_DONE_STEP, 5);
 });
 

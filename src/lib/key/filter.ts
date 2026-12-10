@@ -193,9 +193,39 @@ export function vipWindow(trialStartedAt: Date, days: number = KEY_CONFIG.trial.
   return { from: trialStartedAt, to: new Date(trialStartedAt.getTime() + days * DAY) };
 }
 
+/** What the trial clock reads: when the trial started (the Key was claimed) and the last un-pause. */
+export interface TrialClockMember {
+  trialStartedAt: Date | null;
+  unpausedAt?: Date | null;
+}
+
+/**
+ * When a trial member's current 30 days started (Dec 9 2026): the trial start, or the last
+ * un-pause when later (the team's un-pause, or approving a sale held while paused, gives a
+ * fresh 30 days). Null = not a trial member. Never depends on finishing onboarding.
+ */
+export function trialClockStart(m: TrialClockMember): Date | null {
+  if (!m.trialStartedAt) return null;
+  const un = m.unpausedAt?.getTime() ?? 0;
+  return un > m.trialStartedAt.getTime() ? new Date(un) : m.trialStartedAt;
+}
+
+/**
+ * The sales that can put a trial member on the VIP List: credited, ordered from the trial start
+ * up to 30 days after the clock (re)started. After an un-pause it runs to the new deadline, so a
+ * sale made while paused counts once the team approves it (it was held until then).
+ */
+export function trialVipWindow(m: TrialClockMember, days: number = KEY_CONFIG.trial.saleWindowDays): { from: Date; to: Date } | null {
+  const start = trialClockStart(m);
+  if (!start || !m.trialStartedAt) return null;
+  return { from: m.trialStartedAt, to: new Date(start.getTime() + days * DAY) };
+}
+
 /** Days a trial member has left to make the sale that puts them on the VIP List (never negative). */
-export function daysLeftForVip(trialStartedAt: Date, now: Date = new Date()): number {
-  return Math.max(0, Math.ceil((vipWindow(trialStartedAt).to.getTime() - now.getTime()) / DAY));
+export function daysLeftForVip(m: Date | TrialClockMember, now: Date = new Date()): number {
+  const w = m instanceof Date ? vipWindow(m) : trialVipWindow(m);
+  if (!w) return 0;
+  return Math.max(0, Math.ceil((w.to.getTime() - now.getTime()) / DAY));
 }
 
 /** Show "You're on the VIP List" for a while after a first sale put them there. */
@@ -211,16 +241,28 @@ export interface PauseMember {
   status: string;
   joinedAt: Date;
   unpausedAt?: Date | null;
+  /** On the VIP List: never paused by this rule (owner decision, Dec 9 2026). Left out = not known to be VIP. */
+  vip?: boolean | null;
+  /** A trial member: their clock runs from the claim, whether or not they finished onboarding. */
+  trialStartedAt?: Date | null;
 }
 
 /**
- * When the member's 30 days started: the latest of joining, the release
- * (not retroactive) and the last un-pause (a fresh 30 days).
+ * When the member's 30 days started: the latest of joining, the trial start,
+ * the release (not retroactive) and the last un-pause (a fresh 30 days).
  */
 export function salesClockStart(m: PauseMember, releaseAt: string = KEY_CONFIG.useItOrLoseIt.startsAt): Date {
   const release = Date.parse(releaseAt);
-  const times = [m.joinedAt.getTime(), Number.isFinite(release) ? release : 0, m.unpausedAt ? m.unpausedAt.getTime() : 0];
+  const times = [m.joinedAt.getTime(), m.trialStartedAt ? m.trialStartedAt.getTime() : 0, Number.isFinite(release) ? release : 0, m.unpausedAt ? m.unpausedAt.getTime() : 0];
   return new Date(Math.max(...times));
+}
+
+/**
+ * Is this member's clock running? An active member, or a trial member who claimed their Key but
+ * never tapped "Enter the House" (still "onboarding": their link already earns, so the clock runs).
+ */
+export function pauseClockRuns(m: Pick<PauseMember, "status" | "trialStartedAt">): boolean {
+  return m.status === "active" || (m.status === "onboarding" && Boolean(m.trialStartedAt));
 }
 
 /** The day the 30 days run out. */
@@ -229,12 +271,13 @@ export function pauseDueAt(m: PauseMember, days: number = KEY_CONFIG.useItOrLose
 }
 
 /**
- * Pause now? Only an active member, only once their 30 days are over, and
- * only with no credited Bottle Sold at all (lifetime, net of refunds: a
- * member who has ever sold is never paused by this rule).
+ * Pause now? Never a VIP (even one a refund left with no sale). Only a member whose clock runs
+ * (active, or a trial member still in onboarding), only once their 30 days are over, and only
+ * with no credited Bottle Sold at all (lifetime, net of refunds: a member who has ever sold is
+ * never paused by this rule).
  */
 export function shouldPause(m: PauseMember, lifetimeBottles: number, now: Date = new Date(), cfg: { enabled: boolean; days: number; startsAt: string } = KEY_CONFIG.useItOrLoseIt): boolean {
-  if (!cfg.enabled || m.status !== "active") return false;
+  if (!cfg.enabled || m.vip || !pauseClockRuns(m)) return false;
   if (lifetimeBottles >= 1) return false;
   return now.getTime() >= pauseDueAt(m, cfg.days, cfg.startsAt).getTime();
 }
@@ -503,16 +546,19 @@ export function trialReminderSubject(daysLeft: number): string {
  * Bottle Sold in it, and never sent before (`sentAt`).
  */
 export function trialReminderDue(
-  m: { vip: boolean; status: string; trialStartedAt: Date | null; sentAt?: unknown },
+  m: { vip: boolean; status: string; trialStartedAt: Date | null; unpausedAt?: Date | null; sentAt?: unknown },
   bottlesInWindow: number,
   now: Date = new Date(),
   reminderDay: number = KEY_CONFIG.useItOrLoseIt.reminderDay,
 ): boolean {
-  if (m.vip || !m.trialStartedAt || m.sentAt) return false;
+  const start = trialClockStart(m);
+  const w = trialVipWindow(m);
+  if (m.vip || !start || !w || m.sentAt) return false;
   if (m.status === "paused" || m.status === "removed") return false;
   if (bottlesInWindow >= 1) return false;
   const t = now.getTime();
-  return t >= m.trialStartedAt.getTime() + reminderDay * DAY && t < vipWindow(m.trialStartedAt).to.getTime();
+  // Day 20 of the current 30 days (a fresh 30 days after an un-pause gets its own reminder).
+  return t >= start.getTime() + reminderDay * DAY && t < w.to.getTime();
 }
 
 /** The day-20 reminder: days left, their link and code, a button back to Home, and one tip. */

@@ -6,8 +6,10 @@ import { runUseItOrLoseIt } from "@/lib/key/filter-service";
  * THE KEY — "use it or lose it" and the VIP List, once a day (7:10 AM Pacific).
  *
  * Puts trial members with a credited sale inside their 30 days on the VIP
- * List, then pauses every active member whose 30 days are over with no
- * credited Bottle Sold (not retroactive: the clock never starts before
+ * List, sends the day-20 reminder, then pauses every member off the VIP List
+ * (VIPs are never paused) whose 30 days are over with no credited Bottle Sold:
+ * active members, and trial members who claimed their Key but never finished
+ * onboarding (not retroactive: the clock never starts before
  * KEY_CONFIG.useItOrLoseIt.startsAt), and sends each one the kind email once.
  * Every write is a guarded UPDATE, so a retried or repeated run changes
  * nothing twice and sends no second email.

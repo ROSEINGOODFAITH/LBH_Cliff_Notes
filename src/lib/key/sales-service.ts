@@ -19,7 +19,7 @@ import { buyerFlags, newCustomerFromLookup, newCustomerFromPayload, type Person 
 import { activeLinkForSlug, handleOf, monthStart, n, type KeyLink, type KeyMember } from "./service";
 import { announceSale } from "./lounge-service";
 import { usedOwnTrialCode } from "./filter";
-import { promoteTrialIfEarned } from "./filter-service";
+import { promoteTrialIfEarned, unpauseMember } from "./filter-service";
 import { noteTrialCodeUsed } from "./onboarding-service";
 
 export type KeyReceipt = typeof keyReceipts.$inferSelect;
@@ -279,10 +279,12 @@ export async function heldSalesCount(): Promise<number> {
 /**
  * Admin decision on a held sale: approve → credit, reject → no credit. Any
  * refund adjustments held with the sale are released or thrown away with it.
+ * Approving a sale held because the member was paused also un-pauses them
+ * (the same as the team's Un-pause: a fresh 30 days), then the VIP check runs,
+ * so a trial member's approved sale puts them on the VIP List (one email).
  */
-export async function reviewHeldSale(id: string, approve: boolean, by: string): Promise<{ ok: boolean; message: string }> {
+export async function reviewHeldSale(id: string, approve: boolean, by: string, now: Date = new Date(), mailer?: KeyEmailAdapter): Promise<{ ok: boolean; message: string }> {
   const next = approve ? "credited" : "rejected";
-  const now = new Date();
   const [sale] = await db
     .update(keyAttributedOrders)
     .set({ status: next, reviewedBy: by, reviewedAt: now })
@@ -301,7 +303,10 @@ export async function reviewHeldSale(id: string, approve: boolean, by: string): 
       .from(keyAttributedOrders)
       .where(and(eq(keyAttributedOrders.status, "credited"), sale.shopifyOrderId ? eq(keyAttributedOrders.shopifyOrderId, sale.shopifyOrderId) : eq(keyAttributedOrders.id, sale.id)));
     await announceSale(sale.memberId, n(net?.b));
-    await promoteTrialIfEarned(sale.memberId).catch(() => false);
+    const heldForPause = ((sale.holdReasons ?? []) as HoldReason[]).some((r) => r.kind === "paused");
+    const unpaused = heldForPause ? await unpauseMember(sale.memberId, now).catch(() => false) : false;
+    await promoteTrialIfEarned(sale.memberId, now, mailer).catch(() => false);
+    if (unpaused) return { ok: true, message: "Approved — the creator is credited and un-paused (a fresh 30 days)." };
   }
   return { ok: true, message: approve ? "Approved — the creator is credited." : "Rejected — no credit." };
 }

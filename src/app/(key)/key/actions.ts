@@ -24,7 +24,7 @@ import {
   updateWaitingShipTo,
 } from "@/lib/key/service";
 import { createMemberPost, createReply, reportPost, toggleReaction } from "@/lib/key/lounge-service";
-import { claimKeyWithLink, ensureMemberLink } from "@/lib/key/onboarding-service";
+import { claimKeyWithLink, completeOnboarding, ensureMemberLink } from "@/lib/key/onboarding-service";
 import { encodeShipDraft, SHIP_DRAFT_COOKIE, SHIP_DRAFT_MAX_AGE } from "@/lib/key/onboarding";
 import { ONBOARDING_STEP, onboardingHasScent, SCENT_FLOW_DONE_STEP } from "@/lib/key/path";
 import { loungeHref } from "@/lib/key/lounge";
@@ -136,7 +136,8 @@ async function onboardingMember() {
 
 /** Onboarding is done: straight into Home (there is no "Your path" step; Home shows the path). */
 async function finishOnboarding(member: { id: string }): Promise<never> {
-  await updateMember(member.id, { status: "active", onboardingStep: SCENT_FLOW_DONE_STEP });
+  // Guarded: a member paused while still in onboarding (their clock runs from the claim) stays paused.
+  await completeOnboarding(member.id, SCENT_FLOW_DONE_STEP);
   const jar = await cookies();
   jar.delete(INVITE_COOKIE);
   jar.delete(SHIP_DRAFT_COOKIE);

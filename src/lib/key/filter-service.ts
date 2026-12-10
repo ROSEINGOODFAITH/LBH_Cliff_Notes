@@ -8,12 +8,12 @@
  * through the Shopify adapter (mock unless Shopify is live), the emails
  * through the email adapter (off unless Gmail is connected).
  */
-import { and, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyInvites, keyMembers, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
 import { keyEmail, keyShopify, type ClerkInviteAdapter, type KeyEmailAdapter, type KeyShopifyAdapter } from "./adapters";
-import { buildPauseEmail, buildTrialEmail, buildTrialReminderEmail, buildVipEmail, daysLeftForVip, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialReminderDue, trialScreenUrl, trialShopUrl, vipWindow, type TrialLinkState } from "./filter";
+import { buildPauseEmail, buildTrialEmail, buildTrialReminderEmail, buildVipEmail, daysLeftForVip, earnsVip, shouldPause, trialAllowed, trialCode, trialCodeEndsAt, trialReminderDue, trialScreenUrl, trialShopUrl, trialVipWindow, type TrialLinkState } from "./filter";
 import { generateInviteToken, inviteExpiry, inviteValidity } from "./invites";
 import { keyIsoDay, startOfKeyDay } from "./time";
 import { CREDITED, getShipRequests, inviteFromWaitlist, mainLink, memberBottles, n, type KeyMember } from "./service";
@@ -218,16 +218,17 @@ export async function sendVipEmail(memberId: string, why: "first_sale" | "team",
 }
 
 /**
- * A trial member with a credited sale inside their 30 days joins the VIP
- * List. One guarded UPDATE (vip = false → true), so it happens once, and only
- * its winner sends the "You made it" email. A member the team took off the
+ * A trial member with a credited sale inside their 30 days (the window in trialVipWindow: a fresh
+ * 30 days after an un-pause) joins the VIP List. One guarded UPDATE (vip = false → true), so it
+ * happens once, and only its winner sends the "You made it" email. A member the team took off the
  * VIP List stays off it (only the team puts them back).
  * Called after a credited sale and by the daily job; safe to call anytime.
  */
 export async function promoteTrialIfEarned(memberId: string, now: Date = new Date(), mailer?: KeyEmailAdapter): Promise<boolean> {
   const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
   if (!m || m.vip || !m.trialStartedAt || m.vipSource === "team_removed") return false;
-  const w = vipWindow(m.trialStartedAt);
+  const w = trialVipWindow(m);
+  if (!w) return false;
   const bottles = await memberBottles(memberId, w.from, w.to);
   if (!earnsVip({ vip: m.vip, trialStartedAt: m.trialStartedAt, bottlesInWindow: bottles })) return false;
   const [won] = await db
@@ -266,28 +267,56 @@ export async function setVip(memberId: string, vip: boolean, now: Date = new Dat
 
 /* ======================================================= use it or lose it */
 
+/** Marker (in verified, no new column): paused before they finished onboarding, so an un-pause puts them back there. */
+const PAUSED_IN_ONBOARDING = "pausedInOnboarding";
+const markPausedInOnboarding = sql`coalesce(${keyMembers.verified}, '{}'::jsonb) || jsonb_build_object(${PAUSED_IN_ONBOARDING}::text, true)`;
+
 /**
- * Back Room status change. Paused by hand records why; back to active
- * records the un-pause, which gives a fresh 30 days.
+ * Back Room status change. Paused by hand records why; back to active from
+ * paused is an un-pause (see unpauseMember: a fresh 30 days).
  */
 export async function changeMemberStatus(memberId: string, status: "active" | "paused" | "removed", now: Date = new Date()): Promise<void> {
   const [m] = await db.select({ status: keyMembers.status }).from(keyMembers).where(eq(keyMembers.id, memberId)).limit(1);
   if (!m) return;
   if (status === "paused" && m.status !== "paused") {
-    await db.update(keyMembers).set({ status, pausedAt: now, pauseReason: "team" }).where(eq(keyMembers.id, memberId));
+    await db
+      .update(keyMembers)
+      .set({ status, pausedAt: now, pauseReason: "team", ...(m.status === "onboarding" ? { verified: markPausedInOnboarding } : {}) })
+      .where(eq(keyMembers.id, memberId));
   } else if (status === "active" && m.status === "paused") {
-    // A fresh 30 days; if they are paused again later, that pause sends its own email.
-    await db.update(keyMembers).set({ status, unpausedAt: now, pauseEmailedAt: null }).where(eq(keyMembers.id, memberId));
+    await unpauseMember(memberId, now);
   } else {
     await db.update(keyMembers).set({ status }).where(eq(keyMembers.id, memberId));
   }
 }
 
 /**
- * The daily job. Pauses every active member whose 30 days are over with no
- * credited Bottle Sold, emails them once, and puts trial members with a sale
- * in their window on the VIP List. Idempotent: the pause is a guarded UPDATE
- * (status active → paused) and only its winner sends the email.
+ * The un-pause (the team's Un-pause, or approving a sale held while paused). One guarded UPDATE
+ * (status paused → back), so two at once do it once. It gives a fresh 30 days: the trial clock
+ * restarts (unpausedAt; see trialClockStart), and both one-time emails are re-armed for the new
+ * window: the day-20 reminder (verified.trialReminderAt) and the pause email (pauseEmailedAt).
+ * A member paused before finishing onboarding goes back to onboarding. True = this call un-paused them.
+ */
+export async function unpauseMember(memberId: string, now: Date = new Date()): Promise<boolean> {
+  const [won] = await db
+    .update(keyMembers)
+    .set({
+      status: sql`case when coalesce(${keyMembers.verified}, '{}'::jsonb) ? ${PAUSED_IN_ONBOARDING}::text then 'onboarding' else 'active' end`,
+      unpausedAt: now,
+      pauseEmailedAt: null,
+      verified: sql`coalesce(${keyMembers.verified}, '{}'::jsonb) - 'trialReminderAt' - ${PAUSED_IN_ONBOARDING}::text`,
+    })
+    .where(and(eq(keyMembers.id, memberId), eq(keyMembers.status, "paused")))
+    .returning({ id: keyMembers.id });
+  return Boolean(won);
+}
+
+/**
+ * The daily job. Puts trial members with a sale in their window on the VIP List, sends the
+ * day-20 reminder, then pauses every member whose clock runs (active, or a trial member who
+ * claimed their Key but never finished onboarding) and whose 30 days are over with no credited
+ * Bottle Sold, and emails them once. VIP members are never paused by it. Idempotent: the pause
+ * is a guarded UPDATE (that status → paused, still not VIP) and only its winner sends the email.
  */
 export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailAdapter = keyEmail()): Promise<{ checked: number; paused: string[]; emailed: number; promoted: string[]; reminded: string[] }> {
   const out = { checked: 0, paused: [] as string[], emailed: 0, promoted: [] as string[], reminded: [] as string[] };
@@ -298,7 +327,10 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
   out.reminded = await sendTrialReminders(now, mailer);
   if (!KEY_CONFIG.useItOrLoseIt.enabled) return out;
 
-  const active = await db.select().from(keyMembers).where(eq(keyMembers.status, "active"));
+  const active = await db
+    .select()
+    .from(keyMembers)
+    .where(and(eq(keyMembers.vip, false), or(eq(keyMembers.status, "active"), and(eq(keyMembers.status, "onboarding"), isNotNull(keyMembers.trialStartedAt)))));
   const sold = new Map(
     (
       await db
@@ -313,8 +345,8 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
     if (!shouldPause(m, sold.get(m.id) ?? 0, now)) continue;
     const [won] = await db
       .update(keyMembers)
-      .set({ status: "paused", pausedAt: now, pauseReason: "no_sale_30d" })
-      .where(and(eq(keyMembers.id, m.id), eq(keyMembers.status, "active")))
+      .set({ status: "paused", pausedAt: now, pauseReason: "no_sale_30d", ...(m.status === "onboarding" ? { verified: markPausedInOnboarding } : {}) })
+      .where(and(eq(keyMembers.id, m.id), eq(keyMembers.status, m.status), eq(keyMembers.vip, false)))
       .returning({ id: keyMembers.id, email: keyMembers.email, name: keyMembers.name });
     if (!won) continue;
     out.paused.push(won.id);
@@ -334,7 +366,8 @@ export async function runUseItOrLoseIt(now: Date = new Date(), mailer: KeyEmailA
 }
 
 /**
- * The day-20 reminder ("10 days left to make your first sale"), at most once per member. The
+ * The day-20 reminder ("10 days left to make your first sale"), at most once per 30 days (an
+ * un-pause clears the marker, so a fresh 30 days gets its own). Onboarding or not. The
  * marker is verified.trialReminderAt, set by one guarded UPDATE before sending (two runs at once
  * cannot both send) and taken back when the email did not go out, so a later run can try again.
  */
@@ -346,10 +379,10 @@ export async function sendTrialReminders(now: Date = new Date(), mailer: KeyEmai
     .where(and(eq(keyMembers.vip, false), isNotNull(keyMembers.trialStartedAt), sql`not (${keyMembers.verified} ? 'trialReminderAt')`));
   for (const m of trials) {
     try {
-      if (!m.email || !m.trialStartedAt) continue;
-      const w = vipWindow(m.trialStartedAt);
+      const w = trialVipWindow(m);
+      if (!m.email || !w) continue;
       const bottles = await memberBottles(m.id, w.from, w.to);
-      if (!trialReminderDue({ vip: m.vip, status: m.status, trialStartedAt: m.trialStartedAt, sentAt: (m.verified as Record<string, unknown> | null)?.trialReminderAt }, bottles, now)) continue;
+      if (!trialReminderDue({ vip: m.vip, status: m.status, trialStartedAt: m.trialStartedAt, unpausedAt: m.unpausedAt, sentAt: (m.verified as Record<string, unknown> | null)?.trialReminderAt }, bottles, now)) continue;
       const [mine] = await db
         .update(keyMembers)
         .set({ verified: sql`coalesce(${keyMembers.verified}, '{}'::jsonb) || jsonb_build_object('trialReminderAt', ${now.toISOString()}::text)` })
@@ -357,7 +390,7 @@ export async function sendTrialReminders(now: Date = new Date(), mailer: KeyEmai
         .returning({ id: keyMembers.id });
       if (!mine) continue;
       const { link, code } = await linkAndCodeOf(m);
-      const res = await mailer.send({ to: m.email, ...buildTrialReminderEmail({ daysLeft: daysLeftForVip(m.trialStartedAt, now), name: m.name, link, code, homeUrl: `${emailOrigin()}/key` }) }).catch(() => ({ sent: false }));
+      const res = await mailer.send({ to: m.email, ...buildTrialReminderEmail({ daysLeft: daysLeftForVip(m, now), name: m.name, link, code, homeUrl: `${emailOrigin()}/key` }) }).catch(() => ({ sent: false }));
       if (res.sent) sent.push(m.id);
       else await db.update(keyMembers).set({ verified: sql`${keyMembers.verified} - 'trialReminderAt'` }).where(eq(keyMembers.id, m.id));
     } catch {

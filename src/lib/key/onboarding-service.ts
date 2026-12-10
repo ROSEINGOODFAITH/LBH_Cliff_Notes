@@ -32,6 +32,19 @@ export async function claimKeyWithLink(args: { token: string; clerkUserId: strin
   return { ok: true, member: await ensureMemberLink(res.member) };
 }
 
+/**
+ * "Enter the House": onboarding → active, guarded on still being in onboarding, so a member the
+ * daily job (or the team) paused meanwhile stays paused. True = this call moved them in.
+ */
+export async function completeOnboarding(memberId: string, doneStep: number): Promise<boolean> {
+  const [won] = await db
+    .update(keyMembers)
+    .set({ status: "active", onboardingStep: doneStep })
+    .where(and(eq(keyMembers.id, memberId), eq(keyMembers.status, "onboarding")))
+    .returning({ id: keyMembers.id });
+  return Boolean(won);
+}
+
 /** When a trial member's one-time code stops: the application's own end date (it was made when they applied). */
 export async function trialCodeEndsAt(member: Pick<KeyMember, "inviteId" | "trialCode">): Promise<Date | null> {
   if (!member.inviteId || !member.trialCode) return null;

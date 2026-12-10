@@ -4,7 +4,10 @@
  * day-20 reminder (once); a first sale puts them on the VIP List with ONE "You made it" email
  * and opens the free scent and Keys; no sale by day 30 pauses them (held sales, review-only
  * receipts, no invites); a sale during the pause; the un-pause; a code used before the Key is
- * claimed; the team's Add / Remove VIP.
+ * claimed; the team's Add / Remove VIP. Dec 9 2026 rules: a VIP is never paused (rule 1); an
+ * un-pause is a fresh 30 days with its own reminder and pause email (rule 2); approving a sale held
+ * for the pause un-pauses and runs the VIP check (rule 3); real-shopper Ulta receipts count (rule 4);
+ * the clock runs from the claim, onboarding finished or not (rule 5).
  *
  * Uses PGlite when it is installed; without it these tests are skipped, never failed. Shopify and
  * email are the mocks (NODE_ENV=test) or a fake mailer that only counts; nothing leaves the machine.
@@ -230,7 +233,7 @@ test("the 'You made it' email: what it says, with and without a scent to pick", 
   assert.equal(b.html.includes("<script"), false);
 });
 
-test("no sale: day-20 reminder once; day 30 pause (email once); paused = held sales, reviewed receipts, no invites; un-pause on day 60", { skip }, async () => {
+test("no sale: day-20 reminder once; day 30 pause (email once); paused = held sales, reviewed receipts, no invites; approving the held sale un-pauses and puts them on the VIP List", { skip }, async () => {
   const { id } = await trialMember("ned");
   const mail = countingMailer();
   // Day 19: nothing yet. Day 20: one reminder. Day 21 and 25: nothing more.
@@ -262,20 +265,29 @@ test("no sale: day-20 reminder once; day 30 pause (email once); paused = held sa
   const held = await sales.attributeShopifyOrder(order(7101, "ned", day(35)));
   assert.equal(held.status, "held");
   assert.deepEqual((await saleRow("7101")).holdReasons, [{ kind: "paused" }]);
-  // David approves it: credited, but it was after the 30 days, so no VIP List; still paused until un-paused.
-  assert.equal((await sales.reviewHeldSale((await saleRow("7101")).id, true, "david")).ok, true);
+  // Day 36, David approves it (rule 3): credited, AND un-paused (a fresh 30 days), AND the VIP check
+  // runs: the sale is inside the new window, so the VIP List with one "You made it" email.
+  const vipMail = countingMailer();
+  const ok = await sales.reviewHeldSale((await saleRow("7101")).id, true, "david", day(36), vipMail as never);
+  assert.equal(ok.ok, true);
+  assert.match(ok.message, /un-paused/);
   const after = await member(id);
-  assert.equal(after.vip, false);
-  assert.equal(after.status, "paused");
+  assert.equal(after.status, "active");
+  assert.equal(after.unpausedAt.getTime(), day(36).getTime());
+  assert.equal(after.pauseEmailedAt, null);
+  assert.equal(after.verified.trialReminderAt, undefined, "the reminder marker is cleared for the new 30 days");
+  assert.equal(after.vip, true);
+  assert.equal(after.vipSource, "first_sale");
   assert.equal(await svc.memberBottles(id), 1);
-
-  // Day 60: un-paused by hand. Fresh 30 days; with a sale on the books they are never paused again by this rule.
-  await filter.changeMemberStatus(id, "active", day(60));
-  const back = await member(id);
-  assert.equal(back.status, "active");
-  assert.equal(back.pauseEmailedAt, null, "a later pause would send its own email");
-  assert.equal((await filter.runUseItOrLoseIt(day(95), mail as never)).paused.includes(id), false);
-  assert.equal((await svc.createMemberInvite(id)).ok, false, "still a trial member: no Keys (owner decision)");
+  assert.deepEqual(vipMail.sent.map((x) => x.subject), ["You made it. You're on the VIP List."]);
+  // Exactly once: a second tap, the daily job, and later days send nothing and never pause a VIP.
+  assert.equal((await sales.reviewHeldSale((await saleRow("7101")).id, true, "david", day(37), vipMail as never)).ok, false);
+  for (const d of [56, 66, 95]) {
+    const r = await filter.runUseItOrLoseIt(day(d), vipMail as never);
+    assert.equal(r.paused.includes(id) || r.reminded.includes(id) || r.promoted.includes(id), false);
+  }
+  assert.equal(vipMail.sent.length, 1);
+  assert.equal((await member(id)).status, "active");
 });
 
 test("the reminder is never sent to a VIP, a paused member, or someone who already sold; a failed send is tried again", { skip }, async () => {
@@ -340,22 +352,217 @@ test("Back Room: Add to VIP sends one email; Remove from VIP is not undone by th
   assert.equal(mail.sent.length, 1);
 });
 
-test("refund of the first sale: the VIP List stays (no rule takes it back), and the pause rule sees zero sales", { skip }, async () => {
+test("rule 1: refund of the first sale: the VIP List stays, and a VIP is never paused for having no sale", { skip }, async () => {
   const { id } = await trialMember("ria");
   assert.equal((await sales.attributeShopifyOrder(order(7301, "ria", day(5)))).status, "recorded");
   assert.equal((await member(id)).vip, true);
   assert.equal((await sales.reverseShopifyRefund({ id: 99, order_id: 7301, refund_line_items: [{ quantity: 1, subtotal: "78.00", line_item: { id: 1, quantity: 1, price: "78.00", sku: "LBH-NV-50" } }] } as never)).status, "reversed");
   assert.equal(await svc.memberBottles(id), 0);
   assert.equal((await member(id)).vip, true, "VIP is not revoked (owner decision)");
-  const run = await filter.runUseItOrLoseIt(day(30), countingMailer() as never);
-  assert.equal(run.paused.includes(id), true, "net of refunds they have no sale, so day 30 pauses them while they stay VIP");
+  const mail = countingMailer();
+  for (const d of [30, 31, 60, 120]) assert.equal((await filter.runUseItOrLoseIt(day(d), mail as never)).paused.includes(id), false);
+  const m = await member(id);
+  assert.equal(m.status, "active");
+  assert.equal(m.vip, true);
+  assert.equal(mail.sent.filter((x) => x.to === "ria@example.com").length, 0, "no pause email, no reminder");
+  // The pure rule too: a VIP with no sale is never due a pause, however long.
+  assert.equal(fp.shouldPause({ status: "active", joinedAt: T0, vip: true }, 0, day(400)), false);
+  assert.equal(fp.shouldPause({ status: "active", joinedAt: T0, vip: false }, 0, day(30)), true);
 });
 
-test("a second pause (after an un-pause, still no sale) sends its own email", { skip }, async () => {
+test("a second pause (after an un-pause, still no sale) sends its own email; a VIP member from the start is never paused", { skip }, async () => {
   const mail = countingMailer();
-  const [m] = await db.insert(s.keyMembers).values({ clerkUserId: "t_zed", memberNo: 830, vanity: "zed", email: "zed@example.com", status: "active", joinedAt: T0 }).returning();
+  const [m] = await db.insert(s.keyMembers).values({ clerkUserId: "t_zed", memberNo: 830, vanity: "zed", email: "zed@example.com", status: "active", vip: false, joinedAt: T0 }).returning();
+  const [old] = await db.insert(s.keyMembers).values({ clerkUserId: "t_ola", memberNo: 831, vanity: "ola", email: "ola@example.com", status: "active", joinedAt: T0 }).returning();
+  assert.equal(old.vip, true);
   assert.deepEqual((await filter.runUseItOrLoseIt(day(30), mail as never)).paused, [m.id]);
   await filter.changeMemberStatus(m.id, "active", day(40));
   assert.deepEqual((await filter.runUseItOrLoseIt(day(70), mail as never)).paused, [m.id]);
   assert.equal(mail.sent.filter((x) => x.to === "zed@example.com" && x.subject === "Your Key is paused for now").length, 2);
+  assert.equal((await member(old.id)).status, "active");
+  assert.equal(mail.sent.filter((x) => x.to === "ola@example.com").length, 0);
+});
+
+test("rule 2: the team's un-pause gives a fresh 30 days: a new day-20 reminder and a new pause email, each once", { skip }, async () => {
+  const { id } = await trialMember("uma");
+  const mail = countingMailer();
+  const to = (subject: string) => mail.sent.filter((x) => x.to === "uma@example.com" && x.subject === subject).length;
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(20), mail as never)).reminded, [id]);
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(30), mail as never)).paused, [id]);
+  assert.equal(to("Your Key is paused for now"), 1);
+
+  // Day 40: the team un-pauses. Both one-time markers are cleared; the clock restarts.
+  await filter.changeMemberStatus(id, "active", day(40));
+  const back = await member(id);
+  assert.equal(back.status, "active");
+  assert.equal(back.pauseEmailedAt, null);
+  assert.equal(back.verified.trialReminderAt, undefined);
+  assert.equal(fp.trialClockStart(back)?.getTime(), day(40).getTime());
+  assert.equal(fp.daysLeftForVip(back, day(40)), 30, "Home's trial line shows 30 days again");
+  assert.equal(fp.daysLeftForVip(back, day(69)), 1);
+  // A second un-pause tap changes nothing.
+  assert.equal(await filter.unpauseMember(id, day(41)), false);
+  assert.equal((await member(id)).unpausedAt.getTime(), day(40).getTime());
+
+  // Day 59: nothing. Day 60 (day 20 of the new 30): one reminder, "10 days left". Day 61: nothing more.
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(59), mail as never)).reminded, []);
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(60), mail as never)).reminded, [id]);
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(61), mail as never)).reminded, []);
+  assert.equal(to("10 days left to make your first sale"), 2);
+  // Day 69: not yet. Day 70: paused again, its own email. Day 71: nothing twice.
+  assert.equal((await filter.runUseItOrLoseIt(day(69), mail as never)).paused.includes(id), false);
+  const r = await filter.runUseItOrLoseIt(day(70), mail as never);
+  assert.deepEqual(r.paused, [id]);
+  assert.equal(r.emailed, 1);
+  const again = await filter.runUseItOrLoseIt(day(71), mail as never);
+  assert.equal(again.paused.length + again.emailed + again.reminded.length, 0);
+  assert.equal(to("Your Key is paused for now"), 2);
+  assert.equal(to("10 days left to make your first sale"), 2);
+});
+
+test("rule 2: a sale inside the fresh 30 days puts an un-paused trial member on the VIP List (one email); the window ends 30 days after the un-pause", { skip }, async () => {
+  const { id } = await trialMember("val");
+  const mail = countingMailer();
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(30), mail as never)).paused, [id]);
+  await filter.changeMemberStatus(id, "active", day(40));
+  outbox.length = 0;
+  assert.equal((await sales.attributeShopifyOrder(order(7401, "val", day(55)))).status, "recorded", "un-paused: credited, not held");
+  const m = await member(id);
+  assert.equal(m.vip, true);
+  assert.equal(m.vipSource, "first_sale");
+  assert.deepEqual(outbox.filter((o) => o.to === "val@example.com").map((o) => o.subject), ["You made it. You're on the VIP List."]);
+  await filter.runUseItOrLoseIt(day(80), mail as never);
+  assert.equal((await member(id)).status, "active");
+  assert.equal(outbox.filter((o) => o.to === "val@example.com").length, 1);
+
+  // The pure window: from the trial start to 30 days after the un-pause; a sale after that does not count.
+  const w = fp.trialVipWindow({ trialStartedAt: T0, unpausedAt: day(40) })!;
+  assert.equal(w.from.getTime(), T0.getTime());
+  assert.equal(w.to.getTime(), day(70).getTime());
+  assert.equal(fp.trialVipWindow({ trialStartedAt: T0, unpausedAt: null })!.to.getTime(), day(30).getTime());
+  assert.equal(fp.trialVipWindow({ trialStartedAt: null, unpausedAt: day(40) }), null);
+});
+
+test("rule 3: approving a sale held for another reason (not the pause) leaves the status alone", { skip }, async () => {
+  const { id } = await trialMember("wes");
+  // Their own purchase through their link: held (trial_self_purchase), member active.
+  const self = await sales.attributeShopifyOrder(order(7501, "wes", day(3), { email: "wes@example.com", customer: { email: "wes@example.com" } }));
+  assert.equal(self.status, "held");
+  const mail = countingMailer();
+  const res = await sales.reviewHeldSale((await saleRow("7501")).id, true, "david", day(4), mail as never);
+  assert.equal(res.message, "Approved — the creator is credited.");
+  const m = await member(id);
+  assert.equal(m.status, "active");
+  assert.equal(m.unpausedAt, null, "no un-pause (they were not paused)");
+  assert.equal(m.vip, true, "the team approved it inside the 30 days: the VIP check counts it");
+  assert.equal(mail.sent.length, 1);
+  // Rejecting a held sale of a paused member does not un-pause them.
+  const { id: pid } = await trialMember("xia");
+  await filter.runUseItOrLoseIt(day(30), mail as never);
+  assert.equal((await member(pid)).status, "paused");
+  assert.equal((await sales.attributeShopifyOrder(order(7502, "xia", day(33)))).status, "held");
+  assert.equal((await sales.reviewHeldSale((await saleRow("7502")).id, false, "david", day(34), mail as never)).ok, true);
+  assert.equal((await member(pid)).status, "paused");
+  assert.equal((await member(pid)).vip, false);
+});
+
+test("rule 4: an Ulta receipt from a real shopper counts toward the VIP List and keeps the pause away", { skip }, async () => {
+  const { id } = await trialMember("yara");
+  const m = await member(id);
+  const mail = countingMailer();
+  outbox.length = 0;
+  const rec = await sales.submitReceipt({ member: m, postNumber: null, imageUrl: "u.jpg", receiptNumber: "R-401", storeNumber: "301", purchaseDate: day(8).toISOString().slice(0, 10), totalCents: 7_800, bottles: 1, ocrSawNoLbhItem: false, miniPick: null, shopperEmail: "realfan@example.com", ocr: {} });
+  // Waits for the team (the auto-approve limit), but not as the creator's own purchase. The team approves it.
+  assert.equal(rec.status, "pending");
+  const [r] = await db.select().from(s.keyReceipts).where(eq(s.keyReceipts.memberId, id));
+  assert.equal((r.reviewReasons as string[]).includes("trial_self_purchase"), false, "a real shopper is not the creator");
+  assert.equal(await sales.approveReceipt(r.id, "david"), true);
+  assert.equal(await svc.memberBottles(id), 1);
+  const after = await member(id);
+  assert.equal(after.vip, true);
+  assert.equal(after.vipSource, "first_sale");
+  assert.equal(outbox.filter((o) => o.to === "yara@example.com" && o.subject === "You made it. You're on the VIP List.").length, 1);
+  for (const d of [20, 30, 60]) {
+    const r = await filter.runUseItOrLoseIt(day(d), mail as never);
+    assert.equal(r.paused.includes(id) || r.reminded.includes(id), false);
+  }
+  // Off the VIP List (the team removed them): an approved real-shopper receipt still keeps the pause away.
+  const [z] = await db.insert(s.keyMembers).values({ clerkUserId: "t_zoe", memberNo: 850, vanity: "zoe", email: "zoe@example.com", status: "active", vip: false, vipSource: "team_removed", keysAvailable: 0, trialStartedAt: T0, joinedAt: T0 }).returning();
+  const rz = await sales.submitReceipt({ member: z, postNumber: null, imageUrl: "z.jpg", receiptNumber: "R-402", storeNumber: "302", purchaseDate: day(9).toISOString().slice(0, 10), totalCents: 7_800, bottles: 1, ocrSawNoLbhItem: false, miniPick: null, shopperEmail: "otherfan@example.com", ocr: {} });
+  assert.equal(rz.status, "pending");
+  const [rzRow] = await db.select().from(s.keyReceipts).where(eq(s.keyReceipts.memberId, z.id));
+  assert.equal(await sales.approveReceipt(rzRow.id, "david"), true);
+  assert.equal((await filter.runUseItOrLoseIt(day(31), mail as never)).paused.includes(z.id), false);
+  assert.equal((await member(z.id)).vip, false, "the team's removal sticks");
+  assert.equal(mail.sent.length, 0);
+});
+
+test("rule 5: a trial member who claimed their Key but never tapped Enter the House: reminder and pause still happen, each once", { skip }, async () => {
+  const t = await filter.submitApplication(app("abe@example.com"), { origin: ORIGIN });
+  assert.equal(t.kind, "trial");
+  const res = await ob.claimKeyWithLink({ token: (t as { token: string }).token, clerkUserId: "t_abe", email: "abe@example.com", name: "Abe" });
+  assert.ok(res.ok);
+  const id = res.member.id;
+  await db.update(s.keyMembers).set({ joinedAt: T0, trialStartedAt: T0 }).where(eq(s.keyMembers.id, id));
+  let m = await member(id);
+  assert.equal(m.status, "onboarding", "never tapped Enter the House");
+  assert.equal(m.vanity, "abe", "their link already earns");
+  assert.equal(fp.shouldPause(m, 0, day(30)), true);
+  assert.equal(fp.shouldPause({ ...m, trialStartedAt: null }, 0, day(30)), false, "a non-trial member still signing up is left alone");
+
+  const mail = countingMailer();
+  const to = (subject: string) => mail.sent.filter((x) => x.to === "abe@example.com" && x.subject === subject).length;
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(20), mail as never)).reminded, [id]);
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(21), mail as never)).reminded, []);
+  const r = await filter.runUseItOrLoseIt(day(30), mail as never);
+  assert.deepEqual(r.paused, [id]);
+  assert.equal(r.emailed, 1);
+  const again = await filter.runUseItOrLoseIt(day(31), mail as never);
+  assert.equal(again.paused.length + again.emailed + again.reminded.length, 0);
+  assert.equal(to("10 days left to make your first sale"), 1);
+  assert.equal(to("Your Key is paused for now"), 1);
+  m = await member(id);
+  assert.equal(m.status, "paused");
+  assert.equal(m.verified.pausedInOnboarding, true);
+
+  // Tapping Enter the House now does not undo the pause.
+  jar.clear();
+  signedIn = { userId: "t_abe", email: "abe@example.com", emailVerified: true, name: "Abe" };
+  assert.equal(await wentTo(actions.onboardCodeAction()), "/key");
+  assert.equal((await member(id)).status, "paused");
+  assert.equal(await ob.completeOnboarding(id, 5), false);
+
+  // A sale while paused is held; the team approves it: back to onboarding (where they left off), fresh 30 days, VIP (one email).
+  assert.equal((await sales.attributeShopifyOrder(order(7601, "abe", day(33)))).status, "held");
+  const vipMail = countingMailer();
+  assert.match((await sales.reviewHeldSale((await saleRow("7601")).id, true, "david", day(34), vipMail as never)).message, /un-paused/);
+  m = await member(id);
+  assert.equal(m.status, "onboarding");
+  assert.equal(m.verified.pausedInOnboarding, undefined);
+  assert.equal(m.vip, true);
+  assert.deepEqual(vipMail.sent.map((x) => x.subject), ["You made it. You're on the VIP List."]);
+  // Now Enter the House works.
+  assert.equal(await ob.completeOnboarding(id, 5), true);
+  assert.equal((await member(id)).status, "active");
+});
+
+test("rule 5: the team un-pauses an onboarding trial member with no sale: back to onboarding, and the clock runs again", { skip }, async () => {
+  const t = await filter.submitApplication(app("bo@example.com"), { origin: ORIGIN });
+  const res = await ob.claimKeyWithLink({ token: (t as { token: string }).token, clerkUserId: "t_bo", email: "bo@example.com", name: "Bo" });
+  assert.ok(res.ok);
+  const id = res.member.id;
+  await db.update(s.keyMembers).set({ joinedAt: T0, trialStartedAt: T0 }).where(eq(s.keyMembers.id, id));
+  const mail = countingMailer();
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(30), mail as never)).paused, [id]);
+  await filter.changeMemberStatus(id, "active", day(40));
+  assert.equal((await member(id)).status, "onboarding");
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(60), mail as never)).reminded, [id]);
+  assert.deepEqual((await filter.runUseItOrLoseIt(day(70), mail as never)).paused, [id]);
+  assert.equal(mail.sent.filter((x) => x.to === "bo@example.com" && x.subject === "Your Key is paused for now").length, 2);
+  // The team pausing someone still in onboarding by hand also remembers where they were.
+  await filter.changeMemberStatus(id, "active", day(71));
+  await filter.changeMemberStatus(id, "paused", day(72));
+  assert.equal((await member(id)).verified.pausedInOnboarding, true);
+  await filter.changeMemberStatus(id, "active", day(73));
+  assert.equal((await member(id)).status, "onboarding");
 });
