@@ -22,7 +22,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const [rows, boxes, pre] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps()]);
   const std = { link: rateLabel(KEY_CONFIG.commissionRate), ulta: rateLabel(KEY_CONFIG.ultaReceiptCommissionRate) };
   const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
-  /** How close a member is to the VIP Ulta box: "3 of 5", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
+  /** How close a member is to the VIP Ulta box: "2 of 3", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
   const vip = (id: string, bottles: number) => {
     const status = boxes.get(id);
     if (status === "sent") return "sent";

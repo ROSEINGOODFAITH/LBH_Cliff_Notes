@@ -263,7 +263,7 @@ export function PathStops({
           </span>
         }
         title={copy.video.title}
-        sub={state.video === "approved" ? "Your video is approved." : state.video === "in_review" ? "Your video is with us." : `Get paid ${f.videoBonus} per approved video.`}
+        sub={state.video === "approved" ? "Your video is approved." : state.video === "in_review" ? "Your video is with us." : `Get paid ${f.videoBonus} per video shot inside an Ulta.`}
         note="Only approved videos are paid"
         chip={state.video === "approved" ? null : <span className="p-chip is-plain">{state.video === "in_review" ? "In review" : f.videoBonus}</span>}
       >

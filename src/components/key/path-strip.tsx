@@ -8,7 +8,7 @@ import { getPath } from "@/lib/key/service";
 
 /**
  * Home: "Your path" in one compact strip. Three small icons in a row: the
- * scent (a check once it is on its way), the lock that fills ("2 of 5"), and
+ * scent (a check once it is on its way), the lock that fills ("2 of 3"), and
  * the Ulta video; just the last two for a member the free scent is not
  * offered to. A tap opens /key/path, where the same stops are shown in full.
  * When the lock opens the strip turns gold and offers the claim right there;

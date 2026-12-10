@@ -1,4 +1,6 @@
 import { SignIn } from "@clerk/nextjs";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { GoldKey } from "@/components/key/key-ui";
 import { isWellFormedToken } from "@/lib/key/invites";
@@ -16,6 +18,8 @@ export default async function KeySignInPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const h = await headers();
   const to = safeRedirectPath(sp.redirect_url, { host: h.get("x-forwarded-host") ?? h.get("host") }) ?? "/key";
+  // Already signed in (the server sees the session): straight on, never the form.
+  if ((await auth()).userId) redirect(to);
   let email: string | null = null;
   try {
     const token = (await cookies()).get(INVITE_COOKIE)?.value;

@@ -18,6 +18,21 @@ export function isKeySignInArea(pathname: string): boolean {
   return /^\/key(-admin)?(\/|$)/.test(pathname);
 }
 
+/**
+ * A full page load (typed URL, link opened, refresh), as opposed to an in-app
+ * navigation (Next's RSC fetch) or a prefetch. Only full loads get our own
+ * sign-in redirect: on an in-app navigation a stale session token reads as
+ * "signed out" (Clerk can only refresh it on a full load), and redirecting
+ * those bounced a signed-in creator between the page and /key/sign-in forever
+ * (seen live Dec 9 2026). In-app navigations fall through to Clerk's protect().
+ */
+export function isFullPageLoad(h: { get(name: string): string | null }): boolean {
+  if (h.get("rsc") || h.get("next-router-prefetch") || h.get("next-router-state-tree") || h.get("purpose") === "prefetch") return false;
+  const dest = h.get("sec-fetch-dest");
+  if (dest) return dest === "document";
+  return (h.get("accept") ?? "").includes("text/html");
+}
+
 /** The sign-in/up pages themselves: never sent to, never returned to (no loops). */
 export function isKeyAuthPage(pathname: string): boolean {
   return /^\/key\/sign-(in|up)(\/|$)/.test(pathname);

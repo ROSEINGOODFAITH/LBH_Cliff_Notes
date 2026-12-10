@@ -53,6 +53,8 @@ import { KEY_CONFIG } from "../src/lib/key/config";
 
 const ORIGIN = "https://lbh-cliff-notes.vercel.app";
 const TOKEN = "Zq3vN8sT1kLm0pXyAbCdEfGhIjKlMnOp";
+/** Bottles that unlock the VIP Ulta box (config; David's number is pinned to 3 below). */
+const UNLOCK = KEY_CONFIG.path.vipBoxUnlockBottles;
 const LINK = `${ORIGIN}/key/i/${TOKEN}`;
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 /** What a reader actually sees: no tags, no attributes. */
@@ -89,7 +91,7 @@ test("approval email: benefits first, the link once in the text and once in the 
   // Every figure comes from config (pathFigures); the two that arrive with the Ulta work fall back to David's approved terms.
   assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: KEY_CONFIG.path.vipBoxUnlockBottles });
   assert.equal(KEY_CONFIG.quarterlyBonus.topN, 5, "David's decision (Dec 2026): the top 5 split the pot");
-  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 5, "David's decision (Dec 2026): 5 bottles unlock the VIP Ulta box");
+  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 3, "David's decision (Dec 9 2026): 3 bottles unlock the VIP Ulta box (was 5)");
   assert.equal(approvalEmailBenefits().length, 6);
 
   for (const body of [m.text, visible(m.html)]) {
@@ -99,7 +101,7 @@ test("approval email: benefits first, the link once in the text and once in the 
     const lines = [
       "Get paid on every bottle you sell: 15% through your link, 25% on Ulta receipts.",
       "Pick your scent, on the House: we send it.",
-      "Sell 5 bottles: your VIP Ulta box unlocks.",
+      `Sell ${UNLOCK} bottles: your VIP Ulta box unlocks.`,
       "$200 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
       `The pot: Laurel Bath House adds 5% of every sale, and every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
       // The Big Win is not live (Dec 8 2026): its line carries the stamp, word for word, between the name and the sentence.
@@ -115,13 +117,13 @@ test("approval email: benefits first, the link once in the text and once in the 
     }
     assert.ok(body.indexOf("Open your Key") > at, "the benefits come before the button");
 
-    // The only figures: 15%, 25%, the pot's 5%, $200, "5 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
+    // The only figures: 15%, 25%, the pot's 5%, $200, "3 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
     assert.deepEqual(body.match(/\d+(?:\.\d+)?\s?%/g), ["15%", "25%", "5%"]);
     assert.equal(count(body, "%"), 3);
     // Plus, while it is on, the invite bonus amount in its one highlighted line (David, Dec 8 2026).
     assert.deepEqual(body.match(/\$\s?[\d,]+/g), ["$200", "$50"]);
     assert.equal(count(body, "$"), 2);
-    assert.equal(count(body, "5 bottles"), 1);
+    assert.equal(count(body, `${UNLOCK} bottles`), 1);
     assert.equal(count(body, `top ${KEY_CONFIG.quarterlyBonus.topN} sellers`), 1);
     assert.doesNotMatch(body, /gift box|Traveler/i, "the gift box is now the VIP Ulta box, unlocked by selling");
     // The video bonus never appears without the rule that only approved videos are paid.

@@ -1,6 +1,6 @@
 import { describe, test as it } from "node:test";
 import assert from "node:assert/strict";
-import { KEY_SIGN_IN_PATH, isKeyAuthPage, isKeySignInArea, keySignInRedirect, safeRedirectPath } from "@/lib/key/sign-in-redirect";
+import { KEY_SIGN_IN_PATH, isFullPageLoad, isKeyAuthPage, isKeySignInArea, keySignInRedirect, safeRedirectPath } from "@/lib/key/sign-in-redirect";
 
 describe("isKeySignInArea", () => {
   it("covers The Key and /key-admin", () => {
@@ -86,4 +86,14 @@ describe("middleware wiring", () => {
     // The public check runs first, so the sign-in page can never redirect to itself.
     assert.ok(src.indexOf("if (isPublicRoute(req))") < src.indexOf("keySignInRedirect(pathname, search)"));
   });
+});
+
+it("only full page loads get the sign-in redirect (in-app navigations fall to Clerk, so no bounce loop)", () => {
+  const H = (o: Record<string, string>) => ({ get: (k: string) => o[k.toLowerCase()] ?? null });
+  assert.equal(isFullPageLoad(H({ "sec-fetch-dest": "document", accept: "text/html" })), true);
+  assert.equal(isFullPageLoad(H({ accept: "text/html,application/xhtml+xml" })), true);
+  assert.equal(isFullPageLoad(H({ rsc: "1", accept: "text/x-component" })), false);
+  assert.equal(isFullPageLoad(H({ "sec-fetch-dest": "empty", accept: "*/*" })), false);
+  assert.equal(isFullPageLoad(H({ "next-router-prefetch": "1", "sec-fetch-dest": "document" })), false);
+  assert.equal(isFullPageLoad(H({})), false);
 });

@@ -1,6 +1,6 @@
 /**
- * "Your path": pick your scent, sell 5 bottles to unlock the VIP Ulta box,
- * film inside Ulta. The rules live in src/lib/key/path.ts (pure); the store
+ * "Your path": pick your scent (we send a 50ml bottle), sell 3 bottles to
+ * unlock the VIP Ulta box (KEY_CONFIG.path.vipBoxUnlockBottles), film inside Ulta. The rules live in src/lib/key/path.ts (pure); the store
  * here is an in-memory stand-in for key_gift_box_requests with the same
  * "one row per member per kind" rule the database enforces.
  */
@@ -46,6 +46,10 @@ const ROOT = path.join(__dirname, "..");
 const JULES = "member-jules";
 const ADDRESS: PathShipTo = { name: "Jules Marin", address1: "1234 Sample St", address2: "Apt 5", city: "Los Angeles", province: "CA", zip: "90012", country: "US" };
 const MENU = defaultMonthScents();
+/** Lifetime Bottles Sold that unlock the VIP Ulta box (config). David's number, 3, is pinned in the "VIP box" test below. */
+const GOAL = KEY_CONFIG.path.vipBoxUnlockBottles;
+/** The default 50ml Cannoli bottle in Shopify (config monthScents). */
+const CANNOLI_50ML = "gid://shopify/ProductVariant/52936035959093";
 
 interface Row {
   memberId: string;
@@ -106,7 +110,25 @@ test("pick your scent: one request, with the scent and the address, on the ship 
   const res = await requestScentWith(m.store, { memberId: JULES, offered: true, scent: "Cannoli", menu: MENU, shipTo: ADDRESS, from: "onboarding" });
   assert.deepEqual(res, { ok: true, created: true, scent: "Cannoli" });
   assert.equal(m.rows.length, 1);
-  assert.deepEqual(m.rows[0], { memberId: JULES, kind: "scent", scent: "Cannoli", scentVariantId: null, shipTo: ADDRESS, requestedFrom: "onboarding", status: "requested" });
+  assert.deepEqual(m.rows[0], { memberId: JULES, kind: "scent", scent: "Cannoli", scentVariantId: CANNOLI_50ML, shipTo: ADDRESS, requestedFrom: "onboarding", status: "requested" });
+});
+
+test("pick your scent: the free scent is a full 50ml bottle; each starting scent carries its 50ml Shopify variant", () => {
+  assert.equal(pathCopy().scent.sub, "We send a 50ml bottle.");
+  assert.deepEqual(
+    MENU.map((s) => [s.name, s.shopifyVariantId]),
+    [
+      ["Cannoli", CANNOLI_50ML],
+      ["E-Mochi", "gid://shopify/ProductVariant/52936041726261"],
+      ["Not Vanilla", "gid://shopify/ProductVariant/52936041431349"],
+      ["Pulse", "gid://shopify/ProductVariant/52823217733941"],
+    ],
+  );
+  // Each is a variant the Back Room itself would accept, and the list is exactly config's.
+  for (const s of MENU) assert.equal(cleanVariantId(s.shopifyVariantId), s.shopifyVariantId, s.name);
+  assert.deepEqual(MENU, KEY_CONFIG.path.monthScents.map((s) => ({ name: s.name, image: s.image, shopifyVariantId: s.shopifyVariantId })));
+  // What David saves in the Back Room still wins over the defaults (a scent saved with no variant has none).
+  assert.equal(findMonthScent(monthScentsFrom([{ slot: 1, name: "Cannoli", image: null, shopifyVariantId: null }]), "Cannoli")?.shopifyVariantId, null);
 });
 
 test("pick your scent: a double tap (or six at once) makes one request", async () => {
@@ -184,7 +206,7 @@ test("new people only: an existing member (joined before, onboarded) is never of
   const path = pathState({ scent: null, box: null, lifetimeBottles: 2, scentOffered: false });
   assert.deepEqual(path.scent, { state: "none" });
   assert.equal(path.stops, 2);
-  assert.deepEqual(path.box, { state: "locked", bottles: 2, goal: 5, progress: 0.4 });
+  assert.deepEqual(path.box, { state: "locked", bottles: 2, goal: GOAL, progress: 2 / GOAL });
   // The box and the video are hers like everyone's: all done once both are.
   assert.equal(pathState({ scent: null, box: { kind: "vip_box", scent: null, status: "sent" }, lifetimeBottles: 9, video: "approved", scentOffered: false }).allDone, true);
   // A cancelled row does not open the offer either.
@@ -331,45 +353,45 @@ test("pick your scent: only a scent on this month's list, and only with a full a
 
 /* ---------------------------------------------------------------- VIP box */
 
-test("VIP box: 4 bottles does not unlock it, 5 does (David's number, from config)", async () => {
-  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 5);
-  assert.equal(boxUnlocked(4), false);
-  assert.equal(boxUnlocked(5), true);
-  assert.equal(boxUnlocked(4.9), false);
+test("VIP box: 2 bottles does not unlock it, 3 does (David's number, from config)", async () => {
+  assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 3, "David's decision (Dec 9 2026): 3 bottles unlock the VIP Ulta box (was 5)");
+  assert.equal(boxUnlocked(GOAL - 1), false);
+  assert.equal(boxUnlocked(GOAL), true);
+  assert.equal(boxUnlocked(GOAL - 0.1), false);
 
-  const four = memoryStore([credited(2), credited(2)]);
-  assert.deepEqual(await claimVipBoxWith(four.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
-  assert.equal(four.rows.length, 0, "nothing on the ship list");
-  assert.equal(four.inserts(), 0);
+  const below = memoryStore([credited(1), credited(1)]);
+  assert.deepEqual(await claimVipBoxWith(below.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: GOAL - 1, goal: GOAL });
+  assert.equal(below.rows.length, 0, "nothing on the ship list");
+  assert.equal(below.inserts(), 0);
 
-  const five = memoryStore([credited(2), credited(2), credited(1)]);
-  assert.deepEqual(await claimVipBoxWith(five.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
-  assert.deepEqual(five.rows, [{ memberId: JULES, kind: "vip_box", scent: null, scentVariantId: null, shipTo: ADDRESS, requestedFrom: "path", status: "requested" }]);
+  const at = memoryStore([credited(2), credited(1)]);
+  assert.deepEqual(await claimVipBoxWith(at.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
+  assert.deepEqual(at.rows, [{ memberId: JULES, kind: "vip_box", scent: null, scentVariantId: null, shipTo: ADDRESS, requestedFrom: "path", status: "requested" }]);
 });
 
 test("VIP box: held sales and refunded bottles do not count; Ulta receipts do", async () => {
-  // 4 credited + 3 held (waiting for review) + 2 rejected = 4 that count.
-  const held = memoryStore([credited(4), { status: "held", bottles: 3 }, { status: "rejected", bottles: 2 }]);
-  assert.deepEqual(await claimVipBoxWith(held.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
+  // 2 credited + 3 held (waiting for review) + 2 rejected = 2 that count.
+  const held = memoryStore([credited(2), { status: "held", bottles: 3 }, { status: "rejected", bottles: 2 }]);
+  assert.deepEqual(await claimVipBoxWith(held.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 2, goal: GOAL });
 
-  // 6 sold, 2 refunded (a negative credited row) = 4 that count.
-  const refunded = memoryStore([credited(6), { status: "credited", bottles: -2, source: "adjustment" }]);
-  assert.deepEqual(await claimVipBoxWith(refunded.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 4, goal: 5 });
+  // 4 sold, 2 refunded (a negative credited row) = 2 that count.
+  const refunded = memoryStore([credited(4), { status: "credited", bottles: -2, source: "adjustment" }]);
+  assert.deepEqual(await claimVipBoxWith(refunded.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 2, goal: GOAL });
   // A refund on a held sale is held with it: neither row counts.
-  const heldRefund = memoryStore([credited(5), { status: "held", bottles: 4 }, { status: "held", bottles: -4, source: "adjustment" }]);
+  const heldRefund = memoryStore([credited(3), { status: "held", bottles: 4 }, { status: "held", bottles: -4, source: "adjustment" }]);
   assert.deepEqual(await claimVipBoxWith(heldRefund.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
 
-  // 3 through the link + 2 approved Ulta receipts = 5.
-  const receipts = memoryStore([credited(3), credited(2, "ulta_receipt")]);
+  // 2 through the link + 1 approved Ulta receipt = 3.
+  const receipts = memoryStore([credited(2), credited(1, "ulta_receipt")]);
   assert.deepEqual(await claimVipBoxWith(receipts.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
 
-  // The held sale is approved later: now it counts.
+  // The held sale is approved later: now it counts (2 + 1 = 3).
   held.ledger.push(credited(1));
   assert.deepEqual(await claimVipBoxWith(held.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: true });
 });
 
 test("VIP box: claimed once, however many taps; the count is read on the server at the moment of the claim", async () => {
-  const m = memoryStore([credited(5)]);
+  const m = memoryStore([credited(3)]);
   const all = await Promise.all(Array.from({ length: 6 }, () => claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS, from: "card" })));
   assert.equal(m.rows.length, 1, "one box");
   assert.ok(all.every((r) => r.ok));
@@ -377,17 +399,17 @@ test("VIP box: claimed once, however many taps; the count is read on the server 
   // Again tomorrow: still one, and still fine.
   assert.deepEqual(await claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: false });
   assert.equal(m.rows.length, 1);
-  // After a refund drops them back under 5, the box they already claimed stays theirs.
-  m.ledger.push({ status: "credited", bottles: -3, source: "adjustment" });
+  // After a refund drops them back under 3 (to 1), the box they already claimed stays theirs.
+  m.ledger.push({ status: "credited", bottles: -2, source: "adjustment" });
   assert.deepEqual(await claimVipBoxWith(m.store, { memberId: JULES, shipTo: ADDRESS }), { ok: true, created: false });
-  assert.equal(pathState({ scent: null, box: m.rows[0], lifetimeBottles: 2 }).box.state, "on_its_way");
+  assert.equal(pathState({ scent: null, box: m.rows[0], lifetimeBottles: 1 }).box.state, "on_its_way");
 
-  // A screen that says "unlocked" cannot open it: with 5 on the screen and 3 in the ledger, the claim is refused.
-  const stale = memoryStore([credited(3)]);
-  assert.deepEqual(await claimVipBoxWith(stale.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 3, goal: 5 });
+  // A screen that says "unlocked" cannot open it: with 3 on the screen and 2 in the ledger, the claim is refused.
+  const stale = memoryStore([credited(2)]);
+  assert.deepEqual(await claimVipBoxWith(stale.store, { memberId: JULES, shipTo: ADDRESS }), { ok: false, reason: "locked", bottles: 2, goal: GOAL });
   // Unlocked but no address: asked for the address, nothing created.
   const noAddress = memoryStore([credited(7)]);
-  assert.deepEqual(await claimVipBoxWith(noAddress.store, { memberId: JULES, shipTo: { name: "Jules" } }), { ok: false, reason: "address", bottles: 7, goal: 5 });
+  assert.deepEqual(await claimVipBoxWith(noAddress.store, { memberId: JULES, shipTo: { name: "Jules" } }), { ok: false, reason: "address", bottles: 7, goal: GOAL });
   assert.equal(noAddress.rows.length, 0);
 });
 
@@ -409,25 +431,26 @@ test("VIP box: a box asked for before this rule is already theirs (never locked,
 
 /* --------------------------------------------------------------- the path */
 
-test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and after", () => {
+test("the path: what each stop shows for a new member, at 2 of 3, at 3 of 3, and after", () => {
   const fresh = pathState({ scent: null, box: null, lifetimeBottles: 0 });
-  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: 5, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3, vipLocked: false });
-  assert.equal(boxCount(fresh.box), "0 of 5");
-  assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 5", video: "shot inside an Ulta" });
+  assert.deepEqual(fresh, { scent: { state: "pick" }, box: { state: "locked", bottles: 0, goal: GOAL, progress: 0 }, video: "open", videoDone: false, allDone: false, stops: 3, vipLocked: false });
+  assert.equal(boxCount(fresh.box), "0 of 3");
+  assert.deepEqual(pathStatusWords(fresh), { scent: "Not picked yet", box: "0 of 3", video: "shot inside an Ulta" });
 
   const two = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "requested" }, box: null, lifetimeBottles: 2 });
-  assert.deepEqual(two.box, { state: "locked", bottles: 2, goal: 5, progress: 0.4 });
-  assert.deepEqual(pathStatusWords(two), { scent: "Cannoli · on its way", box: "2 of 5", video: "shot inside an Ulta" });
+  assert.deepEqual(two.box, { state: "locked", bottles: 2, goal: GOAL, progress: 2 / GOAL });
+  assert.deepEqual(pathStatusWords(two), { scent: "Cannoli · on its way", box: "2 of 3", video: "shot inside an Ulta" });
 
-  const five = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: null, lifetimeBottles: 5 });
-  assert.equal(five.box.state, "claim");
-  assert.equal(boxCount(five.box), "5 of 5");
-  // Past the goal the count never reads "12 of 5".
-  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: 12 }).box), "5 of 5");
-  // A refund can leave a negative total: it reads 0 of 5.
-  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: -1 }).box), "0 of 5");
+  const three = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: null, lifetimeBottles: 3 });
+  assert.equal(three.box.state, "claim");
+  assert.equal(three.box.progress, 1);
+  assert.equal(boxCount(three.box), "3 of 3");
+  // Past the goal the count never reads "12 of 3".
+  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: 12 }).box), "3 of 3");
+  // A refund can leave a negative total: it reads 0 of 3.
+  assert.equal(boxCount(pathState({ scent: null, box: null, lifetimeBottles: -1 }).box), "0 of 3");
 
-  const claimed = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "requested" }, lifetimeBottles: 5 });
+  const claimed = pathState({ scent: { kind: "scent", scent: "Cannoli", status: "sent" }, box: { kind: "vip_box", scent: null, status: "requested" }, lifetimeBottles: 3 });
   assert.equal(claimed.box.state, "on_its_way");
   assert.equal(claimed.allDone, false, "the video is still open");
   // Home shrinks the strip only when all three are behind them.
@@ -443,11 +466,12 @@ test("the path: what each stop shows for a new member, at 2 of 5, at 5 of 5, and
 
 test("the path: the three lines, and every figure from config", () => {
   const f = pathFigures();
-  assert.deepEqual(f, { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: 5 });
+  assert.deepEqual(f, { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: GOAL });
+  assert.equal(f.unlockBottles, 3);
   assert.equal(f.linkRate, `${KEY_CONFIG.commissionRate * 100}%`);
   const c = pathCopy();
-  assert.deepEqual(c.scent, { title: "Pick your scent.", sub: "We send it." });
-  assert.deepEqual(c.box, { title: "Sell 5 bottles.", sub: "Your VIP Ulta box unlocks." });
+  assert.deepEqual(c.scent, { title: "Pick your scent.", sub: "We send a 50ml bottle." });
+  assert.deepEqual(c.box, { title: "Sell 3 bottles.", sub: "Your VIP Ulta box unlocks." });
   assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $200." });
   // David: "make sure it's clear that only approved videos will be paid out".
   assert.equal(c.videoRule, "$200 per approved video. Only approved videos are paid.");
@@ -458,7 +482,7 @@ test("the path: the three lines, and every figure from config", () => {
   assert.equal(c.boxDetail, "5 traveler sprays + 1 stick fragrance. On the House.");
 });
 
-test("the path is worded from config on every screen: no typed-in 5 bottles, $200, 25% or top 10", () => {
+test("the path is worded from config on every screen: no typed-in unlock count (3, or the old 5), $200, 25% or top 10", () => {
   const files = [
     "src/components/key/path-parts.tsx",
     "src/components/key/path-strip.tsx",
@@ -477,7 +501,7 @@ test("the path is worded from config on every screen: no typed-in 5 bottles, $20
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
     assert.doesNotMatch(src, /\$200|\b25%|\b15%|top 10\b|Top 10\b/, `${f} types in a figure that config has`);
-    assert.doesNotMatch(src, /\b5 bottles\b|\bof 5\b/, `${f} types in the unlock count`);
+    assert.doesNotMatch(src, new RegExp(`\\b(${GOAL}|5) bottles?\\b|\\bof (${GOAL}|5)\\b`), `${f} types in the unlock count`);
   }
 });
 

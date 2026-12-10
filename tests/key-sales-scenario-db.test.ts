@@ -5,8 +5,9 @@
  * (the Submit flow), and that post sells 3 bottles in 3 Shopify orders from new customers, credited
  * through the SIGNED WEBHOOK ROUTE (the same path Shopify takes). Then the variants: a repeat
  * customer, a refund, an order with 2 bottles, a code-only order from a coupon site (held as a
- * possible leak), an Ulta receipt at /r/remy, the 4 → 5 VIP box unlock and a refund back to 4,
- * duplicate webhooks, a partial refund, gift card lines, the payout batch and the Pacific quarter
+ * possible leak), an Ulta receipt at /r/remy, the VIP box at 3 bottles (KEY_CONFIG.path.
+ * vipBoxUnlockBottles): unlocked by the 3rd sale, locked again by a refund back to 2, unlocked
+ * again by the Ulta receipt, then claimed), duplicate webhooks, a partial refund, gift card lines, the payout batch and the Pacific quarter
  * boundary. Every page's loader (or the pure helper the page uses) is asserted for the numbers the
  * member sees, and the Back Room's views are checked against the same numbers.
  *
@@ -220,6 +221,8 @@ async function screens(memberId: string, now: Date) {
 }
 
 const pct = (cents: number, rate: number) => money.commissionCents(cents, rate);
+/** Lifetime Bottles Sold that unlock the VIP Ulta box (config; David's number, 3, is pinned in step 1). */
+const GOAL = (require("../src/lib/key/config") as typeof import("../src/lib/key/config")).KEY_CONFIG.path.vipBoxUnlockBottles;
 
 let remyId = "";
 let postNumber = 0;
@@ -247,12 +250,14 @@ test("1 · Remy is approved, claims the Key, picks a scent, and adds one post (S
   assert.equal(m.trialCode, null);
   assert.equal(m.vanity, "remy");
 
-  // Before any sale: Home leads with Start here; Bottles 0, $0, path 0 of 5, the pot locked for them.
+  // Before any sale: Home leads with Start here; Bottles 0, $0, path 0 of 3, the pot locked for them.
   let v = await screens(remyId, T0);
   assert.equal(v.lifetime, 0);
   assert.equal(v.earnings.totalCents, 0);
   assert.equal(v.path.scent.state, "on_its_way");
-  assert.equal(pathLib.boxCount(v.path.box), "0 of 5");
+  assert.equal(GOAL, 3, "David's decision (Dec 9 2026): 3 bottles unlock the VIP Ulta box");
+  assert.equal(pathLib.boxCount(v.path.box), "0 of 3");
+  assert.equal(v.path.box.state, "locked");
   assert.equal(v.pot.standing.state, "locked");
   assert.equal(v.me.rank, null);
 
@@ -272,11 +277,18 @@ test("1 · Remy is approved, claims the Key, picks a scent, and adds one post (S
   assert.equal((await svc.listMemberPosts(remyId)).some((p) => p.status !== "draft"), true);
 });
 
-test("2 · three orders from new customers through the post link: Bottles 3, Earned = 15% of the subtotal after the discount", { skip }, async () => {
+test("2 · three orders from new customers through the post link: Bottles 3, Earned = 15% of the subtotal after the discount, and the 3rd bottle unlocks the VIP box", { skip }, async () => {
   // Shopper 1 clicked laurelbathhouse.com/remy/1 (cart attribute remy/1) and the code applied itself.
   for (const [i, id] of [810001, 810002, 810003].entries()) {
     const r = await webhook("orders/paid", shopOrder(id, at(i), { ref: "remy/1", code: "REMY1" }));
     assert.deepEqual(r, { status: "recorded", memberId: remyId });
+    if (i === 1) {
+      // One short of the goal: still locked, "2 of 3".
+      const two = await screens(remyId, at(1));
+      assert.equal(two.lifetime, GOAL - 1);
+      assert.equal(two.path.box.state, "locked");
+      assert.equal(pathLib.boxCount(two.path.box), "2 of 3");
+    }
   }
   const rows = await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.memberId, remyId));
   assert.equal(rows.length, 3);
@@ -299,9 +311,9 @@ test("2 · three orders from new customers through the post link: Bottles 3, Ear
   assert.equal(v.earnings.pendingCents, 3_159, "all three are inside the 3-day check");
   assert.equal(v.earnings.payableCents, 0);
   assert.equal(v.onTheWay, 3_159);
-  // Path strip: 3 of 5 to the VIP box; scent on its way; the $200 video stop open.
-  assert.equal(pathLib.boxCount(v.path.box), "3 of 5");
-  assert.equal(v.path.box.state, "locked");
+  // Path strip: the 3rd bottle unlocks the VIP box (claim, "3 of 3"); scent on its way; the $200 video stop open.
+  assert.equal(pathLib.boxCount(v.path.box), "3 of 3");
+  assert.equal(v.path.box.state, "claim");
   assert.equal(v.path.video, "open");
   // The pot: 5% of army sales (only Remy sold) = 5% of $210.60 = $10.53. Remy is No. 1 and takes it all (estimate).
   assert.equal(v.pot.potCents, 1_053);
@@ -331,20 +343,28 @@ test("3 · duplicate deliveries (orders/create and orders/paid, Shopify retries)
   assert.ok(lounge.length <= 3);
 });
 
-test("4 · a repeat customer through the main link still earns like any sale (the new/repeat yes-no only matters for an inviter's bonus)", { skip }, async () => {
-  const r = await webhook("orders/paid", shopOrder(810004, at(3), { ref: "remy", code: "REMY", newCustomer: false }));
-  assert.deepEqual(r, { status: "recorded", memberId: remyId });
-  const row = (await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, "810004")))[0];
-  assert.deepEqual([row.netCents, row.commissionCents, row.bottles, row.newCustomer, row.postId], [7_020, 1_053, 1, false, null]);
-  const v = await screens(remyId, at(3));
-  assert.deepEqual([v.split.bottles, v.lifetime, v.earnings.totalCents], [4, 4, 4_212]);
-  assert.equal(pathLib.boxCount(v.path.box), "4 of 5");
-  // Posts: post 1 keeps its 3; the main link row has the 4th; the All header still equals Home.
-  assert.deepEqual([v.overview.main.stats.bottles, v.overview.main.stats.cashCents], [1, 1_053]);
-  assert.deepEqual([v.overview.header.all.bottles, v.overview.header.all.cashCents], [v.lifetime, v.earnings.totalCents]);
+test("4 · a refund drops Remy back to 2 before the box is claimed: locked again (the server refuses the claim), Earned and the pot shrink by exactly that sale", { skip }, async () => {
+  assert.deepEqual(await webhook("refunds/create", refund(91001, 810002, [{ qty: 1, subtotal: "70.20" }])), { status: "reversed" });
+  assert.deepEqual(await webhook("refunds/create", refund(91001, 810002, [{ qty: 1, subtotal: "70.20" }])), { status: "duplicate" }, "the same refund twice reverses once");
+  const v = await screens(remyId, at(2));
+  assert.deepEqual([v.split.bottles, v.lifetime], [2, 2]);
+  assert.equal(v.earnings.totalCents, 3_159 - 1_053);
+  assert.equal(v.path.box.state, "locked");
+  assert.equal(pathLib.boxCount(v.path.box), "2 of 3");
+  // The pot: 5% of the two $70.20 sales left = $7.02.
+  assert.equal(v.pot.potCents, bonus.potFromSalesCents(7_020 * 2));
+  assert.equal(v.pot.potCents, 702);
+  // The server agrees: claiming now is refused.
+  signedIn = { userId: "t_remy", email: "remy@example.com", emailVerified: true, name: "Remy Ortiz" };
+  assert.equal(await wentTo(actions.claimVipBoxAction(form({ back: "card" }))), "/key/card?err=boxlocked#c-box");
+  // Post 1 shows 2 bottles now (3 sold, 1 refunded), net of the refund, and 2 orders (a refunded order is not an order any more).
+  const p1 = await svc.postStats((await svc.currentPost(remyId))!.id);
+  assert.deepEqual([p1.ordered, p1.bottles, p1.cashCents], [2, 2, 2_106]);
+  const listed = await posts.listMemberPostRows(remyId, { tab: "all", sort: "best", now: at(2) });
+  assert.deepEqual([listed.rows[0].stats.ordered, listed.rows[0].stats.bottles], [2, 2], "Posts shows what Submit shows");
 });
 
-test("5 · an Ulta receipt at /r/remy: reviewed (no reader in mock), approved with the amount, 25% of it, and it is the 5th bottle: the VIP box unlocks", { skip }, async () => {
+test("5 · an Ulta receipt at /r/remy: reviewed (no reader in mock), approved with the amount, 25% of it, and it is the 3rd bottle again: the VIP box unlocks again", { skip }, async () => {
   const fd = form({ word: "remy", email: "Shopper.One@Example.com", mini: "E-Mochi" });
   fd.set("photo", new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], "receipt.jpg", { type: "image/jpeg" }));
   const where = await wentTo(require("../src/app/(key)/r/[word]/actions").submitReceiptAction(fd));
@@ -356,46 +376,45 @@ test("5 · an Ulta receipt at /r/remy: reviewed (no reader in mock), approved wi
   await db.update(s.keyReceipts).set({ createdAt: at(3) }).where(eq(s.keyReceipts.id, rec.id));
   // Pending receipts count nowhere.
   let v = await screens(remyId, at(3));
-  assert.deepEqual([v.lifetime, v.earnings.totalCents], [4, 4_212]);
+  assert.deepEqual([v.lifetime, v.earnings.totalCents], [2, 2_106]);
+  assert.equal(v.path.box.state, "locked", "a pending receipt does not unlock the box");
   // Back Room → Receipts: approve, typing 1 bottle and the $78.00 LBH amount off the photo.
   assert.equal(await sales.approveReceipt(rec.id, "team@lbh", false, { bottles: 1, totalCents: 7_800 }), true);
   assert.equal(await sales.approveReceipt(rec.id, "team@lbh", false, { bottles: 1, totalCents: 7_800 }), false, "a second tap changes nothing");
   const row = (await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, rec.id)))[0];
   assert.deepEqual([row.source, row.netCents, row.commissionCents, row.bottles], ["ulta_receipt", 7_800, 1_950, 1]);
   v = await screens(remyId, at(3));
-  assert.deepEqual([v.split.bottles, v.split.linkBottles, v.split.receiptBottles, v.lifetime], [5, 4, 1, 5]);
-  assert.equal(v.earnings.totalCents, 4_212 + 1_950);
-  // The pot: 5% of $280.80 in link sales + $78 receipt = 5% of $358.80 = $17.94.
-  assert.equal(v.pot.potCents, 1_794);
-  // 4 → 5: the box unlocks (claim), the strip turns gold.
+  assert.deepEqual([v.split.bottles, v.split.linkBottles, v.split.receiptBottles, v.lifetime], [3, 2, 1, 3]);
+  assert.equal(v.earnings.totalCents, 2_106 + 1_950);
+  // The pot: 5% of $140.40 in link sales + $78 receipt = 5% of $218.40 = $10.92.
+  assert.equal(v.pot.potCents, 1_092);
+  assert.equal(v.pot.potCents, bonus.potFromSalesCents(7_020 * 2 + 7_800));
+  // 2 → 3: an approved Ulta receipt counts like any bottle, so the box unlocks again (claim), the strip turns gold.
   assert.equal(v.path.box.state, "claim");
-  assert.equal(pathLib.boxCount(v.path.box), "5 of 5");
+  assert.equal(pathLib.boxCount(v.path.box), "3 of 3");
   // Back Room → Receipts shows what the creator earned on it.
   const approved = await sales.listReceipts("approved");
   const mine = approved.find((x: { r: { id: string } }) => x.r.id === rec.id) as Record<string, unknown> | undefined;
   assert.ok(mine);
 });
 
-test("6 · a refund drops Remy back to 4 before the box is claimed: locked again, Earned and the pot shrink by exactly that sale", { skip }, async () => {
-  assert.deepEqual(await webhook("refunds/create", refund(91001, 810002, [{ qty: 1, subtotal: "70.20" }])), { status: "reversed" });
-  assert.deepEqual(await webhook("refunds/create", refund(91001, 810002, [{ qty: 1, subtotal: "70.20" }])), { status: "duplicate" }, "the same refund twice reverses once");
+test("6 · a repeat customer through the main link still earns like any sale (the new/repeat yes-no only matters for an inviter's bonus); past the goal the box reads 3 of 3", { skip }, async () => {
+  const r = await webhook("orders/paid", shopOrder(810004, at(3), { ref: "remy", code: "REMY", newCustomer: false }));
+  assert.deepEqual(r, { status: "recorded", memberId: remyId });
+  const row = (await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, "810004")))[0];
+  assert.deepEqual([row.netCents, row.commissionCents, row.bottles, row.newCustomer, row.postId], [7_020, 1_053, 1, false, null]);
   const v = await screens(remyId, at(4));
-  assert.deepEqual([v.split.bottles, v.lifetime], [4, 4]);
-  assert.equal(v.earnings.totalCents, 4_212 + 1_950 - 1_053);
-  assert.equal(v.path.box.state, "locked");
-  assert.equal(pathLib.boxCount(v.path.box), "4 of 5");
-  assert.equal(v.pot.potCents, bonus.potFromSalesCents(7_020 * 3 + 7_800));
-  // The server agrees: claiming now is refused.
-  signedIn = { userId: "t_remy", email: "remy@example.com", emailVerified: true, name: "Remy Ortiz" };
-  assert.equal(await wentTo(actions.claimVipBoxAction(form({ back: "card" }))), "/key/card?err=boxlocked#c-box");
-  // Post 1 shows 2 bottles now (3 sold, 1 refunded), net of the refund, and 2 orders (a refunded order is not an order any more).
-  const p1 = await svc.postStats((await svc.currentPost(remyId))!.id);
-  assert.deepEqual([p1.ordered, p1.bottles, p1.cashCents], [2, 2, 2_106]);
-  const listed = await posts.listMemberPostRows(remyId, { tab: "all", sort: "best", now: at(4) });
-  assert.deepEqual([listed.rows[0].stats.ordered, listed.rows[0].stats.bottles], [2, 2], "Posts shows what Submit shows");
+  assert.deepEqual([v.split.bottles, v.lifetime, v.earnings.totalCents], [4, 4, 2_106 + 1_950 + 1_053]);
+  assert.equal(v.earnings.totalCents, 4_212 + 1_950 - 1_053, "the same as 4 link sales, 1 receipt, 1 refund in any order");
+  assert.equal(v.path.box.state, "claim");
+  assert.equal(pathLib.boxCount(v.path.box), "3 of 3", "never \"4 of 3\"");
+  // Posts: post 1 keeps its 2 (3 sold, 1 refunded); the main link row has what is not on a post: this order ($10.53)
+  // and the Ulta receipt ($19.50). The All header still equals Home.
+  assert.deepEqual([v.overview.main.stats.bottles, v.overview.main.stats.cashCents], [2, 1_053 + 1_950]);
+  assert.deepEqual([v.overview.header.all.bottles, v.overview.header.all.cashCents], [v.lifetime, v.earnings.totalCents]);
 });
 
-test("7 · a 2-bottle order unlocks the box again; claimed; a partial refund (1 of 2) takes back half, and the claimed box stays", { skip }, async () => {
+test("7 · a 2-bottle order; Remy claims the unlocked box; a partial refund (1 of 2) takes back half, and the claimed box stays", { skip }, async () => {
   const r = await webhook("orders/paid", shopOrder(810005, at(5), { ref: "remy/1", code: "REMY1", bottles: 2 }));
   assert.equal(r.status, "recorded");
   const row = (await db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.externalId, "810005")))[0];

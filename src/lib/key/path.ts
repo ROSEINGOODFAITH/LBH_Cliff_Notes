@@ -3,8 +3,8 @@
  *
  * The one idea, shown the same way on onboarding, Home, My Card, The details
  * and in the approval email:
- *   1. Pick your scent. We send it.
- *   2. Sell 5 bottles. Your VIP Ulta box unlocks.
+ *   1. Pick your scent. We send a 50ml bottle.
+ *   2. Sell 3 bottles. Your VIP Ulta box unlocks.
  *   3. Film inside Ulta. Get paid for an approved video. Open from day one.
  *      (The video flow itself lives in instore.ts / instore-service.ts and on Submit.)
  *
@@ -63,7 +63,7 @@ const bottlesWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "bo
 export function pathCopy() {
   const f = pathFigures();
   return {
-    scent: { title: "Pick your scent.", sub: "We send it." },
+    scent: { title: "Pick your scent.", sub: "We send a 50ml bottle." },
     box: { title: `Sell ${bottlesWord(f.unlockBottles)}.`, sub: `Your ${KEY_CONFIG.path.vipBoxName} unlocks.` },
     video: { title: "Film inside Ulta.", sub: `Get paid ${f.videoBonus}.` },
     /**
@@ -88,7 +88,7 @@ export interface MonthScent {
 
 /** The starting list (config) in the shape the screens use. */
 export function defaultMonthScents(): MonthScent[] {
-  return KEY_CONFIG.path.monthScents.map((s) => ({ name: s.name, image: s.image, shopifyVariantId: null }));
+  return KEY_CONFIG.path.monthScents.map((s) => ({ name: s.name, image: s.image, shopifyVariantId: (s as { shopifyVariantId?: string | null }).shopifyVariantId ?? null }));
 }
 
 /** What David saved in the Back Room wins; an empty table means the starting list. Never more than the slot count. */
@@ -336,7 +336,7 @@ export type ScentStop = { state: "none" } | { state: "pick" } | { state: "vip_lo
 export interface BoxStop {
   /** locked = still selling toward it · claim = unlocked, not asked for yet · on_its_way / sent = theirs. */
   state: "locked" | "claim" | "on_its_way" | "sent";
-  /** Bottles to show against the goal ("2 of 5"): never negative, never past the goal. */
+  /** Bottles to show against the goal ("2 of 3"): never negative, never past the goal. */
   bottles: number;
   goal: number;
   /** 0..1, for the lock that fills. */
@@ -384,7 +384,7 @@ export function pathState(args: { scent: ShipRequest | null | undefined; box: Sh
   return { scent, box, video, videoDone, allDone: scentSettled && (box.state === "on_its_way" || box.state === "sent") && videoDone, stops: scent.state === "none" ? 2 : 3, vipLocked };
 }
 
-/** "2 of 5" */
+/** "2 of 3" */
 export const boxCount = (b: BoxStop) => `${b.bottles.toLocaleString("en-US")} of ${b.goal.toLocaleString("en-US")}`;
 
 /** The few words under each stop for where this member is right now. */
