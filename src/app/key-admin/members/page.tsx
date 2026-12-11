@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { listMembers, vipBoxByMember } from "@/lib/key/service";
+import { listMembers, listWaitlist, vipBoxByMember } from "@/lib/key/service";
+import { PendingSignups, isPendingSignup } from "../pending-signups";
 import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } from "@/lib/key/prebuilt";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
@@ -19,7 +20,8 @@ export const dynamic = "force-dynamic";
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, boxes, pre] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps()]);
+  const [rows, boxes, pre, wait] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps(), listWaitlist()]);
+  const pending = wait.filter(isPendingSignup);
   const std = { link: rateLabel(KEY_CONFIG.commissionRate), ulta: rateLabel(KEY_CONFIG.ultaReceiptCommissionRate) };
   const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
   /** How close a member is to the VIP Ulta box: "2 of 3", "unlocked" (can claim), "asked" (on the ship list) or "sent". */
@@ -41,6 +43,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       <Suspense fallback={null}>
         <StorefrontClashWarning members={rows} />
       </Suspense>
+      <PendingSignups rows={pending} />
       {!rows.length ? (
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (

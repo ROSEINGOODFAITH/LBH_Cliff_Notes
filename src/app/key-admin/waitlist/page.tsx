@@ -9,6 +9,7 @@ import { invitersForWaitlist } from "@/lib/key/invite-request-service";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { spamAction, waitlistAction } from "../actions";
+import { isPendingSignup } from "../pending-signups";
 import { listSuspectedSpam, type SpamRow } from "@/lib/key/spam-service";
 import { spamReasonLabel } from "@/lib/key/spam";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
@@ -58,9 +59,10 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const [allRows, origin, shown, pre, spam] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps(), listSuspectedSpam().catch(() => ({ rows: [] as SpamRow[], archived: 0 }))]);
-  // Joined people live in Members & Keys (Dec 11 2026): the Waitlist shows only people still waiting.
-  const rows = allRows.filter((r) => !r.joined);
-  const joinedCount = allRows.length - rows.length;
+  // Dec 11 2026: the Waitlist shows only people waiting for your decision. Approved / trial / joined live in Members & Keys.
+  const rows = allRows.filter((r) => !r.joined && !isPendingSignup(r));
+  const joinedCount = allRows.filter((r) => r.joined).length;
+  const pendingCount = allRows.filter(isPendingSignup).length;
   // Asked with a member's Key (Dec 9 2026): who sent it. Approve / Not now work as for anyone.
   const inviters = await invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>());
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
@@ -94,13 +96,13 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
         </Card>
       )}
       <SuspectedSpam rows={spam.rows} archived={spam.archived} />
-      {joinedCount > 0 && (
+      {(joinedCount > 0 || pendingCount > 0) && (
         <div className="a-dim" style={{ fontSize: 13 }}>
-          {joinedCount} joined and moved to <a href="/key-admin/members">Members &amp; Keys</a>.
+          {[pendingCount ? `${pendingCount} approved, not signed up yet` : "", joinedCount ? `${joinedCount} joined` : ""].filter(Boolean).join(" · ")}: in <a href="/key-admin/members">Members &amp; Keys</a>.
         </div>
       )}
       {!rows.length ? (
-        <Empty>Nobody on the waitlist.</Empty>
+        <Empty>Nobody waiting for a decision.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
           <table style={{ minWidth: 1100 }}>
