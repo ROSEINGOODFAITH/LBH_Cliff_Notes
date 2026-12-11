@@ -5,7 +5,7 @@
  *
  *  - create the creator's discount code and per-post codes (10% off, per-post expiry)
  *  - deactivate a code (disable / rotate / a creator ending a post's link) and turn it back on
- *  - create the gift-box draft order
+ *  - create the gift-box / scent draft order, and update it if the scent or address changes before it ships
  *  - create the $0 mini draft order for an approved Ulta receipt (never completed here)
  *  - issue store credit
  *
@@ -233,7 +233,8 @@ export function toProvinceCode(province: string): string | null {
   return US_STATE_CODES[p.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] ?? null;
 }
 
-export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
+/** The parts of a gift-box / scent draft order, shared by the create and the update. */
+function giftBoxDraftParts(g: GiftBoxInput) {
   const { firstName, lastName } = splitName(g.shipTo.name);
   const province = (g.shipTo.province ?? "").trim();
   const variant = g.item ? g.item.variantId : g.variantId;
@@ -244,6 +245,27 @@ export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
     : { title, quantity: 1, originalUnitPriceWithCurrency: { amount: "0.00", currencyCode: KEY_CONFIG.payouts.currency }, requiresShipping: true };
   const provinceCode = toProvinceCode(province);
   return {
+    note: `The Key · ${g.item ? title : `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents})`} for member No. ${String(g.memberNo).padStart(4, "0")}${g.handle ? ` · @${g.handle}` : ""}`,
+    tags: ["the-key", g.item ? "creator-scent" : "gift-box"],
+    lineItems: [lineItem],
+    appliedDiscount: { title: "Creator gift", value: 100, valueType: "PERCENTAGE" },
+    shippingAddress: {
+      firstName,
+      lastName,
+      address1: g.shipTo.address1 ?? "",
+      address2: g.shipTo.address2 ?? "",
+      city: g.shipTo.city ?? "",
+      // MailingAddressInput.province is deprecated: a spelled-out US state is sent as its code; anything unknown keeps the old field so the address isn't lost.
+      ...(provinceCode ? { provinceCode } : province ? { province } : {}),
+      zip: g.shipTo.zip ?? "",
+      countryCode: ((g.shipTo.country ?? "US").trim().toUpperCase() || "US").slice(0, 2),
+    },
+  };
+}
+
+export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
+  const p = giftBoxDraftParts(g);
+  return {
     query: `mutation KeyGiftBoxDraftOrder($input: DraftOrderInput!) {
   draftOrderCreate(input: $input) {
     draftOrder { id name }
@@ -253,34 +275,54 @@ export function giftBoxDraftOrderRequest(g: GiftBoxInput): GqlRequest {
     variables: {
       input: {
         ...(g.email ? { email: g.email } : {}),
-        note: `The Key · ${g.item ? title : `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents})`} for member No. ${String(g.memberNo).padStart(4, "0")}${g.handle ? ` · @${g.handle}` : ""}`,
-        tags: ["the-key", g.item ? "creator-scent" : "gift-box"],
-        lineItems: [lineItem],
-        appliedDiscount: { title: "Creator gift", value: 100, valueType: "PERCENTAGE" },
-        shippingAddress: {
-          firstName,
-          lastName,
-          address1: g.shipTo.address1 ?? "",
-          address2: g.shipTo.address2 ?? "",
-          city: g.shipTo.city ?? "",
-          // MailingAddressInput.province is deprecated: a spelled-out US state is sent as its code; anything unknown keeps the old field so the address isn't lost.
-          ...(provinceCode ? { provinceCode } : province ? { province } : {}),
-          zip: g.shipTo.zip ?? "",
-          countryCode: ((g.shipTo.country ?? "US").trim().toUpperCase() || "US").slice(0, 2),
-        },
+        note: p.note,
+        tags: p.tags,
+        lineItems: p.lineItems,
+        appliedDiscount: p.appliedDiscount,
+        shippingAddress: p.shippingAddress,
       },
     },
   };
 }
 
-export function parseDraftOrder(json: unknown): ParsedMutation & { name: string | null } {
+/** What changed on a request after its draft order was made. */
+export type DraftChange = "scent" | "address";
+
+/**
+ * Keep an existing draft order in step with its request (draftOrderUpdate, write_draft_orders).
+ *  - address: only the shipping address is sent, so anything the team added in Shopify stays.
+ *  - scent: the line items (Shopify replaces the whole list with what is sent), the note and the
+ *    100% gift discount, plus the current address.
+ * The draft is never completed here.
+ */
+export function giftBoxDraftOrderUpdateRequest(draftOrderId: string, g: GiftBoxInput, change: DraftChange): GqlRequest {
+  const p = giftBoxDraftParts(g);
+  return {
+    query: `mutation KeyGiftBoxDraftOrderUpdate($id: ID!, $input: DraftOrderInput!) {
+  draftOrderUpdate(id: $id, input: $input) {
+    draftOrder { id name }
+    userErrors { field message }
+  }
+}`,
+    variables: {
+      id: draftOrderId,
+      input: change === "scent" ? { note: p.note, lineItems: p.lineItems, appliedDiscount: p.appliedDiscount, shippingAddress: p.shippingAddress } : { shippingAddress: p.shippingAddress },
+    },
+  };
+}
+
+export function parseDraftOrder(json: unknown, key: "draftOrderCreate" | "draftOrderUpdate" = "draftOrderCreate"): ParsedMutation & { name: string | null } {
   const top = topErrors(json);
   if (top) return { ok: false, id: null, name: null, message: top };
-  const p = payloadOf<{ draftOrder?: { id?: string; name?: string } | null; userErrors?: UserError[] }>(json, "draftOrderCreate");
+  const p = payloadOf<{ draftOrder?: { id?: string; name?: string } | null; userErrors?: UserError[] }>(json, key);
   if (!p) return { ok: false, id: null, name: null, message: "Empty response from Shopify." };
   if (p.userErrors?.length) return { ok: false, id: null, name: null, message: p.userErrors.map((e) => e.message).join("; ") };
   const id = p.draftOrder?.id ?? null;
   return { ok: Boolean(id), id, name: p.draftOrder?.name ?? null, message: id ? "ok" : "Shopify returned no draft order." };
+}
+
+export function parseDraftOrderUpdate(json: unknown): ParsedMutation & { name: string | null } {
+  return parseDraftOrder(json, "draftOrderUpdate");
 }
 
 /* ------------------------------------------------------- Ulta receipt mini */
@@ -503,6 +545,8 @@ export interface KeyShopifyAdapter {
   /** Undo a deactivate; `endsAt` is the code's own end date (null = none), restored after the activate. */
   reactivateDiscountCode(discountId: string, endsAt: Date | null): Promise<AdapterResult>;
   createGiftBoxDraftOrder(g: GiftBoxInput): Promise<AdapterResult & { name: string | null }>;
+  /** Bring an existing draft order in step after the scent or the address changed. Never creates or completes one. */
+  updateGiftBoxDraftOrder(draftOrderId: string, g: GiftBoxInput, change: DraftChange): Promise<AdapterResult & { name: string | null }>;
   /** The $0 mini draft order for an approved Ulta receipt. `invoiceUrl` is the checkout link the shopper gets. */
   createMiniDraftOrder(m: MiniDraftInput): Promise<AdapterResult & { name: string | null; invoiceUrl: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
@@ -532,6 +576,11 @@ export const mockShopify: KeyShopifyAdapter = {
   async createGiftBoxDraftOrder(g) {
     mockShopifyLog.push({ op: "createGiftBoxDraftOrder", detail: g.item ? `${g.memberNo}:${g.item.title}` : String(g.memberNo) });
     return { ok: true, ref: null, name: null, message: "Mock: no draft order created — send the box by hand.", mock: true };
+  },
+  async updateGiftBoxDraftOrder(id, g, change) {
+    mockShopifyLog.push({ op: "updateGiftBoxDraftOrder", detail: `${id}:${change}:${g.item ? g.item.title : g.memberNo}` });
+    // Not ok: a draft that exists in Shopify was NOT changed, so the Ship list must say so.
+    return { ok: false, ref: null, name: null, message: "Mock: Shopify isn't connected, so the draft order was not updated.", mock: true };
   },
   async createMiniDraftOrder(m) {
     mockShopifyLog.push({ op: "createMiniDraftOrder", detail: `${m.receiptId}:${m.mini}` });
@@ -629,6 +678,14 @@ export const realShopify: KeyShopifyAdapter = {
     safely(
       async () => {
         const r = parseDraftOrder(await gql(giftBoxDraftOrderRequest(g.item ? g : { ...g, variantId: g.variantId ?? process.env.KEY_GIFT_BOX_VARIANT_ID ?? null })));
+        return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
+    ),
+  updateGiftBoxDraftOrder: (id, g, change) =>
+    safely(
+      async () => {
+        const r = parseDraftOrderUpdate(await gql(giftBoxDraftOrderUpdateRequest(id, g.item ? g : { ...g, variantId: g.variantId ?? process.env.KEY_GIFT_BOX_VARIANT_ID ?? null }, change)));
         return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
       },
       (message) => ({ ok: false, ref: null, name: null, message, mock: false }),

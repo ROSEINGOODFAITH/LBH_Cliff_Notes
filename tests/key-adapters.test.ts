@@ -10,6 +10,9 @@ import {
   discountDeactivateRequest,
   findDisclosure,
   giftBoxDraftOrderRequest,
+  giftBoxDraftOrderUpdateRequest,
+  mockShopifyLog,
+  parseDraftOrderUpdate,
   toProvinceCode,
   instagramOembedUrl,
   isRenderableImage,
@@ -133,6 +136,43 @@ test("Shopify: gift box draft order — LBH TRAVELER GIFT BOX, free, shipped to 
   assert.deepEqual(parseDraftOrder(okRes), { ok: true, id: "gid://shopify/DraftOrder/7", name: "#D7", message: "ok" });
   const errRes = { data: { draftOrderCreate: { draftOrder: null, userErrors: [{ field: ["shippingAddress"], message: "Zip is invalid" }] } } };
   assert.equal(parseDraftOrder(errRes).message, "Zip is invalid");
+});
+
+test("Shopify: draft order update — address only keeps the lines; a scent change replaces the line; never completes", async () => {
+  const shipTo = { name: "Jules Park", address1: "1234 Sample St", address2: "", city: "Los Angeles", province: "California", zip: "90000", country: "us" };
+  const id = "gid://shopify/DraftOrder/7";
+  const scent = { email: "jules@sample.com", shipTo, memberNo: 418, handle: "jules.wears.it", item: { title: "Pulse (creator scent)", variantId: "44556677" } };
+  const addr = giftBoxDraftOrderUpdateRequest(id, scent, "address");
+  assert.match(addr.query, /draftOrderUpdate\(id: \$id, input: \$input\)/);
+  assert.doesNotMatch(addr.query, /draftOrderComplete|draftOrderCreate/);
+  assert.equal(addr.variables.id, id);
+  // Only the address: line items, note, tags and anything the team added in Shopify stay as they are.
+  assert.deepEqual(addr.variables.input, { shippingAddress: { firstName: "Jules", lastName: "Park", address1: "1234 Sample St", address2: "", city: "Los Angeles", provinceCode: "CA", zip: "90000", countryCode: "US" } });
+  const sc = giftBoxDraftOrderUpdateRequest(id, scent, "scent");
+  const input = sc.variables.input as Record<string, any>;
+  assert.deepEqual(Object.keys(input).sort(), ["appliedDiscount", "lineItems", "note", "shippingAddress"]);
+  assert.deepEqual(input.lineItems, [{ variantId: "gid://shopify/ProductVariant/44556677", quantity: 1 }]);
+  assert.deepEqual(input.appliedDiscount, { title: "Creator gift", value: 100, valueType: "PERCENTAGE" });
+  assert.match(input.note, /Pulse \(creator scent\) for member No\. 0418/);
+  // A scent with no variant on file: a custom $0 line (originalUnitPriceWithCurrency, never the removed originalUnitPrice).
+  const custom = giftBoxDraftOrderUpdateRequest(id, { ...scent, item: { title: "Cannoli (creator scent)", variantId: null } }, "scent");
+  assert.deepEqual((custom.variables.input as Record<string, any>).lineItems, [{ title: "Cannoli (creator scent)", quantity: 1, originalUnitPriceWithCurrency: { amount: "0.00", currencyCode: "USD" }, requiresShipping: true }]);
+  assert.equal(JSON.stringify(custom.variables).includes('"originalUnitPrice"'), false);
+  // The create is exactly what it was before the shared parts moved out.
+  const create = giftBoxDraftOrderRequest(scent).variables.input as Record<string, any>;
+  assert.deepEqual(create.shippingAddress, input.shippingAddress);
+  assert.deepEqual(create.lineItems, input.lineItems);
+  assert.deepEqual(create.tags, ["the-key", "creator-scent"]);
+  // Responses.
+  assert.deepEqual(parseDraftOrderUpdate({ data: { draftOrderUpdate: { draftOrder: { id, name: "#D7" }, userErrors: [] } } }), { ok: true, id, name: "#D7", message: "ok" });
+  assert.deepEqual(parseDraftOrderUpdate({ data: { draftOrderUpdate: { draftOrder: null, userErrors: [{ field: ["input"], message: "Draft order not found" }] } } }), { ok: false, id: null, name: null, message: "Draft order not found" });
+  assert.equal(parseDraftOrderUpdate({ data: { draftOrderCreate: { draftOrder: { id }, userErrors: [] } } }).ok, false, "only the update payload counts");
+  assert.equal(parseDraftOrderUpdate({ errors: [{ message: "Access denied for draftOrderUpdate field." }] }).message, "Access denied for draftOrderUpdate field.");
+  // The mock never pretends a real draft was changed.
+  const res = await mockShopify.updateGiftBoxDraftOrder(id, scent, "address");
+  assert.equal(res.ok, false);
+  assert.equal(res.mock, true);
+  assert.equal(mockShopifyLog.at(-1)?.op, "updateGiftBoxDraftOrder");
 });
 
 test("Shopify: gift box draft order only uses fields the current Admin schema has", () => {

@@ -10,7 +10,8 @@
  * Neon HTTP has no interactive transactions, so every race-sensitive step is a
  * single guarded statement (UPDATE … WHERE … RETURNING / ON CONFLICT DO NOTHING).
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { after } from "next/server";
 import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyGiftBoxRequests, keyInstoreVideos, keyInvites, keyLinks, keyMembers, keyMonthScents, keyPayouts, keyPosts, keyWaitlist } from "@/db/schema";
 import { KEY_CONFIG } from "./config";
@@ -22,7 +23,7 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { isWordTakenOnStorefront, STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
-import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ClerkInviteAdapter, type KeyEmailAdapter, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ClerkInviteAdapter, type DraftChange, type GiftBoxInput, type KeyEmailAdapter, type ShipTo } from "./adapters";
 import { addressComplete, changeScentWith, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, scentOffered, type BoxClaimResult, type MonthScent, type PathState, type ScentChangeResult, type ScentChangeStore, type ScentOfferMember, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 import { shopifyCodeForNewLink, wordCollidesWithCode, type CarriedCode } from "./prebuilt";
 import { applyPrebuildToMember, prebuiltEmailArgs, wordSetAside } from "./prebuilt-store";
@@ -971,7 +972,11 @@ export async function getGiftBox(memberId: string): Promise<KeyGiftBox | null> {
 export async function requestScent(member: KeyMember, scent: string | null, shipTo: ShipTo | null, from: "onboarding" | "card" | "path"): Promise<ScentRequestResult> {
   // The free scent is a gratis item: VIP List only (a trial member unlocks it with their first sale).
   const res = await requestScentWith(shipStore, { memberId: member.id, offered: scentOffered(member) && member.vip !== false, scent, menu: await getMonthScents(), shipTo, from });
-  if (res.ok) await db.update(keyMembers).set({ scentPick: res.scent }).where(eq(keyMembers.id, member.id));
+  if (res.ok) {
+    await db.update(keyMembers).set({ scentPick: res.scent }).where(eq(keyMembers.id, member.id));
+    // The free draft order is made in the background, after the creator's screen has answered.
+    autoDraftScent(member.id);
+  }
   return res;
 }
 
@@ -982,9 +987,28 @@ export async function claimVipBox(member: KeyMember, shipTo: ShipTo | null, from
   return claimVipBoxWith(shipStore, { memberId: member.id, shipTo, from });
 }
 
-/** My Card saved a new address: anything still waiting to ship goes to the new one. */
+/**
+ * My Card saved a new address: anything still waiting to ship goes to the new one. A request
+ * that already has a Shopify draft order gets that draft's address updated, in the background.
+ */
 export async function updateWaitingShipTo(memberId: string, shipTo: ShipTo): Promise<void> {
-  await db.update(keyGiftBoxRequests).set({ shipTo }).where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.status, "requested")));
+  const moved = await db
+    .update(keyGiftBoxRequests)
+    .set({ shipTo })
+    .where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.status, "requested")))
+    .returning({ id: keyGiftBoxRequests.id, draftId: keyGiftBoxRequests.shopifyDraftOrderId });
+  // A draft still being made is brought in step by createGiftBoxDraft itself once it is made.
+  const drafted = moved.filter((r) => draftMade(r.draftId));
+  if (!drafted.length) return;
+  const work = async () => {
+    for (const r of drafted) await syncGiftBoxDraft(r.id, "address").catch((e) => console.log(`[key] draft order address update failed: ${e instanceof Error ? e.message : e}`));
+  };
+  try {
+    after(work);
+  } catch {
+    // No request to run after (a script or a test): do it now, so a draft is never left on the old address.
+    await work();
+  }
 }
 
 export async function listShipRequests(kind: ShipKind | null, status: "requested" | "sent") {
@@ -1022,23 +1046,151 @@ export async function vipBoxByMember(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.memberId, r.status]));
 }
 
-/** Admin: create the free Shopify draft order for a ship request (adapter; mock unless Shopify is live). */
-export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; message: string }> {
+/**
+ * While a draft order is being made, shopify_draft_order_id holds "making:<when>" instead of a
+ * Shopify id. That is the guard against two drafts for one request (a double tap, the automatic
+ * draft and the button at once): only the call that sets it talks to Shopify. A mark older than
+ * MAKING_STALE_MS (the call died) can be taken over, so the button comes back.
+ */
+const MAKING = "making:";
+const MAKING_STALE_MS = 5 * 60_000;
+
+/** True when the column holds a real Shopify draft order id (not empty, not "being made"). */
+export function draftMade(id: string | null | undefined): id is string {
+  return Boolean(id && !id.startsWith(MAKING));
+}
+
+/** True while a draft order is being made for this row (and the mark is not stale yet). */
+export function draftBeingMade(id: string | null | undefined, now = new Date()): boolean {
+  if (!id?.startsWith(MAKING)) return false;
+  const at = Date.parse(id.slice(MAKING.length));
+  return Number.isFinite(at) && now.getTime() - at < MAKING_STALE_MS;
+}
+
+/** The draft order input for a ship request and its member. */
+function giftBoxInputFor(g: KeyGiftBox, m: KeyMember): GiftBoxInput {
+  const scent = g.kind === "scent" ? { title: `${g.scent ?? "Scent"} (creator scent)`, variantId: g.scentVariantId } : null;
+  return { email: m.email, shipTo: g.shipTo as ShipTo, memberNo: m.memberNo, handle: m.tiktokHandle ?? m.igHandle, ...(scent ? { item: scent } : {}) };
+}
+
+async function shipRowWithMember(id: string): Promise<{ g: KeyGiftBox; m: KeyMember } | null> {
   const [row] = await db
     .select({ g: keyGiftBoxRequests, m: keyMembers })
     .from(keyGiftBoxRequests)
     .innerJoin(keyMembers, eq(keyGiftBoxRequests.memberId, keyMembers.id))
     .where(eq(keyGiftBoxRequests.id, id))
     .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Create the free Shopify draft order for a ship request (adapter; mock unless Shopify is live).
+ * Used by the Ship list button and, for scents, automatically after the pick. Never makes a
+ * second draft for the same request.
+ */
+export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; message: string }> {
+  const row = await shipRowWithMember(id);
   if (!row) return { ok: false, message: "Request not found." };
-  if (row.g.shopifyDraftOrderId) return { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
-  const scent = row.g.kind === "scent" ? { title: `${row.g.scent ?? "Scent"} (creator scent)`, variantId: row.g.scentVariantId } : null;
-  const res = await keyShopify().createGiftBoxDraftOrder({ email: row.m.email, shipTo: row.g.shipTo as ShipTo, memberNo: row.m.memberNo, handle: row.m.tiktokHandle ?? row.m.igHandle, ...(scent ? { item: scent } : {}) });
+  if (draftMade(row.g.shopifyDraftOrderId)) return { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
+  // Claim the row (one guarded statement): no draft yet, or only a stale "being made" mark.
+  const now = new Date();
+  const mark = `${MAKING}${now.toISOString()}`;
+  const staleBefore = `${MAKING}${new Date(now.getTime() - MAKING_STALE_MS).toISOString()}`;
+  const [claimed] = await db
+    .update(keyGiftBoxRequests)
+    .set({ shopifyDraftOrderId: mark, shopifyDraftOrderName: null })
+    .where(
+      and(
+        eq(keyGiftBoxRequests.id, id),
+        eq(keyGiftBoxRequests.status, "requested"),
+        or(isNull(keyGiftBoxRequests.shopifyDraftOrderId), and(like(keyGiftBoxRequests.shopifyDraftOrderId, `${MAKING}%`), lt(keyGiftBoxRequests.shopifyDraftOrderId, staleBefore))),
+      ),
+    )
+    .returning();
+  if (!claimed) {
+    const again = await shipRowWithMember(id);
+    if (again && draftMade(again.g.shopifyDraftOrderId)) return { ok: true, message: `Draft order ${again.g.shopifyDraftOrderName ?? ""} already exists.` };
+    if (again && again.g.status !== "requested") return { ok: false, message: "This one isn't waiting to ship any more." };
+    return { ok: false, message: "A draft order is being made for this one right now. Refresh in a minute." };
+  }
+  const sent = giftBoxInputFor(claimed, row.m);
+  const res = await keyShopify().createGiftBoxDraftOrder(sent);
   if (res.ok && res.ref) {
     await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderId: res.ref, shopifyDraftOrderName: res.name }).where(eq(keyGiftBoxRequests.id, id));
+    // The team changed the scent or My Card the address while Shopify was making it: bring the new draft in step.
+    const latest = await shipRowWithMember(id);
+    if (latest && latest.g.status === "requested") {
+      if ((latest.g.scent ?? null) !== (claimed.scent ?? null)) await syncGiftBoxDraft(id, "scent");
+      else if (JSON.stringify(latest.g.shipTo) !== JSON.stringify(claimed.shipTo)) await syncGiftBoxDraft(id, "address");
+    }
     return { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify.` };
   }
+  // Nothing was made: let go of the claim so the Ship list button shows again.
+  await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderId: null }).where(and(eq(keyGiftBoxRequests.id, id), eq(keyGiftBoxRequests.shopifyDraftOrderId, mark)));
   return { ok: false, message: res.mock ? "Shopify isn't connected (mock mode) — ship this one by hand, then mark it sent." : `Shopify said: ${res.message}` };
+}
+
+/**
+ * The free scent's draft order, made automatically after a pick (the Ship list button is the
+ * fallback). Runs after the creator's screen has answered (Next's after()); never throws and
+ * never slows or fails the pick. VIP boxes stay manual.
+ */
+export function autoDraftScent(memberId: string): void {
+  try {
+    after(async () => {
+      const res = await draftScentFor(memberId).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : "failed" }));
+      if (!res.ok) console.log(`[key] automatic scent draft order not made (the Ship list button still works): ${res.message}`);
+    });
+  } catch {
+    console.log("[key] automatic scent draft order could not be scheduled (the Ship list button still works)");
+  }
+}
+
+/** The member's waiting scent request gets its draft order, unless it has one (or one is being made). */
+export async function draftScentFor(memberId: string): Promise<{ ok: boolean; message: string }> {
+  const [g] = await db
+    .select({ id: keyGiftBoxRequests.id, draftId: keyGiftBoxRequests.shopifyDraftOrderId })
+    .from(keyGiftBoxRequests)
+    .where(and(eq(keyGiftBoxRequests.memberId, memberId), eq(keyGiftBoxRequests.kind, "scent"), eq(keyGiftBoxRequests.status, "requested")))
+    .limit(1);
+  if (!g) return { ok: false, message: "No scent waiting to ship." };
+  if (draftMade(g.draftId) || draftBeingMade(g.draftId)) return { ok: true, message: "Draft order already exists." };
+  return createGiftBoxDraft(g.id);
+}
+
+/** The words that mark a "fix that draft" note, so a later update that works can take it off. */
+const STALE_DRAFT_MARK = "Shopify could not update it";
+
+/** The note a row gets when its draft order could not be brought in step. */
+export function staleDraftNote(change: DraftChange, draftName: string | null): string {
+  return `${change === "scent" ? "Scent" : "Address"} changed after draft ${draftName ?? "order"} and ${STALE_DRAFT_MARK}: fix that draft in Shopify.`;
+}
+
+/** Notes are kept as " · "-joined parts; this adds one and drops older "fix that draft" parts. */
+function noteWith(note: string | null, add: string | null): string | null {
+  const parts = (note ?? "").split(" · ").filter((p) => p.trim() && !p.includes(STALE_DRAFT_MARK));
+  if (add) parts.unshift(add);
+  return parts.length ? parts.join(" · ").slice(0, 500) : null;
+}
+
+/**
+ * The scent or the address changed on a request that already has a draft order: update that
+ * draft in Shopify. If Shopify can't, the row gets a clear note on the Ship list. A second draft
+ * is never made here (that could ship twice).
+ */
+export async function syncGiftBoxDraft(id: string, change: DraftChange): Promise<{ ok: boolean; updated: boolean; message: string }> {
+  const row = await shipRowWithMember(id);
+  if (!row || row.g.status !== "requested" || !draftMade(row.g.shopifyDraftOrderId)) return { ok: true, updated: false, message: "No draft order to update." };
+  const res = await keyShopify().updateGiftBoxDraftOrder(row.g.shopifyDraftOrderId, giftBoxInputFor(row.g, row.m), change);
+  if (res.ok) {
+    const clean = noteWith(row.g.note, null);
+    if (clean !== row.g.note) await db.update(keyGiftBoxRequests).set({ note: clean }).where(eq(keyGiftBoxRequests.id, id));
+    return { ok: true, updated: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} updated in Shopify.` };
+  }
+  const note = staleDraftNote(change, row.g.shopifyDraftOrderName);
+  await db.update(keyGiftBoxRequests).set({ note: noteWith(row.g.note, note) }).where(eq(keyGiftBoxRequests.id, id));
+  console.log(`[key] draft order ${row.g.shopifyDraftOrderName ?? row.g.shopifyDraftOrderId} not updated (${change}): ${res.message}`);
+  return { ok: false, updated: false, message: note };
 }
 
 /** Ship list → "Change scent": each method is one guarded statement. */
@@ -1058,9 +1210,14 @@ const scentChangeStore: ScentChangeStore = {
   },
 };
 
-/** Team only: switch the scent on a request that has not been sent (the creator reached out in time). */
-export async function changeScentRequest(rowId: string, scent: string | null, by: string): Promise<ScentChangeResult> {
-  return changeScentWith(scentChangeStore, { rowId, scent, menu: await getMonthScents(), by, at: new Date() });
+/**
+ * Team only: switch the scent on a request that has not been sent (the creator reached out in time).
+ * A draft order that already exists is updated to the new scent (`draft` says how that went).
+ */
+export async function changeScentRequest(rowId: string, scent: string | null, by: string): Promise<ScentChangeResult & { draft?: { ok: boolean; updated: boolean; message: string } }> {
+  const res = await changeScentWith(scentChangeStore, { rowId, scent, menu: await getMonthScents(), by, at: new Date() });
+  if (!res.ok || !res.changed) return res;
+  return { ...res, draft: await syncGiftBoxDraft(rowId, "scent") };
 }
 
 export async function markGiftBoxSent(id: string, by: string): Promise<void> {

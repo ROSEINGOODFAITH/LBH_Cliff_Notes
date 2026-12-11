@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { keyShopify } from "@/lib/key/adapters";
-import { getMonthScents, listShipRequests, shipCounts } from "@/lib/key/service";
+import { draftBeingMade, draftMade, getMonthScents, listShipRequests, shipCounts } from "@/lib/key/service";
 import { scentChoices } from "@/lib/key/path";
 import { changeScentAction, giftBoxAction, saveMonthScentsAction } from "../actions";
 import { Card, Empty, KeyAdminShell, day, no4 } from "../admin-shell";
@@ -26,7 +26,9 @@ const FROM: Record<string, string> = { onboarding: "sign-up", card: "My Card", p
  *   Scents to send     the scent a creator picked at sign-up (or later from My Card).
  *                      Creators cannot change a pick in the app; "Change scent" here
  *                      is the only way, and only until it is marked sent.
- *   VIP boxes to send  the VIP Ulta box, claimed after the unlock count of Bottles Sold
+ *                      Its free Shopify draft order is made automatically after the pick
+ *                      (and updated if the scent or address changes); the button is the fallback.
+ *   VIP boxes to send  the VIP Ulta box, claimed after the unlock count of Bottles Sold (draft orders by hand)
  *   This month's scents  the four scents the "Pick your scent" screen offers
  */
 export default async function ShipListPage({ searchParams }: { searchParams: Promise<{ tab?: string; msg?: string }> }) {
@@ -112,7 +114,8 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
             {tab === "scents" && "One scent per creator, picked at sign-up or later from My Card. Creators can't change it in the app: if one writes in before it ships, use Change scent. "}
             {tab === "boxes" && `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents}). A creator can claim it after ${goal} lifetime Bottles Sold; boxes asked for before that rule are here too. `}
             {tab === "sent" && "Everything marked sent, newest first. "}
-            {tab !== "sent" && (live ? "“Create draft order” makes a free draft order in Shopify for your warehouse." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
+            {tab === "scents" && (live ? "Each scent's free draft order is made in Shopify automatically when the creator picks it, and updated if the scent or address changes. “Create draft order” is only the fallback, for one that didn't go through." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
+            {tab === "boxes" && (live ? "“Create draft order” makes a free draft order in Shopify for your warehouse (VIP boxes are not made automatically)." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
           </p>
           {!rows.length ? (
             <Empty>{tab === "sent" ? "Nothing sent yet." : tab === "scents" ? "No scents waiting." : "No VIP boxes waiting."}</Empty>
@@ -129,7 +132,7 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                   <div style={{ flex: "1 1 150px", minWidth: 0 }}>
                     <div className="a-dim" style={{ fontSize: 11 }}>Send</div>
                     <div className="a-gold" style={{ fontWeight: 600 }}>{g.kind === "scent" ? (g.scent ?? "Scent") : "VIP Ulta box"}</div>
-                    {g.kind === "scent" && g.note && <div className="a-dim" style={{ fontSize: 11, lineHeight: "15px", overflowWrap: "anywhere" }}>{g.note}</div>}
+                    {g.note && <div className="a-dim" style={{ fontSize: 11, lineHeight: "15px", overflowWrap: "anywhere" }}>{g.note}</div>}
                   </div>
                   <div style={{ flex: "2 1 260px", minWidth: 0 }}>
                     <div className="a-dim" style={{ fontSize: 11 }}>Ship to</div>
@@ -140,7 +143,8 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                     <div className="a-mute" style={{ fontSize: 13 }}>
                       {tab === "sent" ? day(g.sentAt) : day(g.createdAt)} · {FROM[g.requestedFrom] ?? g.requestedFrom}
                     </div>
-                    {g.shopifyDraftOrderName && <div className="a-dim" style={{ fontSize: 12 }}>Draft {g.shopifyDraftOrderName}</div>}
+                    {draftMade(g.shopifyDraftOrderId) && g.shopifyDraftOrderName && <div className="a-dim" style={{ fontSize: 12 }}>Draft {g.shopifyDraftOrderName}</div>}
+                    {tab !== "sent" && draftBeingMade(g.shopifyDraftOrderId) && <div className="a-dim" style={{ fontSize: 12 }}>Making the draft order…</div>}
                   </div>
                   {tab !== "sent" && g.kind === "scent" && g.status === "requested" && (
                     <form action={changeScentAction} className="flex items-end" style={{ gap: 8 }}>
@@ -162,7 +166,7 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                     <form action={giftBoxAction} className="flex flex-wrap justify-end" style={{ gap: 8, marginLeft: "auto" }}>
                       <input type="hidden" name="rowId" value={g.id} />
                       <input type="hidden" name="tab" value={tab} />
-                      {live && !g.shopifyDraftOrderId && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Create draft order</button>}
+                      {live && !draftMade(g.shopifyDraftOrderId) && !draftBeingMade(g.shopifyDraftOrderId) && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Create draft order</button>}
                       <button type="submit" name="op" value="sent" className="a-btn a-btn-gold a-btn-lg">Mark sent</button>
                     </form>
                   )}

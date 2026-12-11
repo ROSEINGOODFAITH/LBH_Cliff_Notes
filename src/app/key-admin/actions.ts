@@ -285,7 +285,9 @@ export async function changeScentAction(fd: FormData) {
   revalidatePath("/key-admin/gift-boxes");
   revalidatePath("/key/card");
   revalidatePath("/key");
-  const msg = res.ok ? (res.changed ? `Scent changed to ${res.scent}.` : "No change.") : res.reason === "sent" ? "Already sent: the scent can't change now." : res.reason === "scent" ? "Pick one of this month's scents." : "Request not found.";
+  // A draft order already made for it is updated too; if Shopify couldn't, say so (the row keeps the note).
+  const draft = res.ok && "draft" in res && res.draft ? (res.draft.ok ? (res.draft.updated ? ` ${res.draft.message}` : "") : ` ${res.draft.message}`) : "";
+  const msg = res.ok ? (res.changed ? `Scent changed to ${res.scent}.${draft}` : "No change.") : res.reason === "sent" ? "Already sent: the scent can't change now." : res.reason === "scent" ? "Pick one of this month's scents." : "Request not found.";
   go("/key-admin/gift-boxes", msg);
 }
 
