@@ -57,7 +57,10 @@ export const dynamic = "force-dynamic";
 export default async function WaitlistPage({ searchParams }: { searchParams: Promise<{ invite?: string; msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, origin, shown, pre, spam] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps(), listSuspectedSpam().catch(() => ({ rows: [] as SpamRow[], archived: 0 }))]);
+  const [allRows, origin, shown, pre, spam] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps(), listSuspectedSpam().catch(() => ({ rows: [] as SpamRow[], archived: 0 }))]);
+  // Joined people live in Members & Keys (Dec 11 2026): the Waitlist shows only people still waiting.
+  const rows = allRows.filter((r) => !r.joined);
+  const joinedCount = allRows.length - rows.length;
   // Asked with a member's Key (Dec 9 2026): who sent it. Approve / Not now work as for anyone.
   const inviters = await invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>());
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
@@ -91,6 +94,11 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
         </Card>
       )}
       <SuspectedSpam rows={spam.rows} archived={spam.archived} />
+      {joinedCount > 0 && (
+        <div className="a-dim" style={{ fontSize: 13 }}>
+          {joinedCount} joined and moved to <a href="/key-admin/members">Members &amp; Keys</a>.
+        </div>
+      )}
       {!rows.length ? (
         <Empty>Nobody on the waitlist.</Empty>
       ) : (
