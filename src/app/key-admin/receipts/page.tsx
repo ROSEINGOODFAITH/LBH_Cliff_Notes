@@ -5,7 +5,7 @@ import { formatMoney } from "@/lib/key/money";
 import { pctLabel } from "@/lib/key/bigwin";
 import { rateLabel } from "@/lib/key/rates";
 import { miniRoute, REVIEW_REASON_LABEL } from "@/lib/key/receipts";
-import { isRenderableImage, keyShopify } from "@/lib/key/adapters";
+import { isRenderableImage, UPLOAD_FAILED, keyShopify } from "@/lib/key/adapters";
 import { listReceipts, miniBudgetNow, minisToShip } from "@/lib/key/sales-service";
 import { miniClaimAction, miniShippedAction, reviewReceiptAction } from "../actions";
 import { Empty, KeyAdminShell, Stat, day } from "../admin-shell";
@@ -115,7 +115,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                   {isRenderableImage(r.imageUrl) ? (
                     <a href={r.imageUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>Open the photo →</a>
                   ) : (
-                    <span className="a-dim" style={{ fontSize: 12 }}>Photo not stored (mock storage)</span>
+                    <span className="a-dim" style={{ fontSize: 12 }}>{r.imageUrl === UPLOAD_FAILED ? "Photo didn't upload: ask the shopper for it before approving" : "Photo not stored (mock storage)"}</span>
                   )}
                 </div>
                 <div className="flex flex-col" style={{ gap: 6, flex: "1 1 260px", minWidth: 0 }}>

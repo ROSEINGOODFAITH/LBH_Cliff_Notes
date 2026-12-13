@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { mergeReceiptFields, ocr, receiptStorageKey, storage } from "@/lib/key/adapters";
+import { mergeReceiptFields, ocr, receiptStorageKey, safePut, UPLOAD_FAILED } from "@/lib/key/adapters";
 import { checkReceiptDrop, receiptPageOpen, receiptPostNumber } from "@/lib/key/receipts";
 import { getMemberByVanity } from "@/lib/key/service";
 import { submitReceipt } from "@/lib/key/sales-service";
@@ -44,8 +44,11 @@ export async function submitReceiptAction(fd: FormData) {
 
   const bytes = await photo!.arrayBuffer();
   const ext = (photo!.name.split(".").pop() ?? "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
-  const [stored, parsed] = await Promise.all([storage().put(receiptStorageKey(word, ext), bytes, photo!.type), ocr().parseReceipt({ bytes, mediaType: photo!.type })]);
-  const ocrUnsure = parsed.provider === "manual" || parsed.confidence < KEY_CONFIG.receipts.ocrMinConfidence;
+  // A photo that can't be stored never loses the receipt: it still goes to review, marked "photo didn't upload".
+  const [storedUrl, parsed] = await Promise.all([safePut(receiptStorageKey(word, ext), bytes, photo!.type), ocr().parseReceipt({ bytes, mediaType: photo!.type })]);
+  const stored = { url: storedUrl ?? UPLOAD_FAILED };
+  // No stored photo = nothing for the team to look at later: always review, never auto-approve.
+  const ocrUnsure = !storedUrl || parsed.provider === "manual" || parsed.confidence < KEY_CONFIG.receipts.ocrMinConfidence;
   const fields = mergeReceiptFields(parsed, {});
 
   const res = await submitReceipt({

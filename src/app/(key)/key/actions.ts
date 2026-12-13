@@ -9,7 +9,7 @@ import { requestKeyFromInvite } from "@/lib/key/invite-request-service";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
-import { applyStorageKey, loungeStorageKey, recipientFor, storage, type AdCheck, type ShipTo } from "@/lib/key/adapters";
+import { applyStorageKey, loungeStorageKey, recipientFor, safePut, UPLOAD_FAILED, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
@@ -138,7 +138,8 @@ export async function applyAction(fd: FormData) {
   // The other checks: fill time, rate per IP / email, random-looking handle or email, Turnstile (when on).
   // Suspicious = held for the Back Room: stored, but no code, no email, no alert, and the same "You're in line".
   const screen = await screenApplication({ honeypot: null, stamp: s(fd, STAMP_FIELD), turnstileToken: typeof fd.get(TURNSTILE_FIELD) === "string" ? (fd.get(TURNSTILE_FIELD) as string).trim() || null : null, ip, handle: h, email, proofCount: check.count });
-  const store = async (f: File | null) => (f ? (await storage().put(applyStorageKey(h, f.name.split(".").pop() ?? "jpg"), f, f.type)).url : null);
+  // A screenshot that can't be stored never stops the application (it crashed the form on Dec 11-12 2026): it is saved as "didn't upload".
+  const store = async (f: File | null) => (f ? ((await safePut(applyStorageKey(h, f.name.split(".").pop() ?? "jpg"), f, f.type)) ?? UPLOAD_FAILED) : null);
   const [saleShot, statsShot] = await Promise.all([store(saleFile as File | null), store(statsFile as File | null)]);
 
   const origin = await appOrigin();
@@ -410,8 +411,8 @@ export async function sendLoungeAction(prev: LoungeSendState | null, fd: FormDat
   const file = fd.get("photo");
   if (file instanceof File && file.size > 0) {
     if (file.size > KEY_CONFIG.receipts.maxUploadBytes || !file.type.startsWith("image/")) return { ok: false, error: "That photo is too big or not an image.", n };
-    const stored = await storage().put(loungeStorageKey(member.vanity ?? "member", file.name.split(".").pop() ?? "jpg"), file, file.type);
-    imageUrl = stored.url;
+    imageUrl = await safePut(loungeStorageKey(member.vanity ?? "member", file.name.split(".").pop() ?? "jpg"), file, file.type);
+    if (!imageUrl) return { ok: false, error: "That photo didn't upload. Try again, or send it without the photo.", n };
   }
   const dropId = s(fd, "dropId");
   const drop = dropId ? await getDrop(dropId) : null;
