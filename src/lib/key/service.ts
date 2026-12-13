@@ -23,7 +23,7 @@ import { applicationPrefill, approveWaitlistEntry, isUuid, memberSeedFromApplica
 import { codeExpiry, rotatedCode } from "./leak";
 import { codeFor, slugFor, validateVanity, vanityCandidates } from "./vanity";
 import { isWordTakenOnStorefront, STOREFRONT_TAKEN_MESSAGE } from "./storefront-words";
-import { adChecker, adFlagFrom, clerkInvite, keyEmail, keyShopify, type AdCheck, type ClerkInviteAdapter, type DraftChange, type GiftBoxInput, type KeyEmailAdapter, type ShipTo } from "./adapters";
+import { adChecker, adFlagFrom, clerkInvite, isOrderName, keyEmail, keyShopify, type AdCheck, type ClerkInviteAdapter, type DraftChange, type GiftBoxInput, type KeyEmailAdapter, type ShipTo } from "./adapters";
 import { addressComplete, changeScentWith, claimVipBoxWith, monthScentRows, monthScentsFrom, pathState, requestScentWith, scentOffered, type BoxClaimResult, type MonthScent, type PathState, type ScentChangeResult, type ScentChangeStore, type ScentOfferMember, type ScentRequestResult, type ShipKind, type ShipStore } from "./path";
 import { shopifyCodeForNewLink, wordCollidesWithCode, type CarriedCode } from "./prebuilt";
 import { applyPrebuildToMember, prebuiltEmailArgs, wordSetAside } from "./prebuilt-store";
@@ -1091,7 +1091,14 @@ async function shipRowWithMember(id: string): Promise<{ g: KeyGiftBox; m: KeyMem
 export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; message: string }> {
   const row = await shipRowWithMember(id);
   if (!row) return { ok: false, message: "Request not found." };
-  if (draftMade(row.g.shopifyDraftOrderId)) return { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
+  if (draftMade(row.g.shopifyDraftOrderId)) {
+    if (isOrderName(row.g.shopifyDraftOrderName)) return { ok: true, message: `Order ${row.g.shopifyDraftOrderName} is already placed.` };
+    // A draft that was made but not placed (Shopify refused, or it was made before Dec 12 2026): place it now.
+    if (row.g.status !== "requested") return { ok: false, message: "This one isn't waiting to ship any more." };
+    const placed = await placeGiftBoxOrder(id);
+    if (placed.placed) return { ok: true, message: placed.message };
+    return placed.message ? { ok: false, message: placed.message } : { ok: true, message: `Draft order ${row.g.shopifyDraftOrderName ?? ""} already exists.` };
+  }
   // Claim the row (one guarded statement): no draft yet, or only a stale "being made" mark.
   const now = new Date();
   const mark = `${MAKING}${now.toISOString()}`;
@@ -1123,11 +1130,41 @@ export async function createGiftBoxDraft(id: string): Promise<{ ok: boolean; mes
       if ((latest.g.scent ?? null) !== (claimed.scent ?? null)) await syncGiftBoxDraft(id, "scent");
       else if (JSON.stringify(latest.g.shipTo) !== JSON.stringify(claimed.shipTo)) await syncGiftBoxDraft(id, "address");
     }
-    return { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify.` };
+    // Straight into Orders: a creator's order never sits in Drafts (David, Dec 12 2026).
+    const placed = await placeGiftBoxOrder(id);
+    return placed.placed ? { ok: true, message: placed.message } : { ok: true, message: `Draft order ${res.name ?? ""} created in Shopify. ${placed.message}`.trim() };
   }
   // Nothing was made: let go of the claim so the Ship list button shows again.
   await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderId: null }).where(and(eq(keyGiftBoxRequests.id, id), eq(keyGiftBoxRequests.shopifyDraftOrderId, mark)));
   return { ok: false, message: res.mock ? "Shopify isn't connected (mock mode) — ship this one by hand, then mark it sent." : `Shopify said: ${res.message}` };
+}
+
+/** The words that mark a "place that draft" note, so a later try that works can take it off. */
+const NOT_PLACED_MARK = "could not place it as an order";
+
+/**
+ * Turn a request's draft order into a real Shopify order, so it shows in Orders for the warehouse
+ * and never sits in Drafts. The order's name ("#49313") replaces the draft's name on the row; the
+ * draft id stays as the guard against a second one. If Shopify can't, the draft is kept and the
+ * row gets a clear note (the Ship list button tries again). Never throws.
+ */
+export async function placeGiftBoxOrder(id: string): Promise<{ placed: boolean; message: string }> {
+  const row = await shipRowWithMember(id);
+  if (!row || !draftMade(row.g.shopifyDraftOrderId)) return { placed: false, message: "No draft order to place." };
+  if (isOrderName(row.g.shopifyDraftOrderName)) return { placed: true, message: `Order ${row.g.shopifyDraftOrderName} is already placed.` };
+  const res = await keyShopify()
+    .completeGiftBoxDraftOrder(row.g.shopifyDraftOrderId)
+    .catch((e) => ({ ok: false, ref: null, name: null, message: e instanceof Error ? e.message : "Shopify call failed.", mock: false }));
+  const others = (row.g.note ?? "").split(" · ").filter((p) => p.trim() && !p.includes(NOT_PLACED_MARK));
+  if (res.ok && res.name) {
+    await db.update(keyGiftBoxRequests).set({ shopifyDraftOrderName: res.name, note: others.length ? others.join(" · ").slice(0, 500) : null }).where(eq(keyGiftBoxRequests.id, id));
+    return { placed: true, message: `Order ${res.name} placed in Shopify.` };
+  }
+  if (res.mock) return { placed: false, message: "" };
+  const note = `Draft ${row.g.shopifyDraftOrderName ?? "order"} was made but Shopify ${NOT_PLACED_MARK}: tap Place order, or place it in Shopify.`;
+  await db.update(keyGiftBoxRequests).set({ note: [note, ...others].join(" · ").slice(0, 500) }).where(eq(keyGiftBoxRequests.id, id));
+  console.log(`[key] draft order ${row.g.shopifyDraftOrderName ?? row.g.shopifyDraftOrderId} not placed as an order: ${res.message}`);
+  return { placed: false, message: `Shopify could not place it as an order: ${res.message}` };
 }
 
 /**
@@ -1181,6 +1218,12 @@ function noteWith(note: string | null, add: string | null): string | null {
 export async function syncGiftBoxDraft(id: string, change: DraftChange): Promise<{ ok: boolean; updated: boolean; message: string }> {
   const row = await shipRowWithMember(id);
   if (!row || row.g.status !== "requested" || !draftMade(row.g.shopifyDraftOrderId)) return { ok: true, updated: false, message: "No draft order to update." };
+  if (isOrderName(row.g.shopifyDraftOrderName)) {
+    // Already a real order: a draft update would do nothing, so say plainly what to fix by hand.
+    const note = `${change === "scent" ? "Scent" : "Address"} changed after order ${row.g.shopifyDraftOrderName} was placed and ${STALE_DRAFT_MARK}: edit that order in Shopify.`;
+    await db.update(keyGiftBoxRequests).set({ note: noteWith(row.g.note, note) }).where(eq(keyGiftBoxRequests.id, id));
+    return { ok: false, updated: false, message: note };
+  }
   const res = await keyShopify().updateGiftBoxDraftOrder(row.g.shopifyDraftOrderId, giftBoxInputFor(row.g, row.m), change);
   if (res.ok) {
     const clean = noteWith(row.g.note, null);

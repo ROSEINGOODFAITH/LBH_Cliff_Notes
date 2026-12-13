@@ -187,6 +187,28 @@ export function trialDiscountCreateRequest(d: TrialDiscountInput, customerId: st
   };
 }
 
+/**
+ * Point an existing trial code at another customer (the applicant's email had a typo). The code,
+ * its amount, its one use and its end date stay as they are.
+ */
+export function trialDiscountRetargetRequest(discountId: string, code: string, email: string, addCustomerId: string, removeCustomerId: string | null): GqlRequest {
+  return {
+    query: `mutation KeyTrialDiscountRetarget($id: ID!, $basicCodeDiscount: DiscountCodeBasicInput!) {
+  discountCodeBasicUpdate(id: $id, basicCodeDiscount: $basicCodeDiscount) {
+    codeDiscountNode { id }
+    userErrors { field code message }
+  }
+}`,
+    variables: {
+      id: discountId,
+      basicCodeDiscount: {
+        title: `The Key trial · ${code} · ${email}`.slice(0, 255),
+        customerSelection: { customers: { add: [addCustomerId], ...(removeCustomerId && removeCustomerId !== addCustomerId ? { remove: [removeCustomerId] } : {}) } },
+      },
+    },
+  };
+}
+
 /* ------------------------------------------------------------ gift box order */
 
 export interface GiftBoxInput {
@@ -323,6 +345,41 @@ export function parseDraftOrder(json: unknown, key: "draftOrderCreate" | "draftO
 
 export function parseDraftOrderUpdate(json: unknown): ParsedMutation & { name: string | null } {
   return parseDraftOrder(json, "draftOrderUpdate");
+}
+
+/**
+ * Turn a free draft order into a real order (draftOrderComplete, write_draft_orders), so it lands in
+ * Orders for the warehouse and never sits in Drafts (David, Dec 12 2026). The draft is $0 (100% gift
+ * discount), so Shopify marks the order paid.
+ */
+export function draftOrderCompleteRequest(draftOrderId: string): GqlRequest {
+  return {
+    query: `mutation KeyDraftOrderComplete($id: ID!) {
+  draftOrderComplete(id: $id) {
+    draftOrder { id order { id name } }
+    userErrors { field message }
+  }
+}`,
+    variables: { id: draftOrderId },
+  };
+}
+
+/** `id` / `name` are the ORDER's (e.g. "#49313"), not the draft's. */
+export function parseDraftOrderComplete(json: unknown): ParsedMutation & { name: string | null } {
+  const top = topErrors(json);
+  if (top) return { ok: false, id: null, name: null, message: top };
+  const p = payloadOf<{ draftOrder?: { id?: string; order?: { id?: string; name?: string } | null } | null; userErrors?: UserError[] }>(json, "draftOrderComplete");
+  if (!p) return { ok: false, id: null, name: null, message: "Empty response from Shopify." };
+  if (p.userErrors?.length) return { ok: false, id: null, name: null, message: p.userErrors.map((e) => e.message).join("; ") };
+  const order = p.draftOrder?.order ?? null;
+  const ok = Boolean(order?.id && order?.name);
+  return { ok, id: order?.id ?? null, name: order?.name ?? null, message: ok ? "ok" : "Shopify returned no order." };
+}
+
+/** Shopify names a draft "#D123"; anything else in the name column is a placed order ("#49313"). */
+export function isOrderName(name: string | null | undefined): boolean {
+  const n = (name ?? "").trim();
+  return Boolean(n) && !/^#?D\d/i.test(n);
 }
 
 /* ------------------------------------------------------- Ulta receipt mini */
@@ -545,13 +602,17 @@ export interface KeyShopifyAdapter {
   /** Undo a deactivate; `endsAt` is the code's own end date (null = none), restored after the activate. */
   reactivateDiscountCode(discountId: string, endsAt: Date | null): Promise<AdapterResult>;
   createGiftBoxDraftOrder(g: GiftBoxInput): Promise<AdapterResult & { name: string | null }>;
-  /** Bring an existing draft order in step after the scent or the address changed. Never creates or completes one. */
+  /** Bring an existing draft order in step after the scent or the address changed (only before it is placed as an order). */
   updateGiftBoxDraftOrder(draftOrderId: string, g: GiftBoxInput, change: DraftChange): Promise<AdapterResult & { name: string | null }>;
+  /** Place a free draft order as a real order. `ref` / `name` = the order's id and name ("#49313"). */
+  completeGiftBoxDraftOrder(draftOrderId: string): Promise<AdapterResult & { name: string | null }>;
   /** The $0 mini draft order for an approved Ulta receipt. `invoiceUrl` is the checkout link the shopper gets. */
   createMiniDraftOrder(m: MiniDraftInput): Promise<AdapterResult & { name: string | null; invoiceUrl: string | null }>;
   issueStoreCredit(input: { email: string; name?: string | null; cents: number }): Promise<AdapterResult>;
   /** The trial's one-time 50% code. `ref` = the Shopify discount id. `tiedToEmail` false = one use in total, but not limited to their email. */
   createTrialDiscount(d: TrialDiscountInput): Promise<AdapterResult & { tiedToEmail: boolean }>;
+  /** A trial code made for a mistyped email: tie it to the corrected email's customer instead. `ref` = the discount id. */
+  retargetTrialDiscount(input: { discountId: string; code: string; oldEmail: string; newEmail: string; name?: string | null }): Promise<AdapterResult & { tiedToEmail: boolean }>;
   /** Read only: the order's customer history, to tell a brand-new customer from a repeat one. The mock knows nothing (hasCustomer false). */
   orderCustomerHistory(orderId: string): Promise<OrderCustomerHistory & { mock: boolean }>;
 }
@@ -582,6 +643,10 @@ export const mockShopify: KeyShopifyAdapter = {
     // Not ok: a draft that exists in Shopify was NOT changed, so the Ship list must say so.
     return { ok: false, ref: null, name: null, message: "Mock: Shopify isn't connected, so the draft order was not updated.", mock: true };
   },
+  async completeGiftBoxDraftOrder(id) {
+    mockShopifyLog.push({ op: "completeGiftBoxDraftOrder", detail: id });
+    return { ok: false, ref: null, name: null, message: "Mock: Shopify isn't connected, so the draft order was not placed as an order.", mock: true };
+  },
   async createMiniDraftOrder(m) {
     mockShopifyLog.push({ op: "createMiniDraftOrder", detail: `${m.receiptId}:${m.mini}` });
     // No fake checkout link: nothing may email a shopper a link that does not exist.
@@ -594,6 +659,10 @@ export const mockShopify: KeyShopifyAdapter = {
   async createTrialDiscount(d) {
     mockShopifyLog.push({ op: "createTrialDiscount", detail: `${d.code}:${d.email}:${d.percentOff}` });
     return { ok: true, ref: `mock-discount-${d.code}`, tiedToEmail: false, message: "Mock: code not created in Shopify.", mock: true };
+  },
+  async retargetTrialDiscount(input) {
+    mockShopifyLog.push({ op: "retargetTrialDiscount", detail: `${input.code}:${input.oldEmail}>${input.newEmail}` });
+    return { ok: true, ref: input.discountId, tiedToEmail: false, message: "Mock: code not changed in Shopify.", mock: true };
   },
   async orderCustomerHistory(orderId) {
     mockShopifyLog.push({ op: "orderCustomerHistory", detail: orderId });
@@ -690,6 +759,14 @@ export const realShopify: KeyShopifyAdapter = {
       },
       (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
     ),
+  completeGiftBoxDraftOrder: (id) =>
+    safely(
+      async () => {
+        const r = parseDraftOrderComplete(await gql(draftOrderCompleteRequest(id)));
+        return { ok: r.ok, ref: r.id, name: r.name, message: r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, name: null, message, mock: false }),
+    ),
   createMiniDraftOrder: (m) =>
     safely(
       async () => {
@@ -728,6 +805,21 @@ export const realShopify: KeyShopifyAdapter = {
         }
         const r = parseDiscountMutation(await gql(trialDiscountCreateRequest(d, customerId)), "discountCodeBasicCreate");
         return { ok: r.ok, ref: r.id, tiedToEmail: Boolean(customerId), message: r.ok && !customerId ? "Made, but not tied to their email (the Shopify customer could not be set): one use in total." : r.message, mock: false };
+      },
+      (message) => ({ ok: false, ref: null, tiedToEmail: false, message, mock: false }),
+    ),
+  retargetTrialDiscount: (input) =>
+    safely(
+      async () => {
+        let customerId = parseCustomerLookup(await gql(customerLookupRequest(input.newEmail)));
+        if (!customerId) {
+          const created = parseCustomerCreate(await gql(customerCreateRequest(input.newEmail, input.name)));
+          customerId = created.ok ? created.id : null;
+        }
+        if (!customerId) return { ok: false, ref: null, tiedToEmail: false, message: "The Shopify customer for the new email could not be found or made.", mock: false };
+        const oldId = await gql(customerLookupRequest(input.oldEmail)).then(parseCustomerLookup).catch(() => null);
+        const r = parseDiscountMutation(await gql(trialDiscountRetargetRequest(input.discountId, input.code, input.newEmail, customerId, oldId)), "discountCodeBasicUpdate");
+        return { ok: r.ok, ref: r.id ?? input.discountId, tiedToEmail: r.ok, message: r.message, mock: false };
       },
       (message) => ({ ok: false, ref: null, tiedToEmail: false, message, mock: false }),
     ),

@@ -10,6 +10,7 @@ import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
 import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
 import { notNowMessage } from "@/lib/key/filter";
+import { fixApplicantEmail, fixEmailMessage } from "@/lib/key/fix-email-service";
 import { archiveSpam, markSpamMessage, markTrialSpam, spamToTrial, spamToWaitlist } from "@/lib/key/spam-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
 import { approveAndPayAll, approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
@@ -348,6 +349,19 @@ export async function waitlistAction(fd: FormData) {
   revalidatePath("/key-admin/waitlist");
   if (!res?.ok) go("/key-admin/waitlist", "Couldn't find that person on the waitlist.");
   else go(`/key-admin/waitlist?invite=${res.inviteId}`);
+}
+
+/**
+ * Members & Keys → "Approved · not signed up yet" → Edit email: fix a mistyped address, move their
+ * trial code to it, and send their Key or trial email again (fix-email-service.ts).
+ */
+export async function fixEmailAction(fd: FormData) {
+  await who();
+  const id = rowId(fd);
+  const msg = id ? fixEmailMessage(await fixApplicantEmail(id, s(fd, "email"), { origin: await appOrigin() })) : "Missing application.";
+  revalidatePath("/key-admin/members");
+  revalidatePath("/key-admin/waitlist");
+  go("/key-admin/members", msg);
 }
 
 /**

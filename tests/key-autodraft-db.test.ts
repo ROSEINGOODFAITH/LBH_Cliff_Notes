@@ -321,3 +321,110 @@ test("VIP boxes stay manual: nothing automatic, and the button still makes one",
   assert.equal(calls.length, 1);
   assert.equal(calls[0].item, undefined, "the gift box, not a scent");
 });
+
+/* ---- Dec 12 2026: a creator's order goes straight into Orders, never sits in Drafts ---- */
+
+let orderNo = 49400;
+function placedOrder(calls: string[]): Adapter["completeGiftBoxDraftOrder"] {
+  return async (id) => {
+    calls.push(id);
+    const n = orderNo++;
+    return { ok: true, ref: `gid://shopify/Order/${n}`, name: `#${n}`, message: "ok", mock: false };
+  };
+}
+
+test("isOrderName: a draft is #D…, anything else is a placed order", { skip }, () => {
+  assert.equal(shop.isOrderName("#D5412"), false);
+  assert.equal(shop.isOrderName("D5412"), false);
+  assert.equal(shop.isOrderName("#49308"), true);
+  assert.equal(shop.isOrderName(null), false);
+  assert.equal(shop.isOrderName(""), false);
+});
+
+test("pick → the draft is placed as a real order right away (once), and the row shows the order's name", { skip }, async () => {
+  const m = await newMember("straightin");
+  const made: unknown[] = [];
+  const placed: string[] = [];
+  await withFake("createGiftBoxDraftOrder", madeDraft(made), async () => {
+    await withFake("completeGiftBoxDraftOrder", placedOrder(placed), async () => {
+      assert.equal((await svc.requestScent(m, "Cannoli", ADDRESS, "card")).ok, true);
+      await runAfter();
+      const row = await scentRow(m.id);
+      assert.equal(placed.length, 1);
+      assert.equal(placed[0], row.shopifyDraftOrderId, "the draft that was just made is the one placed");
+      assert.ok(shop.isOrderName(row.shopifyDraftOrderName), `row shows the order (${row.shopifyDraftOrderName})`);
+      assert.equal(row.note ?? null, null);
+      // The button and the automatic path again: no second draft, no second order.
+      const again = await svc.createGiftBoxDraft(row.id);
+      assert.equal(again.ok, true);
+      assert.match(again.message, /already placed/);
+      assert.equal((await svc.draftScentFor(m.id)).ok, true);
+    });
+  });
+  assert.equal(made.length, 1);
+  assert.equal(placed.length, 1);
+});
+
+test("Shopify refuses to place it → the draft is kept with a clear note; the button places it later and clears the note", { skip }, async () => {
+  const m = await newMember("refused");
+  await withFake("createGiftBoxDraftOrder", madeDraft([]), async () => {
+    await withFake("completeGiftBoxDraftOrder", async () => ({ ok: false, ref: null, name: null, message: "Access denied", mock: false }), async () => {
+      assert.equal((await svc.requestScent(m, "Pulse", ADDRESS, "card")).ok, true);
+      await runAfter();
+    });
+  });
+  const row = await scentRow(m.id);
+  assert.ok(svc.draftMade(row.shopifyDraftOrderId));
+  assert.equal(shop.isOrderName(row.shopifyDraftOrderName), false, "still a draft");
+  assert.match(row.note ?? "", /could not place it as an order/);
+  const placed: string[] = [];
+  await withFake("createGiftBoxDraftOrder", async () => assert.fail("must not make a second draft"), async () => {
+    await withFake("completeGiftBoxDraftOrder", placedOrder(placed), async () => {
+      const res = await svc.createGiftBoxDraft(row.id);
+      assert.equal(res.ok, true);
+      assert.match(res.message, /placed in Shopify/);
+    });
+  });
+  const after = await scentRow(m.id);
+  assert.deepEqual(placed, [row.shopifyDraftOrderId]);
+  assert.ok(shop.isOrderName(after.shopifyDraftOrderName));
+  assert.doesNotMatch(after.note ?? "", /could not place/);
+});
+
+test("scent or address changed AFTER the order is placed → no draft update is tried; the row says to edit the order", { skip }, async () => {
+  const m = await newMember("afterorder");
+  await withFake("createGiftBoxDraftOrder", madeDraft([]), async () => {
+    await withFake("completeGiftBoxDraftOrder", placedOrder([]), async () => {
+      assert.equal((await svc.requestScent(m, "Cannoli", ADDRESS, "card")).ok, true);
+      await runAfter();
+    });
+  });
+  const row = await scentRow(m.id);
+  await withFake("updateGiftBoxDraftOrder", async () => assert.fail("a placed order is not a draft to update"), async () => {
+    const res = await svc.changeScentRequest(row.id, "Not Vanilla", "team@example.com");
+    assert.equal(res.ok, true);
+    assert.equal(res.ok && res.draft?.ok, false);
+    await svc.updateWaitingShipTo(m.id, NEW_ADDRESS);
+    await runAfter();
+  });
+  const after = await scentRow(m.id);
+  assert.match(after.note ?? "", new RegExp(`order ${row.shopifyDraftOrderName} was placed`));
+  assert.match(after.note ?? "", /edit that order in Shopify/);
+});
+
+test("VIP box button: the box is placed as a real order too", { skip }, async () => {
+  const m = await newMember("vipplaced");
+  await db.insert(s.keyGiftBoxRequests).values({ memberId: m.id, kind: "vip_box", shipTo: ADDRESS, requestedFrom: "path" });
+  const [box] = await db.select().from(s.keyGiftBoxRequests).where(eq(s.keyGiftBoxRequests.memberId, m.id));
+  const placed: string[] = [];
+  await withFake("createGiftBoxDraftOrder", madeDraft([]), async () => {
+    await withFake("completeGiftBoxDraftOrder", placedOrder(placed), async () => {
+      const res = await svc.createGiftBoxDraft(box.id);
+      assert.equal(res.ok, true);
+      assert.match(res.message, /placed in Shopify/);
+    });
+  });
+  const [after] = await db.select().from(s.keyGiftBoxRequests).where(eq(s.keyGiftBoxRequests.id, box.id));
+  assert.equal(placed.length, 1);
+  assert.ok(shop.isOrderName(after.shopifyDraftOrderName));
+});

@@ -1,4 +1,4 @@
-import { spamAction, waitlistAction } from "./actions";
+import { fixEmailAction, spamAction, waitlistAction } from "./actions";
 import { day } from "./admin-shell";
 
 /** A waitlist row that was decided (approved, or sent the trial) but has not signed up yet. */
@@ -24,7 +24,8 @@ export function isPendingSignup(r: { status: string; joined: boolean }): boolean
 
 /**
  * Members & Keys → "Approved · not signed up yet". Resend makes a fresh Key and emails it (same as the
- * Waitlist's Resend); Mark spam switches a trial code off. Once they sign up they show in the members table.
+ * Waitlist's Resend); Mark spam switches a trial code off; Edit email fixes a mistyped address and sends
+ * their Key or trial email again. Once they sign up they show in the members table.
  */
 export function PendingSignups({ rows }: { rows: PendingRow[] }) {
   if (!rows.length) return null;
@@ -48,7 +49,19 @@ export function PendingSignups({ rows }: { rows: PendingRow[] }) {
                     {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
                     {!w.tiktokHandle && !w.igHandle && "—"}
                   </td>
-                  <td className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>{w.email}</td>
+                  <td className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
+                    {w.email}
+                    <details style={{ marginTop: 4 }}>
+                      <summary className="a-dim" style={{ fontSize: 12, cursor: "pointer" }}>Edit email</summary>
+                      <form action={fixEmailAction} className="flex flex-wrap items-center" style={{ gap: 6, marginTop: 6 }}>
+                        <input type="hidden" name="rowId" value={w.id} />
+                        <input className="a-input a-input-sm" type="email" name="email" defaultValue={w.email} required aria-label={`Correct email for ${w.email}`} style={{ width: 220, fontSize: 16 }} />
+                        <button type="submit" className="a-btn a-btn-sm" title={w.status === "trial" ? "Fixes the address, moves their trial code to it, and sends the trial email again" : "Fixes the address and emails them a fresh Key"}>
+                          Save + resend
+                        </button>
+                      </form>
+                    </details>
+                  </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
                   <td style={{ fontSize: 13 }}>
                     {w.status === "trial" ? (

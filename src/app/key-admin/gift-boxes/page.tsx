@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireTeamMember } from "@/lib/auth";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { keyShopify } from "@/lib/key/adapters";
+import { isOrderName, keyShopify } from "@/lib/key/adapters";
 import { draftBeingMade, draftMade, getMonthScents, listShipRequests, shipCounts } from "@/lib/key/service";
 import { scentChoices } from "@/lib/key/path";
 import { changeScentAction, giftBoxAction, saveMonthScentsAction } from "../actions";
@@ -114,8 +114,8 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
             {tab === "scents" && "One scent per creator, picked at sign-up or later from My Card. Creators can't change it in the app: if one writes in before it ships, use Change scent. "}
             {tab === "boxes" && `${KEY_CONFIG.giftBox.productTitle} (${KEY_CONFIG.giftBox.contents}). A creator can claim it after ${goal} lifetime Bottles Sold; boxes asked for before that rule are here too. `}
             {tab === "sent" && "Everything marked sent, newest first. "}
-            {tab === "scents" && (live ? "Each scent's free draft order is made in Shopify automatically when the creator picks it, and updated if the scent or address changes. “Create draft order” is only the fallback, for one that didn't go through." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
-            {tab === "boxes" && (live ? "“Create draft order” makes a free draft order in Shopify for your warehouse (VIP boxes are not made automatically)." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
+            {tab === "scents" && (live ? "Each scent's free order is placed in Shopify automatically when the creator picks it, and goes straight into Orders (it never sits in Drafts). “Create order” / “Place order” is only the fallback, for one that didn't go through. A scent or address change after the order is placed is fixed on that order in Shopify." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
+            {tab === "boxes" && (live ? "“Create order” places a free order in Shopify for your warehouse, straight into Orders (VIP boxes are not made automatically)." : "Shopify isn't connected (mock), so nothing is created there: ship from this list and mark each one sent.")}
           </p>
           {!rows.length ? (
             <Empty>{tab === "sent" ? "Nothing sent yet." : tab === "scents" ? "No scents waiting." : "No VIP boxes waiting."}</Empty>
@@ -143,8 +143,8 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                     <div className="a-mute" style={{ fontSize: 13 }}>
                       {tab === "sent" ? day(g.sentAt) : day(g.createdAt)} · {FROM[g.requestedFrom] ?? g.requestedFrom}
                     </div>
-                    {draftMade(g.shopifyDraftOrderId) && g.shopifyDraftOrderName && <div className="a-dim" style={{ fontSize: 12 }}>Draft {g.shopifyDraftOrderName}</div>}
-                    {tab !== "sent" && draftBeingMade(g.shopifyDraftOrderId) && <div className="a-dim" style={{ fontSize: 12 }}>Making the draft order…</div>}
+                    {draftMade(g.shopifyDraftOrderId) && g.shopifyDraftOrderName && <div className="a-dim" style={{ fontSize: 12 }}>{isOrderName(g.shopifyDraftOrderName) ? "Order" : "Draft"} {g.shopifyDraftOrderName}</div>}
+                    {tab !== "sent" && draftBeingMade(g.shopifyDraftOrderId) && <div className="a-dim" style={{ fontSize: 12 }}>Placing the order…</div>}
                   </div>
                   {tab !== "sent" && g.kind === "scent" && g.status === "requested" && (
                     <form action={changeScentAction} className="flex items-end" style={{ gap: 8 }}>
@@ -166,7 +166,8 @@ export default async function ShipListPage({ searchParams }: { searchParams: Pro
                     <form action={giftBoxAction} className="flex flex-wrap justify-end" style={{ gap: 8, marginLeft: "auto" }}>
                       <input type="hidden" name="rowId" value={g.id} />
                       <input type="hidden" name="tab" value={tab} />
-                      {live && !draftMade(g.shopifyDraftOrderId) && !draftBeingMade(g.shopifyDraftOrderId) && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Create draft order</button>}
+                      {live && !draftMade(g.shopifyDraftOrderId) && !draftBeingMade(g.shopifyDraftOrderId) && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Create order</button>}
+                      {live && draftMade(g.shopifyDraftOrderId) && !isOrderName(g.shopifyDraftOrderName) && <button type="submit" name="op" value="draft" className="a-btn a-btn-lg">Place order</button>}
                       <button type="submit" name="op" value="sent" className="a-btn a-btn-gold a-btn-lg">Mark sent</button>
                     </form>
                   )}
