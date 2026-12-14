@@ -273,7 +273,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               {KEY_CONFIG.apply.longTerm.checkbox}
             </label>
             <div className="flex flex-col" style={{ marginTop: "auto", gap: 8 }}>
-              <ApplySubmit approve={pr.submit} trial={pr.submitTrial} sending={pr.sending} />
+              <ApplySubmit approve={pr.submit} trial={KEY_CONFIG.trial.autoStart ? pr.submitTrial : pr.submit} sending={pr.sending} />
               {waiting > 0 && (
                 <span className="k-cap text-center f-in-line" style={{ color: "#4f4840", letterSpacing: ".12em" }}>
                   You&apos;ll be No. {inLine.toLocaleString("en-US")} in line

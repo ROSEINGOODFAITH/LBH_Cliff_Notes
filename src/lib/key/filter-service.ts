@@ -68,7 +68,7 @@ async function trialsToday(now: Date): Promise<number> {
  * page shows as the plain "You're in line" screen. An archived application (the team said spam) is never
  * moved by re-applying; a "spam" one that re-applies clean goes back in line like any re-apply.
  */
-export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now?: Date; hold?: readonly string[] }): Promise<ApplyOutcome> {
+export async function submitApplication(v: ApplicationInput, deps: { shopify?: KeyShopifyAdapter; mailer?: KeyEmailAdapter; clerk?: ClerkInviteAdapter; origin: string; now?: Date; hold?: readonly string[]; autoTrial?: boolean }): Promise<ApplyOutcome> {
   const now = deps.now ?? new Date();
   const proofCols = {
     agreedAt: now,
@@ -88,7 +88,8 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   if (held) return { kind: "held", waitlistId: null };
   if (inserted[0]) {
     const row = inserted[0];
-    if (trialAllowed({ proofCount: v.proofs.count, newApplication: true, trialsToday: await trialsToday(now) })) {
+    // Dec 14 2026: off by default (KEY_CONFIG.trial.autoStart). Everyone waits for David; "Not now" starts a trial.
+    if ((deps.autoTrial ?? KEY_CONFIG.trial.autoStart) && trialAllowed({ proofCount: v.proofs.count, newApplication: true, trialsToday: await trialsToday(now) })) {
       const token = await startTrial(row, { shopify: deps.shopify ?? keyShopify(), mailer: deps.mailer ?? keyEmail(), origin: deps.origin, now });
       if (token) return { kind: "trial", token };
     }

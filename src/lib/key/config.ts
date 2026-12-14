@@ -546,6 +546,12 @@ export const KEY_CONFIG = {
     amountOffCents: 3_900,
     /** The 50% code stops working this many days after it is made. */
     codeDays: 30,
+    /**
+     * DAVID'S DECISION (Dec 14 2026): nobody is put in the trial automatically any more. Everyone who
+     * applies, with or without proofs, waits on the Waitlist for his decision: Approve, or "Not now"
+     * (which is what starts the trial). true = the old Dec 8 behaviour (all proofs skipped = trial at once).
+     */
+    autoStart: false as boolean,
     /** A credited sale within this many days of joining puts a trial member on the VIP List. */
     saleWindowDays: 30,
     codePrefix: "TRIAL",

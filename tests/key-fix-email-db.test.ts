@@ -56,6 +56,8 @@ before(async () => {
     for (const stmt of fs.readFileSync(path.join(dir, f), "utf8").split("--> statement-breakpoint")) if (stmt.trim()) await pg.exec(stmt);
   }
   fakeModule(require.resolve("../src/db/index.ts"), { db, schema: s, ...s });
+  // These tests cover the applicant-started trial; it is off by default since Dec 14 2026 (KEY_CONFIG.trial.autoStart).
+  (require("../src/lib/key/config").KEY_CONFIG.trial as { autoStart: boolean }).autoStart = true;
   fakeModule(require.resolve("next/server"), { after: (fn: () => unknown) => void fn });
   svc = require("../src/lib/key/service");
   filter = require("../src/lib/key/filter-service");

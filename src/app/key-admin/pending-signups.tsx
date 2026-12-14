@@ -1,4 +1,4 @@
-import { fixEmailAction, spamAction, waitlistAction } from "./actions";
+import { approveTrialAction, fixEmailAction, spamAction, waitlistAction } from "./actions";
 import { day } from "./admin-shell";
 
 /** A waitlist row that was decided (approved, or sent the trial) but has not signed up yet. */
@@ -24,7 +24,7 @@ export function isPendingSignup(r: { status: string; joined: boolean }): boolean
 
 /**
  * Members & Keys → "Approved · not signed up yet". Resend makes a fresh Key and emails it (same as the
- * Waitlist's Resend); Mark spam switches a trial code off; Edit email fixes a mistyped address and sends
+ * Waitlist's Resend); Approve puts a trial applicant straight into the program; Mark spam switches a trial code off; Edit email fixes a mistyped address and sends
  * their Key or trial email again. Once they sign up they show in the members table.
  */
 export function PendingSignups({ rows }: { rows: PendingRow[] }) {
@@ -78,12 +78,20 @@ export function PendingSignups({ rows }: { rows: PendingRow[] }) {
                   </td>
                   <td className="a-num">
                     {w.status === "trial" ? (
-                      <form action={spamAction}>
-                        <input type="hidden" name="rowId" value={w.id} />
-                        <button type="submit" name="op" value="mark" className="a-btn a-btn-sm" title="Switches their trial code off in Shopify, retires their unused trial link, and moves them to Suspected spam">
-                          Mark spam
-                        </button>
-                      </form>
+                      <div className="flex flex-wrap items-center justify-end" style={{ gap: 6 }}>
+                        <form action={approveTrialAction}>
+                          <input type="hidden" name="rowId" value={w.id} />
+                          <button type="submit" className="a-btn a-btn-gold a-btn-sm" title="Puts them in the program now: emails their Key, retires the trial link and switches the trial code off">
+                            Approve
+                          </button>
+                        </form>
+                        <form action={spamAction}>
+                          <input type="hidden" name="rowId" value={w.id} />
+                          <button type="submit" name="op" value="mark" className="a-btn a-btn-sm" title="Switches their trial code off in Shopify, retires their unused trial link, and moves them to Suspected spam">
+                            Mark spam
+                          </button>
+                        </form>
+                      </div>
                     ) : (
                       <form action={waitlistAction}>
                         <input type="hidden" name="rowId" value={w.id} />
