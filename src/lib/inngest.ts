@@ -13,13 +13,13 @@ export const inngest = new Inngest({ id: "lbh-cliff-notes" });
 
 export const syncGmailReplies = inngest.createFunction(
   { id: "sync-gmail-replies" },
-  { cron: "*/10 * * * *" }, // every 10 minutes
+  { cron: "0 * * * *" }, // hourly, on the hour (keeps the database asleep between runs)
   async ({ step }) => step.run("sync-replies", async () => syncReplies()),
 );
 
 export const syncShopifyOrders = inngest.createFunction(
   { id: "sync-shopify-orders" },
-  { cron: "*/30 * * * *" }, // every 30 minutes
+  { cron: "0 * * * *" }, // hourly, on the hour (keeps the database asleep between runs)
   async ({ step }) => step.run("sync-orders", async () => syncAttributedOrders()),
 );
 
@@ -36,7 +36,7 @@ export const syncContentMentions = inngest.createFunction(
  */
 export const sweepFlowRuns = inngest.createFunction(
   { id: "sweep-flow-runs" },
-  { cron: "*/5 * * * *" }, // every 5 minutes
+  { cron: "0 * * * *" }, // hourly backstop; approved runs also start at once via run-flow-step
   async ({ step }) => step.run("sweep-due-runs", async () => sweepDueRuns()),
 );
 

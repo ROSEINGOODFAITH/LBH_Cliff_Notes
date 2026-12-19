@@ -22,12 +22,13 @@ export const keyAttributeOrder = inngest.createFunction(
 
 /**
  * THE LOUNGE — publish scheduled posts whose time has come (e.g. the
- * "Quarterly bonus results" post on the pay date). Runs every 5 minutes; the
+ * "Quarterly bonus results" post on the pay date). Runs hourly, on the hour,
+ * so the database can sleep between runs; the
  * publish is a guarded UPDATE, so overlapping runs are harmless. Feeds also
  * call the same function on read, so the app works without Inngest.
  */
 export const keyLoungePublish = inngest.createFunction(
   { id: "key-lounge-publish" },
-  { cron: "*/5 * * * *" },
+  { cron: "0 * * * *" },
   async ({ step }) => step.run("publish-due-posts", async () => ({ published: await publishDuePosts() })),
 );
