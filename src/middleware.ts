@@ -90,5 +90,8 @@ export const config = {
     // Skip Next internals and static files, run on everything else
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|png|gif|svg|ico|webp|woff2?|ttf|map)).*)",
     "/(api|trpc)(.*)",
+    // Stored images end in .png/.jpg, which the first line skips; without Clerk running here the
+    // image route can't see who is signed in and every image says "Not found".
+    "/key/img/(.*)",
   ],
 };
