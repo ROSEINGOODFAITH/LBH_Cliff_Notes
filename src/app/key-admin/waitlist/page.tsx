@@ -15,15 +15,16 @@ import { spamReasonLabel } from "@/lib/key/spam";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
 import { isRenderableImage, UPLOAD_FAILED } from "@/lib/key/adapters";
 import { proofBadge } from "@/lib/key/filter";
+import { ImageViewer } from "../image-viewer";
 
 /** A proof screenshot: the picture when it is a real stored image, else a plain box that says what it is. */
 function Shot({ url, label }: { url: string | null; label: string }) {
   if (!url) return null;
   return isRenderableImage(url) ? (
-    <a href={url} target="_blank" rel="noreferrer" title={`Open ${label}`}>
+    <ImageViewer url={url} label={label}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img className="a-shot" src={url} alt={label} width={72} height={96} />
-    </a>
+    </ImageViewer>
   ) : (
     <span className="a-shot-empty">{url === UPLOAD_FAILED ? `${label}: didn't upload, ask them for it` : `${label} (test file)`}</span>
   );

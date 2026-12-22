@@ -6,6 +6,7 @@ import { pctLabel } from "@/lib/key/bigwin";
 import { rateLabel } from "@/lib/key/rates";
 import { miniRoute, REVIEW_REASON_LABEL } from "@/lib/key/receipts";
 import { isRenderableImage, UPLOAD_FAILED, keyShopify } from "@/lib/key/adapters";
+import { ImageViewer } from "../image-viewer";
 import { listReceipts, miniBudgetNow, minisToShip } from "@/lib/key/sales-service";
 import { miniClaimAction, miniShippedAction, reviewReceiptAction } from "../actions";
 import { Empty, KeyAdminShell, Stat, day } from "../admin-shell";
@@ -113,7 +114,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                     Reader: {ocr.provider === "claude" ? `Claude, ${Math.round((ocr.confidence ?? 0) * 100)}% sure${ocr.lbhItems?.length ? ` · saw ${ocr.lbhItems.map((i) => `${i.quantity}× ${i.description}`).join(", ")}` : " · saw no LBH item"}` : "off — read the photo"}
                   </span>
                   {isRenderableImage(r.imageUrl) ? (
-                    <a href={r.imageUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>Open the photo →</a>
+                    <span style={{ fontSize: 13 }}><ImageViewer url={r.imageUrl} label="Receipt photo">Open the photo →</ImageViewer></span>
                   ) : (
                     <span className="a-dim" style={{ fontSize: 12 }}>{r.imageUrl === UPLOAD_FAILED ? "Photo didn't upload: ask the shopper for it before approving" : "Photo not stored (mock storage)"}</span>
                   )}
