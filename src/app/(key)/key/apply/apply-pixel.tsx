@@ -17,7 +17,7 @@ const SENT = "key-apply-sent";
  *  - PageView once per page load; "Lead" once per application sent. A refresh or a shared "in line" link sends nothing.
  *  - Automatic collection is off (autoConfig false): the handle, the email and the proofs are never sent to Meta.
  */
-export function ApplyPixel({ pixelId, applied }: { pixelId: string | null; applied: boolean }) {
+export function ApplyPixel({ pixelId, applied, leadOk, cookieName }: { pixelId: string | null; applied: boolean; leadOk: boolean; cookieName: string }) {
   useEffect(() => {
     if (!pixelId) return;
     if (!window.fbq) {
@@ -54,14 +54,17 @@ export function ApplyPixel({ pixelId, applied }: { pixelId: string | null; appli
   }, []);
 
   useEffect(() => {
-    if (!pixelId || !applied) return;
+    if (!applied) return;
+    // The one-time ticket is spent on first view, so a refresh or a shared link never counts again.
+    safely(() => (document.cookie = `${cookieName}=; Max-Age=0; path=/key/apply; secure; samesite=lax`));
     let sent = false;
     safely(() => {
       sent = sessionStorage.getItem(SENT) === "1";
       sessionStorage.removeItem(SENT);
     });
-    if (sent) window.fbq?.("track", "Lead", { content_name: "The Key application" });
-  }, [pixelId, applied]);
+    // Counted only when this browser sent the form AND the server accepted it (held bot-check applications don't count).
+    if (pixelId && sent && leadOk) window.fbq?.("track", "Lead", { content_name: "The Key application" });
+  }, [pixelId, applied, leadOk, cookieName]);
   return null;
 }
 

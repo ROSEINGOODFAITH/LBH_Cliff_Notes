@@ -16,7 +16,7 @@
  * Suspicious = held for the Back Room ("Suspected spam"): no Shopify code, no trial email, no owner alert,
  * and the applicant sees the same "You're in line" screen as everyone (bots are never told).
  */
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /** The hidden honeypot field. A plausible name, so form-filling bots fill it. */
 export const HONEYPOT_FIELD = "kx_hp_note";
@@ -68,6 +68,29 @@ export function formSecret(base: string | undefined | null = process.env.CLERK_S
 }
 
 const b64url = (b: Buffer) => b.toString("base64url");
+
+/**
+ * The "count this application" ticket (Dec 26 2026). Every application that lands on "You're in line"
+ * gets the same-looking short cookie; only an accepted one carries a real signature. Held (bot-check)
+ * applications get random bytes of the same shape, so a bot sees no difference, and the apply page
+ * sends Meta a Lead only when the signature checks out.
+ */
+export const LEAD_COOKIE = "k_ap";
+const LEAD_SIG_LEN = 22;
+export function leadTicket(secret: Buffer | null, accepted: boolean): string | null {
+  if (!secret) return null;
+  const nonce = b64url(randomBytes(9));
+  const sig = accepted ? b64url(createHmac("sha256", secret).update(`lead:${nonce}`).digest()).slice(0, LEAD_SIG_LEN) : b64url(randomBytes(17)).slice(0, LEAD_SIG_LEN);
+  return `${nonce}.${sig}`;
+}
+export function leadTicketOk(secret: Buffer | null, value: string | null | undefined): boolean {
+  if (!secret || !value) return false;
+  const m = /^([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{22})$/.exec(value);
+  if (!m) return false;
+  const want = Buffer.from(b64url(createHmac("sha256", secret).update(`lead:${m[1]}`).digest()).slice(0, LEAD_SIG_LEN));
+  const got = Buffer.from(m[2]);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
 
 /** "<ms>.<sig>": when the page was made, signed. */
 export function signFormStamp(nowMs: number, secret: Buffer | null): string {

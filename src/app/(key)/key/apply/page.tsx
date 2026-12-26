@@ -13,7 +13,8 @@ import { isWellFormedToken } from "@/lib/key/invites";
 import { pathFigures } from "@/lib/key/path";
 import { waitlistCount } from "@/lib/key/service";
 import { applyAction } from "../actions";
-import { formSecret, HONEYPOT_FIELD, signFormStamp, STAMP_FIELD, TURNSTILE_SCRIPT, turnstileKeys } from "@/lib/key/spam";
+import { cookies } from "next/headers";
+import { formSecret, HONEYPOT_FIELD, LEAD_COOKIE, leadTicketOk, signFormStamp, STAMP_FIELD, TURNSTILE_SCRIPT, turnstileKeys } from "@/lib/key/spam";
 
 /** DAVID'S DECISION (Dec 8 2026): the four call-outs on the apply page. */
 const CALLOUTS = KEY_CONFIG.apply.callouts;
@@ -86,13 +87,15 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
   const pr = KEY_CONFIG.apply.proofs;
   // Meta only hears about the live site, and never about a trial link (sp.t is private).
   const pixelId = process.env.VERCEL_ENV === "production" && !sp.t && sp.utm_source !== "test_dev" ? KEY_CONFIG.apply.metaPixelId : null;
+  // Only an accepted application carries a real ticket; held (bot-check) ones look the same but don't count.
+  const leadOk = done === "1" && leadTicketOk(formSecret(), (await cookies()).get(LEAD_COOKIE)?.value);
   return (
     <KeyShell nav={false} background={heroGradient(150, [200, 240, 272, 300, 330])}>
       <KeyIconDefs />
       <main className="flex flex-1 flex-col" style={{ padding: "22px 24px 26px", gap: 18, color: "#f2e8d5" }}>
         <MemberBanner />
         {/* Never on the trial screen: its address carries a private link token. */}
-        <ApplyPixel pixelId={pixelId} applied={done === "1"} />
+        <ApplyPixel pixelId={pixelId} applied={done === "1"} leadOk={leadOk} cookieName={LEAD_COOKIE} />
         <div className="flex items-center justify-between">
           <Cap style={{ color: "#b3a998" }}>Laurel Bath House</Cap>
           <Cap style={{ color: "#b3a998" }}>The door</Cap>

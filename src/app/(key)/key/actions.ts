@@ -13,7 +13,7 @@ import { applyStorageKey, loungeStorageKey, recipientFor, safePut, UPLOAD_FAILED
 import { adSource, checkProofs, cleanProofUrl, growTogetherTicked, hasHardProof } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
-import { clientIp, formSecret, hashFor, HONEYPOT_FIELD, STAMP_FIELD, TURNSTILE_FIELD } from "@/lib/key/spam";
+import { clientIp, formSecret, hashFor, HONEYPOT_FIELD, LEAD_COOKIE, leadTicket, STAMP_FIELD, TURNSTILE_FIELD } from "@/lib/key/spam";
 import { logApply, screenApplication } from "@/lib/key/spam-service";
 import {
   claimVanity,
@@ -148,6 +148,11 @@ export async function applyAction(fd: FormData) {
     { origin, hold: screen.verdict.kind === "suspect" ? screen.verdict.reasons : undefined },
   );
   await logApply({ ipHash: screen.ipHash, emailHash: screen.emailHash, outcome: outcome.kind, waitlistId: outcome.kind === "held" ? outcome.waitlistId : null, reasons: screen.verdict.reasons });
+  // The "in line" screen counts an application for the Meta ad only when this ticket is real (accepted, not held).
+  const ticket = leadTicket(formSecret(), outcome.kind === "added");
+  if (ticket && (outcome.kind === "added" || outcome.kind === "held")) {
+    (await cookies()).set(LEAD_COOKIE, ticket, { path: "/key/apply", maxAge: 600, sameSite: "lax", secure: true, httpOnly: false });
+  }
   if (outcome.kind === "held") redirect("/key/apply?done=1"); // never tell a bot it was caught
   // A brand-new application emails David in the background (after the reply); repeats send nothing. Never changes the redirect.
   alertNewApplication(outcome.kind, { name: s(fd, "name"), email, handle: h, platform, proofCount: check.count, proofUrl: saleUrl, origin });

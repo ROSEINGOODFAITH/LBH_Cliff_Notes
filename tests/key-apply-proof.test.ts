@@ -24,3 +24,17 @@ test("only our own paid tags are recorded, and only an ad id made of digits", ()
   assert.equal(adSource({ source: "test_dev", medium: "qa", ad: "1" }), null);
   assert.equal(adSource({}), null);
 });
+
+test("only an accepted application's ticket counts; a held one looks the same but doesn't", async () => {
+  const { formSecret, leadTicket, leadTicketOk } = await import("../src/lib/key/spam");
+  const secret = formSecret("sk_test_example");
+  const ok = leadTicket(secret, true)!;
+  const held = leadTicket(secret, false)!;
+  assert.equal(ok.length, held.length);
+  assert.match(held, /^[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{22}$/);
+  assert.equal(leadTicketOk(secret, ok), true);
+  assert.equal(leadTicketOk(secret, held), false);
+  assert.equal(leadTicketOk(secret, undefined), false);
+  assert.equal(leadTicketOk(formSecret("other"), ok), false);
+  assert.equal(leadTicket(null, true), null);
+});
