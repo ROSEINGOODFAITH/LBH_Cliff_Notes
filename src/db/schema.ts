@@ -722,6 +722,8 @@ export const keyWaitlist = pgTable(
     status: text("status").notNull().default("new"), // new | invited | declined | trial
     // The filter (Dec 8 2026): "grow together" ticked, the three proofs, and how many were given (null = applied before the proofs).
     agreedAt: timestamp("agreed_at", { withTimezone: true }),
+    /** Their best fragrance post (required since Dec 26 2026; null = applied before). */
+    fragrancePostUrl: text("fragrance_post_url"),
     proofSaleUrl: text("proof_sale_url"),
     proofSaleShot: text("proof_sale_shot"),
     proofLastSale: text("proof_last_sale"),
