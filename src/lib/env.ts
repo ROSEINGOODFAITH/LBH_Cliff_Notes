@@ -65,6 +65,7 @@ const envSchema = z.object({
   KEY_APP_URL: z.string().url().optional(), // public URL of this app (for invite links)
   KEY_EMAIL: z.string().optional(), // "off" = never send the approval email (KEY_MOCK alone does not turn it off)
   KEY_CLERK_INVITE: z.string().optional(), // "off" = approval links use the normal sign-up (with a code) instead of a Clerk invitation
+  KEY_AUDIENCE_TOKEN: z.string().optional(), // Bearer token for /api/key/audience-checks (the daily Claude run); unset = those routes answer 503
   KEY_ALERT_EMAIL: z.string().optional(), // where the quarter-end alert goes (owner only); unset = the first team email in brand.config.ts
   // Cloudflare Turnstile on /key/apply (optional; both set = on, either missing = off). The site key is public
   // by design (it is rendered into the page); the secret stays on the server. See spam.ts.

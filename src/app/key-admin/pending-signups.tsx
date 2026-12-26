@@ -18,9 +18,7 @@ export type PendingRow = {
 };
 
 /** Decided and not joined yet: approved (Key sent) or sent the trial. Dec 11 2026: these live on Members & Keys, not the Waitlist. */
-export function isPendingSignup(r: { status: string; joined: boolean }): boolean {
-  return !r.joined && (r.status === "invited" || r.status === "trial");
-}
+export { isPendingSignup } from "@/lib/key/waitlist-queue";
 
 /**
  * Members & Keys → "Approved · not signed up yet". Resend makes a fresh Key and emails it (same as the

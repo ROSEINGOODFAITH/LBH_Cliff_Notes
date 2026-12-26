@@ -10,6 +10,10 @@ import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { spamAction, waitlistAction } from "../actions";
 import { isPendingSignup } from "../pending-signups";
+import { isAwaitingDecision } from "@/lib/key/waitlist-queue";
+import { audienceBadge, audienceDetailLines, normalizeHandle } from "@/lib/key/audience";
+import { audienceChecksFor, type AudienceCheck } from "@/lib/key/audience-service";
+import { keyDayTime } from "@/lib/key/time";
 import { listSuspectedSpam, type SpamRow } from "@/lib/key/spam-service";
 import { spamReasonLabel } from "@/lib/key/spam";
 import { Card, Empty, KeyAdminShell, day } from "../admin-shell";
@@ -59,6 +63,24 @@ function Proofs({ w }: { w: { fragrancePostUrl?: string | null; proofCount: numb
   );
 }
 
+/** Audience check (the daily comment-pod screening): a small badge with the reason; tap it for the details. */
+function Audience({ check }: { check: AudienceCheck | undefined }) {
+  if (!check) return <span className="a-dim" style={{ fontSize: 12 }}>Audience: not checked yet</span>;
+  const badge = audienceBadge(check.rating);
+  return (
+    <details style={{ fontSize: 12, maxWidth: 360 }}>
+      <summary className="flex flex-wrap items-center" style={{ gap: 8, cursor: "pointer" }}>
+        <span className="a-tag">{badge.icon} {badge.label}</span>
+        <span className="a-mute">{check.reason}</span>
+      </summary>
+      <div className="a-dim flex flex-col" style={{ gap: 2, paddingTop: 6, lineHeight: "18px", overflowWrap: "anywhere" }}>
+        {audienceDetailLines(check.details).map((line, i) => <span key={i}>{line}</span>)}
+        <span>Checked {keyDayTime(check.checkedAt)} PT{check.source ? ` · ${check.source}` : ""}</span>
+      </div>
+    </details>
+  );
+}
+
 export const dynamic = "force-dynamic";
 
 /** Waitlist → Approve: makes a one-time house link (spends no member Key) and emails it to them. */
@@ -67,11 +89,14 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const [allRows, origin, shown, pre, spam] = await Promise.all([listWaitlist(), appOrigin(), sp.invite ? getWaitlistInvite(sp.invite) : null, prebuildMaps(), listSuspectedSpam().catch(() => ({ rows: [] as SpamRow[], archived: 0 }))]);
   // Dec 11 2026: the Waitlist shows only people waiting for your decision. Approved / trial / joined live in Members & Keys.
-  const rows = allRows.filter((r) => !r.joined && !isPendingSignup(r));
+  const rows = allRows.filter(isAwaitingDecision);
   const joinedCount = allRows.filter((r) => r.joined).length;
   const pendingCount = allRows.filter(isPendingSignup).length;
   // Asked with a member's Key (Dec 9 2026): who sent it. Approve / Not now work as for anyone.
-  const inviters = await invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>());
+  const [inviters, audience] = await Promise.all([
+    invitersForWaitlist(rows.map((r) => r.id)).catch(() => new Map<string, { inviterId: string; handle: string }>()),
+    audienceChecksFor(rows.map((r) => r.tiktokHandle)).catch(() => new Map<string, AudienceCheck>()), // before migration 0023: no badges, page still works
+  ]);
   const link = shown ? `${origin}/key/i/${shown.invite.token}` : null;
   const mail = shown ? emailOutcome(shown.invite, shown.email) : null;
   const code = shown ? linkOutcome(shown.invite) : null; // only set when they will be asked for a code (or to sign in)
@@ -132,6 +157,11 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td>
                     {inviters.get(w.id) && w.proofCount == null ? <span className="a-dim" style={{ fontSize: 12 }}>Asked with a member&apos;s Key · no proofs asked</span> : <Proofs w={w} />}
+                    {normalizeHandle(w.tiktokHandle) && (
+                      <div style={{ paddingTop: 6 }}>
+                        <Audience check={audience.get(normalizeHandle(w.tiktokHandle))} />
+                      </div>
+                    )}
                   </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>

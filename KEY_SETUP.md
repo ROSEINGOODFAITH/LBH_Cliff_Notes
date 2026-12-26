@@ -506,6 +506,25 @@ or bring the snapshot up to date first.
 **Bottle pictures**: `public/key/scents/` (four files copied from the website's
 `public/lp/ulta-v2/` set). Nothing is loaded from another site.
 
+## 12. Audience check on the Waitlist (Dec 26 2026)
+
+A daily Claude scheduled run screens TikTok creators for comment pods (UGC creators commenting
+on each other's posts) and posts one rating per handle. Each Waitlist card shows it under the
+proof badge: 🟢 Real · 🟡 Mixed · 🔴 Likely pod · ⚪ Couldn't check, with a short reason; tap it
+for the details and the check date (Pacific). No check yet = "Audience: not checked yet".
+
+- **Env**: `KEY_AUDIENCE_TOKEN` (any long random string) in Vercel. Unset = both routes answer 503.
+- `GET /api/key/audience-checks/unrated` (Bearer token) → `{ ok, applicants: [{ waitlistId,
+  tiktokHandle, appliedAt }] }`: Waitlist applicants still waiting for a decision with a TikTok
+  handle and no check, or one older than 30 days. No email or name.
+- `POST /api/key/audience-checks` (Bearer token) with `{ checks: [{ handle, platform?, rating:
+  green|yellow|red|unknown, reason, details?, source?, checkedAt? }] }` (1–50) → `{ ok, received,
+  saved, inserted, updated }`. Upserts by platform + handle (lowercase, no @).
+- Both routes skip Clerk in `src/middleware.ts`; the token is the only gate.
+- **Migration**: `drizzle/0023_key_audience_checks.sql` creates one new, empty table,
+  `key_audience_checks`, and its unique index. Only adds, can run twice, changes no existing row.
+  Written by hand with a later journal `when`, like the others.
+
 ## Checks
 
 `npm run typecheck` · `npm test` · `npm run build` (the build needs a Clerk publishable
