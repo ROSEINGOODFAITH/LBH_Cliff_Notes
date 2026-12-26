@@ -35,6 +35,8 @@ export interface ApplicationInput {
   igHandle: string | null;
   /** "Meta ad 1202…" when one of our ads brought them (adSource in filter.ts). */
   source?: string | null;
+  /** Their best fragrance post (checked by cleanPostUrl). */
+  fragranceUrl?: string | null;
   proofs: { saleUrl: string | null; saleShot: string | null; lastSale: string | null; statsShot: string | null; count: number };
 }
 
@@ -74,6 +76,7 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
   const now = deps.now ?? new Date();
   const proofCols = {
     agreedAt: now,
+    fragrancePostUrl: v.fragranceUrl ?? null,
     proofSaleUrl: v.proofs.saleUrl,
     proofSaleShot: v.proofs.saleShot,
     proofLastSale: v.proofs.lastSale,

@@ -10,7 +10,7 @@ import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
 import { applyStorageKey, loungeStorageKey, recipientFor, safePut, UPLOAD_FAILED, type AdCheck, type ShipTo } from "@/lib/key/adapters";
-import { adSource, checkProofs, cleanProofUrl, growTogetherTicked, hasHardProof } from "@/lib/key/filter";
+import { adSource, checkProofs, cleanPostUrl, cleanProofUrl, growTogetherTicked, hasHardProof } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
 import { clientIp, formSecret, hashFor, HONEYPOT_FIELD, LEAD_COOKIE, leadTicket, STAMP_FIELD, TURNSTILE_FIELD } from "@/lib/key/spam";
@@ -121,6 +121,10 @@ export async function applyAction(fd: FormData) {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
   if (!growTogetherTicked(fd.get("grow"))) redirect("/key/apply?err=agree");
 
+  // Dec 26 2026: a link to one fragrance post is required.
+  const fragranceUrl = cleanPostUrl(s(fd, "fragranceUrl"));
+  if (!fragranceUrl) redirect("/key/apply?err=fragrance");
+
   const rawUrl = s(fd, "saleUrl");
   const saleUrl = cleanProofUrl(rawUrl);
   if (rawUrl && !saleUrl) redirect("/key/apply?err=proof_saleUrl");
@@ -144,7 +148,7 @@ export async function applyAction(fd: FormData) {
 
   const origin = await appOrigin();
   const outcome = await submitApplication(
-    { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, source: adSource({ source: s(fd, "utm_source"), medium: s(fd, "utm_medium"), ad: s(fd, "utm_content") }), proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
+    { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, source: adSource({ source: s(fd, "utm_source"), medium: s(fd, "utm_medium"), ad: s(fd, "utm_content") }), fragranceUrl, proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
     { origin, hold: screen.verdict.kind === "suspect" ? screen.verdict.reasons : undefined },
   );
   await logApply({ ipHash: screen.ipHash, emailHash: screen.emailHash, outcome: outcome.kind, waitlistId: outcome.kind === "held" ? outcome.waitlistId : null, reasons: screen.verdict.reasons });

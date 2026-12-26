@@ -42,6 +42,7 @@ const ERR: Record<string, string> = {
   proof_lastSaleLong: `Step 2: keep it under ${KEY_CONFIG.apply.proofs.lastSale.maxChars} characters.`,
   proof_saleUrl: "Step 1: that post link doesn't look right.",
   proof_none: KEY_CONFIG.apply.proofs.needOne,
+  fragrance: KEY_CONFIG.apply.proofs.fragrance.bad,
   upload: "That screenshot is too big or not an image. Try a smaller one.",
 };
 
@@ -209,6 +210,11 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               </h2>
               <p style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>{pr.intro}</p>
             </div>
+            <label className="k-cap k-label">
+              {pr.fragrance.title}
+              <span className="f-proof-sub" style={{ textTransform: "none", letterSpacing: 0 }}>{pr.fragrance.sub}</span>
+              <input className="k-input" style={{ height: 52, border: "1px solid #a89e8f", fontSize: 16 }} type="url" inputMode="url" name="fragranceUrl" placeholder="https://www.tiktok.com/@you/video/…" autoCapitalize="none" autoCorrect="off" required />
+            </label>
             <ShrinkUploads maxTotalBytes={pr.maxTotalUploadBytes} tooBig={pr.tooBig} />
             <fieldset className="f-proof">
               <legend>

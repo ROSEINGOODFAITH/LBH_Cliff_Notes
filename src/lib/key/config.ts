@@ -486,6 +486,8 @@ export const KEY_CONFIG = {
       requireOne: true as boolean,
       intro: "One real proof gets you in line: a post that sold, an affiliate screenshot, or your 30-day stats.",
       needOne: "Add at least one: a post that sold, an affiliate screenshot, or your 30-day stats.",
+      /** DAVID'S DECISION (Dec 26 2026): a link to a fragrance post is required, on top of the proof. */
+      fragrance: { title: "Link your best fragrance post", sub: "Required. One TikTok, Instagram or YouTube post about perfume, not your profile.", bad: "Add a link to one fragrance post on TikTok, Instagram or YouTube (the post, not your profile)." },
       submit: "Submit for approval",
       submitTrial: "Start my trial",
       sending: "Sending\u2026",

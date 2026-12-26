@@ -77,6 +77,23 @@ export function checkProofs(p: ProofInput, maxChars: number = KEY_CONFIG.apply.p
   return { ok: true, count: Number(given.sale) + Number(given.lastSale) + Number(given.stats), given };
 }
 
+const POST_HOSTS = ["tiktok.com", "instagram.com", "youtube.com", "youtu.be"];
+/** A link to one post on TikTok, Instagram or YouTube. A bare site, or a profile page, is not a post. */
+export function cleanPostUrl(v: string | null | undefined): string | null {
+  const t = cleanProofUrl(v);
+  if (!t) return null;
+  const u = new URL(t);
+  const host = u.hostname.toLowerCase();
+  if (!POST_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (parts.length === 0) return null;
+  if (host.endsWith("youtube.com")) return u.searchParams.get("v") || ["shorts", "live"].includes(parts[0]) && parts[1] ? t : null;
+  if (host.endsWith("instagram.com")) return parts.some((p, i) => ["p", "reel", "reels", "tv", "share"].includes(p) && Boolean(parts[i + 1])) ? t : null;
+  // tiktok.com/@you is a profile; /@you/video/… , /t/… and vm.tiktok.com/… are posts.
+  if (host.endsWith("tiktok.com") && parts.length === 1 && parts[0].startsWith("@")) return null;
+  return t;
+}
+
 /** Does this application carry real proof: a past sale or the 30-day stats? The typed answer alone is not proof. */
 export function hasHardProof(given: { sale: boolean; stats: boolean }): boolean {
   return given.sale || given.stats;
