@@ -464,6 +464,8 @@ export const KEY_CONFIG = {
       video: { big: "$200", small: "per in-store Ulta video" },
       bigWin: { big: "1–3%", small: "of future company sale" },
     },
+    /** Laurel Bath House's Meta pixel. The apply page sends a page view, and "Lead" once per application sent. No email or handle. */
+    metaPixelId: "417630670628804" as string | null,
     /** The block BEFORE the form. */
     longTerm: {
       headline: "For creators who sell.",
@@ -477,8 +479,13 @@ export const KEY_CONFIG = {
     /** The three proof steps. Each one has a clear "I don't have this" skip. */
     proofs: {
       skip: "I don't have this",
-      /** One tap above the proofs: skips all three (the trial). */
-      skipAll: "I don't have proofs yet",
+      /**
+       * DAVID'S DECISION (Dec 25 2026): nobody applies without real proof. A past sale (link or screenshot)
+       * or the 30-day stats screenshot is required; the typed answer alone is not enough. Checked on the server too.
+       */
+      requireOne: true as boolean,
+      intro: "One real proof gets you in line: a post that sold, an affiliate screenshot, or your 30-day stats.",
+      needOne: "Add at least one: a post that sold, an affiliate screenshot, or your 30-day stats.",
       submit: "Submit for approval",
       submitTrial: "Start my trial",
       sending: "Sending\u2026",

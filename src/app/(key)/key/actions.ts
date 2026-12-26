@@ -10,7 +10,7 @@ import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
 import { applyStorageKey, loungeStorageKey, recipientFor, safePut, UPLOAD_FAILED, type AdCheck, type ShipTo } from "@/lib/key/adapters";
-import { checkProofs, cleanProofUrl, growTogetherTicked } from "@/lib/key/filter";
+import { adSource, checkProofs, cleanProofUrl, growTogetherTicked, hasHardProof } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
 import { clientIp, formSecret, hashFor, HONEYPOT_FIELD, STAMP_FIELD, TURNSTILE_FIELD } from "@/lib/key/spam";
@@ -121,20 +121,20 @@ export async function applyAction(fd: FormData) {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/key/apply?err=email");
   if (!growTogetherTicked(fd.get("grow"))) redirect("/key/apply?err=agree");
 
-  // "I don't have proofs yet" (one tap): all three skipped, and anything left in the hidden proofs is ignored.
-  const skipAll = s(fd, "skipAll") === "1";
-  const rawUrl = skipAll ? null : s(fd, "saleUrl");
+  const rawUrl = s(fd, "saleUrl");
   const saleUrl = cleanProofUrl(rawUrl);
   if (rawUrl && !saleUrl) redirect("/key/apply?err=proof_saleUrl");
-  const saleFile = skipAll ? null : proofFile(fd, "saleShot");
-  const statsFile = skipAll ? null : proofFile(fd, "statsShot");
+  const saleFile = proofFile(fd, "saleShot");
+  const statsFile = proofFile(fd, "statsShot");
   if (saleFile === "bad" || statsFile === "bad") redirect("/key/apply?err=upload");
-  const rawLast = skipAll ? null : fd.get("lastSale");
+  const rawLast = fd.get("lastSale");
   const lastSale = typeof rawLast === "string" && rawLast.trim() ? rawLast.trim() : null;
-  const skips = skipAll ? { skipSale: true, skipLastSale: true, skipStats: true } : { skipSale: s(fd, "skipSale") === "1", skipLastSale: s(fd, "skipLastSale") === "1", skipStats: s(fd, "skipStats") === "1" };
+  const skips = { skipSale: s(fd, "skipSale") === "1", skipLastSale: s(fd, "skipLastSale") === "1", skipStats: s(fd, "skipStats") === "1" };
   // Check before storing anything, so a sent-back form leaves no stray files.
   const check = checkProofs({ saleUrl, saleShot: saleFile ? "pending" : null, lastSale, statsShot: statsFile ? "pending" : null, ...skips });
   if (!check.ok) redirect(`/key/apply?err=proof_${check.missing}`);
+  // Dec 25 2026: at least one real proof (a past sale or the 30-day stats), or it is sent back.
+  if (KEY_CONFIG.apply.proofs.requireOne && !hasHardProof(check.given)) redirect("/key/apply?err=proof_none");
   // The other checks: fill time, rate per IP / email, random-looking handle or email, Turnstile (when on).
   // Suspicious = held for the Back Room: stored, but no code, no email, no alert, and the same "You're in line".
   const screen = await screenApplication({ honeypot: null, stamp: s(fd, STAMP_FIELD), turnstileToken: typeof fd.get(TURNSTILE_FIELD) === "string" ? (fd.get(TURNSTILE_FIELD) as string).trim() || null : null, ip, handle: h, email, proofCount: check.count });
@@ -144,7 +144,7 @@ export async function applyAction(fd: FormData) {
 
   const origin = await appOrigin();
   const outcome = await submitApplication(
-    { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
+    { email, name: s(fd, "name"), tiktokHandle: platform === "tiktok" ? h : null, igHandle: platform === "instagram" ? h : null, source: adSource({ source: s(fd, "utm_source"), medium: s(fd, "utm_medium"), ad: s(fd, "utm_content") }), proofs: { saleUrl, saleShot, lastSale, statsShot, count: check.count } },
     { origin, hold: screen.verdict.kind === "suspect" ? screen.verdict.reasons : undefined },
   );
   await logApply({ ipHash: screen.ipHash, emailHash: screen.emailHash, outcome: outcome.kind, waitlistId: outcome.kind === "held" ? outcome.waitlistId : null, reasons: screen.verdict.reasons });

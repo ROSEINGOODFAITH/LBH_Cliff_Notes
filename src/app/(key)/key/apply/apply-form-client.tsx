@@ -8,7 +8,7 @@ import { fitWithin, uploadTooBig } from "@/lib/key/apply-upload";
  * The apply form's submit button (Dec 9 2026): "Sending…" and disabled while
  * the form is on its way (no double submit). Its words follow the proofs, in
  * CSS (apply.css), so they are right before the page's script has loaded:
- * "Start my trial" when "I don't have proofs yet" is on or all three proofs
+ * "Start my trial" (trial.autoStart only) when all three proofs
  * are skipped, "Submit for approval" otherwise.
  */
 export function ApplySubmit({ approve, trial, sending }: { approve: string; trial: string; sending: string }) {
@@ -79,8 +79,7 @@ async function shrink(file: File): Promise<File> {
  * Proof screenshots are shrunk in the browser as soon as they are picked
  * (canvas → JPEG, 1600px long edge), so two phone screenshots never take the
  * form past Vercel's request limit (a raw 413). If the files are still too
- * big together, the form is not sent: a plain message says so instead. With
- * "I don't have proofs yet" on, the hidden screenshots are not sent at all.
+ * big together, the form is not sent: a plain message says so instead.
  * The server still checks every file (type and size).
  */
 export function ShrinkUploads({ maxTotalBytes, tooBig }: { maxTotalBytes: number; tooBig: string }) {
@@ -91,7 +90,6 @@ export function ShrinkUploads({ maxTotalBytes, tooBig }: { maxTotalBytes: number
     if (!form) return;
     const working = new Set<Promise<void>>();
     const fileInputs = () => Array.from(form.querySelectorAll<HTMLInputElement>('.f-proof input[type="file"]'));
-    const skipAll = () => Boolean(form.querySelector<HTMLInputElement>(".f-skip-all")?.checked);
 
     const onChange = (e: Event) => {
       const input = e.target as HTMLInputElement;
@@ -116,10 +114,6 @@ export function ShrinkUploads({ maxTotalBytes, tooBig }: { maxTotalBytes: number
 
     const onSubmit = (e: SubmitEvent) => {
       if (e.defaultPrevented) return;
-      if (skipAll()) {
-        for (const f of fileInputs()) f.value = "";
-        return;
-      }
       if (working.size > 0) {
         // Still shrinking a screenshot: wait for it, then send.
         e.preventDefault();

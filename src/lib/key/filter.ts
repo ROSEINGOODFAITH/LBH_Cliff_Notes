@@ -77,6 +77,17 @@ export function checkProofs(p: ProofInput, maxChars: number = KEY_CONFIG.apply.p
   return { ok: true, count: Number(given.sale) + Number(given.lastSale) + Number(given.stats), given };
 }
 
+/** Does this application carry real proof: a past sale or the 30-day stats? The typed answer alone is not proof. */
+export function hasHardProof(given: { sale: boolean; stats: boolean }): boolean {
+  return given.sale || given.stats;
+}
+
+/** Where an application came from, in plain words for the Back Room ("Meta ad 1202…"). Only our own ad tags count; anything else is null. */
+export function adSource(p: { source?: string | null; medium?: string | null; ad?: string | null }): string | null {
+  if (p.source !== "facebook" || p.medium !== "paid_social") return null;
+  return /^\d{6,25}$/.test(p.ad ?? "") ? `Meta ad ${p.ad}` : "Meta ad";
+}
+
 export type ApplyRoute = "trial" | "waitlist";
 
 /** 0 of 3 → the trial (C). 1–3 of 3 → the waitlist, where David decides. */

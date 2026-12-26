@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
  * page is sent (so photos already picked are not lost). The server checks
  * the same rule again on submit, so the form works the same without it.
  */
-export function ProofGuard({ message }: { message: string }) {
+export function ProofGuard({ message, needOne }: { message: string; needOne: string | null }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const form = ref.current?.closest("form");
@@ -18,8 +18,6 @@ export function ProofGuard({ message }: { message: string }) {
     const clear = (e: Event) => (e.target as HTMLInputElement).setCustomValidity?.("");
     form.addEventListener("change", clear);
     const onSubmit = (e: SubmitEvent) => {
-      // "I don't have proofs yet" skips all three in one tap.
-      if (form.querySelector<HTMLInputElement>(".f-skip-all")?.checked) return;
       for (const box of Array.from(form.querySelectorAll(".f-proof"))) {
         const skip = box.querySelector<HTMLInputElement>(".f-skip");
         if (!skip || skip.checked || filled(box)) continue;
@@ -28,12 +26,20 @@ export function ProofGuard({ message }: { message: string }) {
         skip.reportValidity();
         return;
       }
+      // At least one real proof: a past sale (step 1) or the 30-day stats (step 3). The typed answer alone is not enough.
+      const real = Array.from(form.querySelectorAll<HTMLInputElement>('[name="saleUrl"], [name="saleShot"], [name="statsShot"]')).some((el) => (el.type === "file" ? (el.files?.length ?? 0) > 0 : el.value.trim().length > 0));
+      const first = form.querySelector<HTMLInputElement>('.f-skip[name="skipSale"]');
+      if (needOne && !real && first) {
+        e.preventDefault();
+        first.setCustomValidity(needOne);
+        first.reportValidity();
+      }
     };
     form.addEventListener("submit", onSubmit);
     return () => {
       form.removeEventListener("submit", onSubmit);
       form.removeEventListener("change", clear);
     };
-  }, [message]);
+  }, [message, needOne]);
   return <span ref={ref} hidden />;
 }

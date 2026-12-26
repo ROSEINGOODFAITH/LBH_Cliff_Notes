@@ -33,6 +33,8 @@ export interface ApplicationInput {
   name: string | null;
   tiktokHandle: string | null;
   igHandle: string | null;
+  /** "Meta ad 1202…" when one of our ads brought them (adSource in filter.ts). */
+  source?: string | null;
   proofs: { saleUrl: string | null; saleShot: string | null; lastSale: string | null; statsShot: string | null; count: number };
 }
 
@@ -77,6 +79,7 @@ export async function submitApplication(v: ApplicationInput, deps: { shopify?: K
     proofLastSale: v.proofs.lastSale,
     proofStatsShot: v.proofs.statsShot,
     proofCount: v.proofs.count,
+    ...(v.source ? { why: v.source } : {}), // where it came from ("Meta ad 1202…"), shown on the Waitlist row
   };
   const held = Boolean(deps.hold?.length);
   const inserted = await db

@@ -31,12 +31,13 @@ function Shot({ url, label }: { url: string | null; label: string }) {
 }
 
 /** What they showed: the "proof: n/3" badge, then the link, the answer and the two screenshots. */
-function Proofs({ w }: { w: { proofCount: number | null; proofSaleUrl: string | null; proofSaleShot: string | null; proofLastSale: string | null; proofStatsShot: string | null } }) {
+function Proofs({ w }: { w: { proofCount: number | null; proofSaleUrl: string | null; proofSaleShot: string | null; proofLastSale: string | null; proofStatsShot: string | null; why?: string | null } }) {
   const badge = proofBadge(w.proofCount);
   if (!badge) return <span className="a-dim" style={{ fontSize: 12 }}>Applied before proofs</span>;
   return (
     <div className="flex flex-col" style={{ gap: 6, maxWidth: 360 }}>
       <span className={w.proofCount === 3 ? "a-vip" : w.proofCount ? "a-tag a-tag-gold" : "a-tag"} style={{ alignSelf: "flex-start" }}>{badge}</span>
+      {w.why?.startsWith("Meta ad") && <span className="a-dim" style={{ fontSize: 12 }}>From: {w.why}</span>}
       {w.proofSaleUrl && (
         <a href={w.proofSaleUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
           Sale post: {w.proofSaleUrl.replace(/^https?:\/\/(www\.)?/, "").slice(0, 48)}
