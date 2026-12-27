@@ -5,6 +5,8 @@ import { reviewPostAction } from "../actions";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
 import { inStorePostMarks } from "@/lib/key/instore-service";
 import { InStoreChip, InStoreQueue } from "./instore-queue";
+import { adRightsTaken } from "@/lib/key/ad-rights-service";
+import { AdRightsQueue, OfferAdRights } from "./ad-rights-queue";
 import { InviteBonusQueue } from "./invite-bonus-queue";
 
 export const dynamic = "force-dynamic";
@@ -14,12 +16,14 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
   const rows = await listPostQueue();
-  const inStore = await inStorePostMarks(rows.map((r) => r.p.id));
+  const ids = rows.map((r) => r.p.id);
+  const [inStore, taken] = await Promise.all([inStorePostMarks(ids), adRightsTaken(ids)]);
   return (
     <KeyAdminShell active="/key-admin/posts" eyebrow="Posts" msg={sp.msg} title={<>The <span className="k-it">Ledger.</span></>}>
       <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
         TikTok captions are read automatically and checked for #ad, #sponsored or #LBHpartner. Instagram is checked by hand unless a Meta token is set. Sales are credited either way — this is your disclosure check.
       </p>
+      <AdRightsQueue />
       <InStoreQueue />
       <InviteBonusQueue />
       {!rows.length ? (
@@ -63,6 +67,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                         <button type="submit" name="decision" value="approve" className="a-btn a-btn-gold">Looks good</button>
                         <button type="submit" name="decision" value="reject" className="a-btn a-btn-warn">Reject</button>
                       </form>
+                      {(p.tiktokLocked || p.igLocked) && !taken.has(p.id) && <OfferAdRights postId={p.id} />}
                     </td>
                   </tr>
                 );

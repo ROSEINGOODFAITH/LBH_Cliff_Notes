@@ -382,6 +382,19 @@ export const KEY_CONFIG = {
     maxDeclineReasonChars: 300,
   },
 
+  /**
+   * Ad rights (David, Dec 27 2026): on any submitted post he can offer the
+   * creator a set price to run that video as an ad. Rules: ad-rights.ts.
+   */
+  adRights: {
+    /** What the price box starts at. He can type another amount per video. */
+    defaultCents: 10_000,
+    minCents: 100,
+    maxCents: 500_000,
+    /** How long the rights last, from the day he confirms the file. */
+    months: 12,
+  },
+
   /* ------------------------------------------------------------ gift box */
 
   giftBox: {

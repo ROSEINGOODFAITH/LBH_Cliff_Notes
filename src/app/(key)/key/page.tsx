@@ -1,4 +1,5 @@
 import "./home.css";
+import Link from "next/link";
 import { Cap, KeyShell } from "@/components/key/key-ui";
 import { IconKey, KeyIconDefs } from "@/components/key/key-icons";
 import { PathStrip } from "@/components/key/path-strip";
@@ -23,6 +24,7 @@ import { scentOffered } from "@/lib/key/path";
 import { daysLeftForVip, dollars, showVipCelebration, trialShopUrl } from "@/lib/key/filter";
 import { memberHeldSalesCount } from "@/lib/key/sales-service";
 import { heldSalesLine } from "@/lib/key/leak";
+import { adRightsWaitingOnMember } from "@/lib/key/ad-rights-service";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,8 @@ export const dynamic = "force-dynamic";
 export default async function KeyHome() {
   const { member } = await requireKeyMember();
   const now = new Date();
+  /** Offers to buy one of their videos as an ad that still need an answer or a file. */
+  const adOffers = await adRightsWaitingOnMember(member.id);
   const q = quarterOf(now);
   const isTrial = member.vip === false && Boolean(member.trialCode);
   const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds, held] = await Promise.all([
@@ -116,6 +120,11 @@ export default async function KeyHome() {
         ) : vipBanner ? (
           <VipBanner title={vipBanner.title} scentHref={vipBanner.scentHref} button={KEY_CONFIG.vip.pickScentButton} />
         ) : null}
+        {adOffers > 0 && (
+          <Link href="/key/posts" className="k-pill k-gold k-pill-gold">
+            We want to run your video as an ad
+          </Link>
+        )}
         {trialOffer && (
           <TrialCodeCard
             title={KEY_CONFIG.onboardingCopy.trialCodeTitle.replace("{amount}", dollars(KEY_CONFIG.trial.amountOffCents))}
