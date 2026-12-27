@@ -31,6 +31,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
     ownRates.size ? `${formatMoney(split.linkCents)} on ${formatMoney(split.linkNetCents)} in link sales (${pctLabel(KEY_CONFIG.commissionRate)} standard · ${ownRates.size} on their own rate)` : `${pctLabel(KEY_CONFIG.commissionRate)} of ${formatMoney(split.linkNetCents)} in link sales`,
     ...(split.receiptCents ? [`${formatMoney(split.receiptCents)} on ${formatMoney(split.receiptNetCents)} in Ulta receipts (${pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} on receipts approved since the change)`] : []),
     ...(split.videoCents ? [`${formatMoney(split.videoCents)} in-store video ${split.videoByMember.size === 1 ? "bonus" : "bonuses"}`] : []),
+    ...(split.rightsCents ? [`${formatMoney(split.rightsCents)} ad rights`] : []),
     ...(quarterly ? [`${formatMoney(quarterly)} quarterly bonus`] : []),
     ...(inviteCash ? [`${formatMoney(inviteCash)} invite ${inviteCount === 1 ? "bonus" : "bonuses"}`] : []),
   ];
@@ -72,6 +73,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                     <td className="a-num">
                       {formatMoney(r.commissionCents)}
                       {split.videoByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</div> : null}
+                      {split.rightsByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.rightsByMember.get(r.memberId)!)} ad rights</div> : null}
                     </td>
                     <td className="a-num">
                       {r.bonusCents ? formatMoney(r.bonusCents) : "—"}

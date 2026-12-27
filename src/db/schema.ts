@@ -951,7 +951,7 @@ export const keyAttributedOrders = pgTable(
   "key_attributed_orders",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    source: text("source").notNull(), // shopify | ulta_receipt | adjustment | instore_video (the $200 bonus: no net, no bottles)
+    source: text("source").notNull(), // shopify | ulta_receipt | adjustment | instore_video (the $200 bonus: no net, no bottles) | ad_rights (the price of a video: no net, no bottles)
     externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id> | member id (in-store bonus: one per creator)
     shopifyOrderId: text("shopify_order_id"),
     memberId: uuid("member_id")
@@ -1088,6 +1088,45 @@ export const keyInstoreVideos = pgTable(
       .on(t.memberId)
       .where(sql`${t.status} in ('requested', 'approved')`),
     statusIdx: index("key_instore_videos_status_idx").on(t.status),
+  }),
+);
+
+/**
+ * Ad rights: David offers a set price for one post's video; the creator
+ * accepts and sends the file; confirming it writes ONE row to
+ * key_attributed_orders (source ad_rights, external id = this id). `terms` is
+ * the exact text the creator agreed to. One open offer per post.
+ */
+export const keyAdRights = pgTable(
+  "key_ad_rights",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => keyMembers.id, { onDelete: "cascade" }),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => keyPosts.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("offered"), // offered | accepted | bought | declined | withdrawn
+    priceCents: integer("price_cents").notNull(),
+    months: integer("months").notNull(),
+    terms: text("terms").notNull(),
+    offeredBy: text("offered_by").notNull(),
+    fileUrl: text("file_url"),
+    fileNote: text("file_note"), // why a new file is needed
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }), // declined or withdrawn
+    confirmedBy: text("confirmed_by"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    oneOpenPerPost: uniqueIndex("key_ad_rights_one_open_per_post")
+      .on(t.postId)
+      .where(sql`${t.status} in ('offered', 'accepted')`),
+    memberIdx: index("key_ad_rights_member_idx").on(t.memberId),
+    statusIdx: index("key_ad_rights_status_idx").on(t.status),
   }),
 );
 

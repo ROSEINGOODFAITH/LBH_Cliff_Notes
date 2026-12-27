@@ -529,3 +529,14 @@ for the details and the check date (Pacific). No check yet = "Audience: not chec
 
 `npm run typecheck` · `npm test` · `npm run build` (the build needs a Clerk publishable
 key, as before).
+
+## 13. Ad rights (Dec 27 2026)
+
+Back Room → Posts: every post with a link has **Buy ad rights** and a price box (starts at $100;
+`KEY_CONFIG.adRights`). The creator sees the offer on Home and My posts, ticks the terms, pastes a
+link to the video file and accepts, or says no. David opens the file and presses **File is good**:
+the price joins their earnings (payable in the next batch he signs off) and the 12 months start.
+He can ask for a new file, or take an offer back before it is accepted. No email is sent.
+
+- The exact terms are saved on each offer. Wording lives in `adRightsTerms` (`src/lib/key/ad-rights.ts`).
+- **Migration**: `drizzle/0024_key_ad_rights.sql` creates one new, empty table, `key_ad_rights`. Only adds, can run twice.

@@ -19,6 +19,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyInstoreVideos, keyMembers, keyPosts } from "@/db/schema";
+import { AD_RIGHTS_SOURCE } from "./ad-rights";
 import { KEY_CONFIG } from "./config";
 import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLabel, inStoreBonusLedgerRow, judgeInStoreRequest, type InStoreRefusal } from "./instore";
 import { isPending } from "./money";
@@ -171,7 +172,7 @@ export async function inStorePostMarks(postIds: string[]): Promise<Map<string, s
  * Refund adjustments stay with link sales (only Shopify orders refund).
  */
 export async function earningsBreakdown(ledgerIds: string[]) {
-  const out = { linkNetCents: 0, linkCents: 0, receiptNetCents: 0, receiptCents: 0, videoCents: 0, videoByMember: new Map<string, number>() };
+  const out = { linkNetCents: 0, linkCents: 0, receiptNetCents: 0, receiptCents: 0, videoCents: 0, videoByMember: new Map<string, number>(), rightsCents: 0, rightsByMember: new Map<string, number>() };
   if (!ledgerIds.length) return out;
   const rows = await db
     .select({ memberId: keyAttributedOrders.memberId, source: keyAttributedOrders.source, net: sql<number>`coalesce(sum(${keyAttributedOrders.netCents}), 0)`, cents: sql<number>`coalesce(sum(${keyAttributedOrders.commissionCents}), 0)` })
@@ -182,6 +183,9 @@ export async function earningsBreakdown(ledgerIds: string[]) {
     if (r.source === IN_STORE_SOURCE) {
       out.videoCents += n(r.cents);
       out.videoByMember.set(r.memberId, (out.videoByMember.get(r.memberId) ?? 0) + n(r.cents));
+    } else if (r.source === AD_RIGHTS_SOURCE) {
+      out.rightsCents += n(r.cents);
+      out.rightsByMember.set(r.memberId, (out.rightsByMember.get(r.memberId) ?? 0) + n(r.cents));
     } else if (r.source === "ulta_receipt") {
       out.receiptNetCents += n(r.net);
       out.receiptCents += n(r.cents);

@@ -30,6 +30,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "driz
 import { db } from "@/db";
 import { keyAttributedOrders, keyDrops, keyInstoreVideos, keyLinks, keyPayouts, keyPosts } from "@/db/schema";
 import { keyShopify } from "./adapters";
+import { AD_RIGHTS_SOURCE } from "./ad-rights";
 import { IN_STORE_SOURCE } from "./instore";
 import { bonusClawbacks, CREDITED, n, ORDER_STILL_COUNTS, postStats, switchOffLink, type KeyLink, type KeyPost } from "./service";
 import { canEndLink, canResumeLink, ENDED_BY_MEMBER, POSTS_PAGE_SIZE, postLinkState, postsHeader, type PostsSort, type PostsTab, type SalesTotals } from "./posts";
@@ -49,6 +50,8 @@ export interface PostSplit {
   receiptBottles: number;
   /** The approved in-store video bonus credited to this post (0 when there is none). */
   videoCents: number;
+  /** What Laurel Bath House paid for ad rights to this post's video (0 when there is none). */
+  rightsCents: number;
 }
 
 /** Where a post's in-store video request stands ("requested" = sent for approval). */
@@ -90,6 +93,7 @@ function ledgerSums() {
     paid: sql<number>`coalesce(sum(case when ${o.payoutId} is not null then 1 else 0 end), 0)`.as("paid"),
     receiptBottles: sql<number>`coalesce(sum(case when ${o.source} = 'ulta_receipt' then ${o.bottles} else 0 end), 0)`.as("receipt_bottles"),
     videoCash: sql<number>`coalesce(sum(case when ${o.source} = ${IN_STORE_SOURCE} then ${o.commissionCents} else 0 end), 0)`.as("video_cash"),
+    rightsCash: sql<number>`coalesce(sum(case when ${o.source} = ${AD_RIGHTS_SOURCE} then ${o.commissionCents} else 0 end), 0)`.as("rights_cash"),
   };
 }
 
@@ -101,7 +105,7 @@ function statsOf(r: Partial<SumRow> | undefined): { stats: PostStats; split: Pos
   const receiptBottles = n(r?.receiptBottles);
   return {
     stats: { ordered: n(r?.ordered), receipts: n(r?.receipts), bottles: total, cashCents: n(r?.cash), orderedCents: n(r?.orderedCash), receiptCents: n(r?.receiptCash), anyPaid: n(r?.paid) > 0 },
-    split: { linkBottles: total - receiptBottles, receiptBottles, videoCents: n(r?.videoCash) },
+    split: { linkBottles: total - receiptBottles, receiptBottles, videoCents: n(r?.videoCash), rightsCents: n(r?.rightsCash) },
   };
 }
 
@@ -179,6 +183,7 @@ export async function listMemberPostRows(memberId: string, opts: { tab: PostsTab
       paid: t.paid,
       receiptBottles: t.receiptBottles,
       videoCash: t.videoCash,
+      rightsCash: t.rightsCash,
       // Position in "Best" order among the posts in this tab (worked out before the page limit applies).
       place: sql<number>`row_number() over (order by ${bottles} desc, ${cash} desc, ${keyPosts.postNumber} desc)`,
       topBottles: sql<number>`first_value(${bottles}) over (order by ${bottles} desc, ${cash} desc, ${keyPosts.postNumber} desc)`,

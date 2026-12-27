@@ -17,6 +17,9 @@ import { memberHeldSalesCount } from "@/lib/key/sales-service";
 import { heldSalesLine } from "@/lib/key/leak";
 import { resumePostLinkAction } from "./actions";
 import { EndLink } from "./end-link";
+import { AdRightsCard } from "./ad-rights-card";
+import { adRightsPrice } from "@/lib/key/ad-rights";
+import { memberAdRights } from "@/lib/key/ad-rights-service";
 
 export const dynamic = "force-dynamic";
 
@@ -225,6 +228,19 @@ function PostRow({ row, word, view, now, open }: { row: MemberPostRow; word: str
           </div>
         )}
 
+        {split.rightsCents > 0 && (
+          <div className="p-sale">
+            <IconCoin label="Ad rights" quiet size={20} tone="deep" />
+            <span className="p-sale-what">
+              <b>Ad rights</b>
+              <span>Laurel Bath House can run this as an ad</span>
+            </span>
+            <span className="p-sale-n">
+              <em>{formatMoney(split.rightsCents)}</em>
+            </span>
+          </div>
+        )}
+
         <CopyLine icon={<IconLink label="Link" quiet size={20} tone="deep" />} label="Link" shown={<LinkText link={displayLink(word, post.postNumber)} />} text={fullLink(word, post.postNumber)} />
         {link && <CopyLine icon={<IconTag label="Code" quiet size={20} tone="deep" />} label="Code" shown={link.code} text={link.code} />}
         <CopyLine icon={<IconReceipt label="Ulta receipt link" quiet size={20} tone="deep" />} label="Ulta receipt link" shown={receiptUrl.replace(/^https?:\/\//, "")} text={receiptUrl} />
@@ -380,7 +396,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const now = new Date();
-  const [over, lounge, main, held] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), mainLink(member), memberHeldSalesCount(member.id).catch(() => 0)]);
+  const [over, lounge, main, held, rights] = await Promise.all([memberPostsOverview(member.id, now), loungeUnread(member), mainLink(member), memberHeldSalesCount(member.id).catch(() => 0), memberAdRights(member.id)]);
   /** Their sales held for review: a count only, never an amount. Not in the numbers above until approved. */
   const heldLine = heldSalesLine(held);
   // No tab asked for: open on Live, or on All when no post is live.
@@ -499,6 +515,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             {ERR[sp.err] ?? "Something went wrong. Try again."}
           </div>
         )}
+
+        {rights.map(({ r, postNumber }) => (
+          <AdRightsCard key={r.id} offer={{ id: r.id, status: r.status, price: adRightsPrice(r.priceCents), months: r.months, postNumber, terms: r.terms.split("\n"), hasFile: Boolean(r.fileUrl), fileNote: r.fileNote, until: r.endsAt ? keyDay(r.endsAt) : null }} />
+        ))}
 
         {(word || rows.length > 0) && (
           <section aria-label={view.tab === "live" ? "Main link and live posts" : "Main link and all posts"} className="p-list">

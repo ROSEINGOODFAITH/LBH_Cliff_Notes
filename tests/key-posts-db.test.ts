@@ -164,16 +164,16 @@ test("per-post numbers are the Submit tracker's numbers for the same post", { sk
   const one = rows.find((r) => r.post.postNumber === 1)!;
   // 3 + 2 + 1 receipt − 1 refunded; held and rejected orders count nowhere.
   assert.deepEqual(one.stats, { ordered: 2, receipts: 1, bottles: 5, cashCents: 1_539 + 1_026 + 513 - 513, orderedCents: 2_052, receiptCents: 513, anyPaid: true });
-  assert.deepEqual(one.split, { linkBottles: 4, receiptBottles: 1, videoCents: 0 });
+  assert.deepEqual(one.split, { linkBottles: 4, receiptBottles: 1, videoCents: 0, rightsCents: 0 });
   const zero = rows.find((r) => r.post.postNumber === 2)!;
   assert.deepEqual(zero.stats, { ordered: 0, receipts: 0, bottles: 0, cashCents: 0, orderedCents: 0, receiptCents: 0, anyPaid: false });
   const four = rows.find((r) => r.post.postNumber === 4)!;
-  assert.deepEqual(four.split, { linkBottles: 0, receiptBottles: 2, videoCents: 0 });
+  assert.deepEqual(four.split, { linkBottles: 0, receiptBottles: 2, videoCents: 0, rightsCents: 0 });
   assert.equal(four.stats.receiptCents, 1_026);
   // An approved in-store video: its bonus is on the post's "earned" (as on the tracker) and adds no bottles.
   const eight = rows.find((r) => r.post.postNumber === 8)!;
   assert.deepEqual(eight.stats, { ordered: 1, receipts: 0, bottles: 5, cashCents: 100 + 20_000, orderedCents: 100, receiptCents: 0, anyPaid: false });
-  assert.deepEqual(eight.split, { linkBottles: 5, receiptBottles: 0, videoCents: 20_000 });
+  assert.deepEqual(eight.split, { linkBottles: 5, receiptBottles: 0, videoCents: 20_000, rightsCents: 0 });
   for (const r of rows) {
     assert.equal(r.split.linkBottles + r.split.receiptBottles, r.stats.bottles);
     assert.equal(r.stats.orderedCents + r.stats.receiptCents + r.split.videoCents, r.stats.cashCents);
@@ -227,7 +227,7 @@ test("Main link row: everything not on a post, and the All header equals what Ho
   const over = await posts.memberPostsOverview(ids.jules, NOW);
   // 30 bottles ordered + 2 on a receipt with no post − 1 refunded; the held order counts nowhere.
   assert.deepEqual(over.main.stats, { ordered: 1, receipts: 1, bottles: 31, cashCents: 15_390 + 1_710 - 513, orderedCents: 15_390 - 513, receiptCents: 1_710, anyPaid: false });
-  assert.deepEqual(over.main.split, { linkBottles: 29, receiptBottles: 2, videoCents: 0 });
+  assert.deepEqual(over.main.split, { linkBottles: 29, receiptBottles: 2, videoCents: 0, rightsCents: 0 });
   assert.deepEqual(over.bonuses, { quarterlyCents: 5_000, inviteCashCents: 5_000, inviteCreditCents: 5_000 });
 
   const all = await posts.listMemberPostRows(ids.jules, { tab: "all", sort: "best", limit: 50, now: NOW });

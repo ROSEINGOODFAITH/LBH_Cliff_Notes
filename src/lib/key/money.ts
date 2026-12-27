@@ -4,7 +4,7 @@
  */
 import { KEY_CONFIG } from "./config";
 
-export type SaleSource = "shopify" | "ulta_receipt" | "adjustment" | "instore_video";
+export type SaleSource = "shopify" | "ulta_receipt" | "adjustment" | "instore_video" | "ad_rights";
 
 /** Round half away from zero to whole cents. */
 export function roundCents(n: number): number {
