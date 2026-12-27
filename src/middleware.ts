@@ -27,6 +27,8 @@ const isPublicRoute = createRouteMatcher([
   "/r/(.*)",
   "/key/details",
   "/api/key/resolve(.*)",
+  // The daily audience-check run: no Clerk session, the route checks a Bearer token (KEY_AUDIENCE_TOKEN).
+  "/api/key/audience-checks(.*)",
 ]);
 
 /**

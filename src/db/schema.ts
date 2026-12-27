@@ -1127,6 +1127,30 @@ export const keyInviteBonuses = pgTable(
   }),
 );
 
+/**
+ * Audience check (Dec 26 2026): one rating per creator handle from the daily Claude screening for
+ * comment pods, posted to /api/key/audience-checks. Keyed by platform + normalized handle (lowercase,
+ * no @; see normalizeHandle in src/lib/key/audience.ts), not by applicant, so outreach prospects can be
+ * rated too. The Waitlist looks it up by the applicant's TikTok handle.
+ */
+export const keyAudienceChecks = pgTable(
+  "key_audience_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    platform: text("platform").notNull().default("tiktok"),
+    handle: text("handle").notNull(),
+    rating: text("rating").notNull(), // green (Real) | yellow (Mixed) | red (Likely pod) | unknown (Couldn't check)
+    reason: text("reason").notNull(), // short, e.g. "6 of 10 commenters UGC"
+    details: jsonb("details"), // free-form: videosChecked, commentersSampled, ugcCommenterShare, repeatCommenters, notes
+    source: text("source"), // outreach | applicant
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    platformHandleUnique: uniqueIndex("key_audience_checks_platform_handle_unique").on(t.platform, t.handle),
+  }),
+);
+
 /* ------------------------------------------------------------ THE LOUNGE */
 
 /** A feed post. member_id null = Laurel Bath House (kind lbh) or the system (kind system). */
