@@ -119,7 +119,7 @@ export function inStoreDoorCount(): number {
 
 /** The one line that says what the week's money also buys. */
 export function inStoreAdNote(offer = inStoreOffer()): string {
-  return offer.coversAds ? `The ${inStoreBonusLabel(offer.bonusCents)} also covers us sharing your video on social and running it as an ad.` : "";
+  return offer.coversAds ? `The ${inStoreBonusLabel(offer.bonusCents)} also covers us sharing your video on social and running it as an ad for ${KEY_CONFIG.adRights.months} months.` : "";
 }
 
 /** The fine print, one short line each. Shown behind a tap, never on the face of a screen. */
