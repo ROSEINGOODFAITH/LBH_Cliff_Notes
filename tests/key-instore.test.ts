@@ -147,7 +147,7 @@ test("this week only (David, Dec 27 2026): $250 and ad use until Sunday midnight
   assert.deepEqual(during, { bonusCents: 25_000, coversAds: true });
   const fine = inStoreFinePrint(undefined, during).join(" ");
   assert.match(fine, /\$250 per approved video/);
-  assert.match(fine, /The \$250 also covers us sharing your video on social and running it as an ad\./);
+  assert.match(fine, /The \$250 also covers us sharing your video on social and running it as an ad for 12 months\./);
   assert.doesNotMatch(fine, /Social only|\$200/);
   const after = inStoreOffer(new Date("2027-01-04T00:00:00-08:00"), false);
   assert.deepEqual(after, { bonusCents: 20_000, coversAds: false });
