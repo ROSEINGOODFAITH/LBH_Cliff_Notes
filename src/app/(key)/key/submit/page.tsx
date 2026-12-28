@@ -13,7 +13,7 @@ import { PostField } from "./post-field";
 import { InStoreVideo, type InStoreView } from "./instore-video";
 import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
-import { inStoreBonusLabel } from "@/lib/key/instore";
+import { inStoreAdNote, inStoreBonusLabel } from "@/lib/key/instore";
 import { memberInStore } from "@/lib/key/instore-service";
 import Link from "next/link";
 import { KeyIconDefs } from "@/components/key/key-icons";
@@ -112,6 +112,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           postHasLink={anyLocked}
           view={inStoreView}
           bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
+          adNote={inStoreAdNote()}
           approveDays={KEY_CONFIG.inStoreVideo.approveWithinDays}
           icon={<IconDisc name="camera" />}
           findStore={<FindYourStore />}

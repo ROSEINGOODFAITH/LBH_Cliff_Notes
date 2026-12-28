@@ -23,7 +23,7 @@ const small = { fontSize: 13, lineHeight: "18px", color: "#3a342d" } as const;
  * sent it shows where the request stands. `icon`, `findStore` and `finePrint`
  * are rendered on the server and passed in.
  */
-export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, approveDays, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; view: InStoreView; bonus: string; approveDays: number; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
+export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adNote, approveDays, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; view: InStoreView; bonus: string; adNote: string; approveDays: number; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
   const [state, action, pending] = useActionState<InStoreFormState | null, FormData>(requestInStoreVideoAction, null);
   const [on, setOn] = useState(false);
   const [query, setQuery] = useState("");
@@ -64,7 +64,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, app
           <span id="instore-label" style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>
             Filmed inside Ulta
           </span>
-          <span style={small}>{bonus} per approved video. Only approved videos are paid.</span>
+          <span style={small}>{bonus} per approved video. Only approved videos are paid.{adNote && ` ${adNote}`}</span>
         </div>
         <button
           type="button"

@@ -168,7 +168,7 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
               {[
                 { ...CALLOUTS.sale, stamp: false },
                 { ...CALLOUTS.pot, stamp: false },
-                { ...CALLOUTS.video, stamp: false },
+                { ...CALLOUTS.video, big: f.videoBonus, stamp: false },
                 { ...CALLOUTS.bigWin, stamp: true },
               ].map((b) => (
                 <li key={b.big} className="flex flex-col items-center" style={{ gap: 2 }}>

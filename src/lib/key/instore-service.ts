@@ -21,7 +21,7 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyInstoreVideos, keyMembers, keyPosts } from "@/db/schema";
 import { AD_RIGHTS_SOURCE } from "./ad-rights";
 import { KEY_CONFIG } from "./config";
-import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLabel, inStoreBonusLedgerRow, judgeInStoreRequest, type InStoreRefusal } from "./instore";
+import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLabel, inStoreBonusLedgerRow, inStoreOffer, judgeInStoreRequest, type InStoreRefusal } from "./instore";
 import { isPending } from "./money";
 import { ultaDoorLabel } from "./ulta-doors";
 import { handleOf, n, type KeyMember } from "./service";
@@ -43,7 +43,7 @@ export async function requestInStoreVideo(member: KeyMember, postId: string | nu
   if (!verdict.ok) return refuse(verdict.reason);
   const inserted = await db
     .insert(keyInstoreVideos)
-    .values({ memberId: member.id, postId: post!.id, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: KEY_CONFIG.inStoreVideo.bonusCents })
+    .values({ memberId: member.id, postId: post!.id, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: inStoreOffer().bonusCents })
     .onConflictDoNothing()
     .returning({ id: keyInstoreVideos.id });
   // Lost a race with a second tap: the other request is the one that counts.

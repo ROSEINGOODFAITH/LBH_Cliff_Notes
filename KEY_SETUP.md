@@ -366,6 +366,9 @@ card — it does not send a push, text or email. Run it from **Back Room → The
 - **Back Room → Receipts** shows what each receipt will earn (to review) or did earn
   (approved). **Payouts** splits the batch into link sales, Ulta receipts and bonuses.
 
+**This week only (Dec 27 2026 to Jan 3 2027, Sunday midnight Pacific): $250**, and the $250 also
+covers running the video as an ad. It goes back to $200 by itself (`inStoreVideo.week` in config).
+
 **In-store video bonus: $200, one per creator** (`inStoreVideo` in config; your terms from
 Nov 2026: filmed inside an Ulta that carries Laurel Bath House, 8 seconds or longer, you
 approve within 3 days, paid within 3 days of posting once approved, social use only, nothing

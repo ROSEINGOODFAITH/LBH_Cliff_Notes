@@ -96,8 +96,19 @@ export function inStoreBonusLedgerRow(args: { memberId: string; postId: string |
   };
 }
 
-/** "$200" */
-export function inStoreBonusLabel(cents: number = KEY_CONFIG.inStoreVideo.bonusCents): string {
+/**
+ * What an in-store video sent in right now earns: the week's amount until it
+ * ends, then the usual one. The tests turn the week off (KEY_INSTORE_WEEK=off
+ * in the test script) so the standing terms can be checked on any date.
+ */
+export function inStoreOffer(now: Date = new Date(), weekOff: boolean = process.env.KEY_INSTORE_WEEK === "off"): { bonusCents: number; coversAds: boolean } {
+  const c = KEY_CONFIG.inStoreVideo;
+  const isWeek = !weekOff && now.getTime() < Date.parse(c.week.endsAt);
+  return isWeek ? { bonusCents: c.week.bonusCents, coversAds: true } : { bonusCents: c.bonusCents, coversAds: false };
+}
+
+/** "$200" ("$250" during the week in config) */
+export function inStoreBonusLabel(cents: number = inStoreOffer().bonusCents): string {
   return formatMoney(cents, { whole: true });
 }
 
@@ -106,16 +117,21 @@ export function inStoreDoorCount(): number {
   return ULTA_DOORS.length;
 }
 
+/** The one line that says what the week's money also buys. */
+export function inStoreAdNote(offer = inStoreOffer()): string {
+  return offer.coversAds ? `The ${inStoreBonusLabel(offer.bonusCents)} also covers us sharing your video on social and running it as an ad.` : "";
+}
+
 /** The fine print, one short line each. Shown behind a tap, never on the face of a screen. */
-export function inStoreFinePrint(c: typeof KEY_CONFIG.inStoreVideo = KEY_CONFIG.inStoreVideo): string[] {
+export function inStoreFinePrint(c: typeof KEY_CONFIG.inStoreVideo = KEY_CONFIG.inStoreVideo, offer = inStoreOffer()): string[] {
   return [
-    `${inStoreBonusLabel(c.bonusCents)} per approved video. Only approved videos are paid.`,
+    `${inStoreBonusLabel(offer.bonusCents)} per approved video. Only approved videos are paid.`,
     `One paid video per creator.`,
     `Filmed inside ${c.selectStores}.`,
     `${c.minSeconds} seconds or longer.`,
     `We approve or decline it within ${c.approveWithinDays} days.`,
     `Paid within ${c.payDaysAfterRequest} days of posting, once approved.`,
-    `We may share it on social. Social only.`,
+    offer.coversAds ? inStoreAdNote(offer) : `We may share it on social. Social only.`,
     `Nothing is required. Post only if you want to.`,
   ];
 }
