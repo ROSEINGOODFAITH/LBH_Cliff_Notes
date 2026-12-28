@@ -359,6 +359,13 @@ export const KEY_CONFIG = {
   inStoreVideo: {
     /** The bonus for the one paid video. */
     bonusCents: 20_000,
+    /**
+     * DAVID'S DECISION (Dec 27 2026): this week only, videos SENT IN before
+     * `endsAt` earn this instead, and the money also covers running the video
+     * as an ad. Every screen reads it through inStoreOffer() in instore.ts and
+     * goes back to bonusCents by itself. A request keeps the amount it was sent at.
+     */
+    week: { bonusCents: 25_000, endsAt: "2027-01-04T00:00:00-08:00" },
     /** Paid videos per creator, ever. Enforced on the server and in the database. */
     maxPerCreator: 1,
     /** Stated rule: the video is at least this long. Checked by eye when approving. */
@@ -474,6 +481,7 @@ export const KEY_CONFIG = {
     callouts: {
       sale: { big: "15%", small: "of every sale generated" },
       pot: { big: "Top 5", small: "split the bonus pot" },
+      /** The amount on screen is read live from the in-store bonus (pathFigures), so a one-week change shows here too. */
       video: { big: "$200", small: "per in-store Ulta video" },
       bigWin: { big: "1–3%", small: "of future company sale" },
     },

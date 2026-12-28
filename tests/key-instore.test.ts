@@ -7,7 +7,7 @@ import { keyAttributedOrders, keyInstoreVideos } from "../src/db/schema";
 import { KEY_CONFIG } from "../src/lib/key/config";
 import { rankSellers } from "../src/lib/key/bonus";
 import { isPending, payableNow, summarizeEarnings } from "../src/lib/key/money";
-import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLedgerRow, inStoreDoorCount, inStoreFinePrint, inStoreHoldStart, judgeInStoreRequest } from "../src/lib/key/instore";
+import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLedgerRow, inStoreDoorCount, inStoreFinePrint, inStoreHoldStart, inStoreOffer, judgeInStoreRequest } from "../src/lib/key/instore";
 import { ULTA_DOORS } from "../src/lib/key/ulta-doors";
 
 const DAY = 86_400_000;
@@ -140,4 +140,16 @@ test("it is a bonus, not a sale: Bottles Sold, rank and the pot do not move", ()
   // A creator whose only row is the bonus is not on the board at all.
   const onlyBonus = { ...inStoreBonusLedgerRow({ memberId: "newbie", postId: null, bonusCents: 20_000, requestedAt: now, reviewedBy: "david", reviewedAt: now }), paid: false };
   assert.equal(rankSellers(board([...sales, onlyBonus])).some((r) => r.memberId === "newbie"), false);
+});
+
+test("this week only (David, Dec 27 2026): $250 and ad use until Sunday midnight Pacific, then $200 again by itself", () => {
+  const during = inStoreOffer(new Date("2027-01-03T23:59:00-08:00"), false);
+  assert.deepEqual(during, { bonusCents: 25_000, coversAds: true });
+  const fine = inStoreFinePrint(undefined, during).join(" ");
+  assert.match(fine, /\$250 per approved video/);
+  assert.match(fine, /The \$250 also covers us sharing your video on social and running it as an ad\./);
+  assert.doesNotMatch(fine, /Social only|\$200/);
+  const after = inStoreOffer(new Date("2027-01-04T00:00:00-08:00"), false);
+  assert.deepEqual(after, { bonusCents: 20_000, coversAds: false });
+  assert.match(inStoreFinePrint(undefined, after).join(" "), /\$200 per approved video.*Social only/);
 });
