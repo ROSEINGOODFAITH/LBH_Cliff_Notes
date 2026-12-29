@@ -76,6 +76,9 @@ export async function InStoreQueue() {
                     <a href={`${KEY_VIDEO_PREFIX}${v.videoPath}?download=1`}>Download</a>
                   </span>
                 )}
+                {v.status === "approved" && v.adTermsAcceptedAt && (tiktokUrl || igUrl) ? (
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>They posted it: send them a partnership ad request.</span>
+                ) : null}
                 {v.adTermsAcceptedAt ? (
                   <span className="a-mute" style={{ fontSize: 12 }}>
                     Ad terms agreed {day(v.adTermsAcceptedAt)} · {v.adTermsVersion ?? "no version"} · ads for {KEY_CONFIG.adRights.months} months

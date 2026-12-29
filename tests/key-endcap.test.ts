@@ -160,6 +160,9 @@ test("during the week the ad terms are required, and they say what David asked f
   // A link OR a file is enough; neither is refused.
   assert.equal(judgeInStoreRequest({ existing: [], postHasLink: false, hasVideoFile: true, storeNum: door }).ok, true);
   assert.deepEqual(judgeInStoreRequest({ existing: [], postHasLink: false, hasVideoFile: false, storeNum: door }), { ok: false, reason: "no_post_link" });
+  // Endcap week: the file is required even when they posted.
+  assert.deepEqual(judgeInStoreRequest({ existing: [], postHasLink: true, hasVideoFile: false, storeNum: door, needsVideoFile: true }), { ok: false, reason: "no_video_file" });
+  assert.equal(judgeInStoreRequest({ existing: [], postHasLink: true, hasVideoFile: true, storeNum: door, needsVideoFile: true, needsTerms: true, acceptedTerms: true }).ok, true);
 
   const terms = inStoreAdTerms("15%", offer).join(" ");
   for (const must of ["run it as paid ads for 12 months", "The $250 is the full payment for that.", "you also earn 15% on every sale from your ad", "on top of the $250", "You made this video yourself", "everyone in it said yes", "#ad", "No Ulta staff or other shoppers in frame"]) assert.ok(terms.includes(must), must);

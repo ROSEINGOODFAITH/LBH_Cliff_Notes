@@ -51,6 +51,10 @@ export default async function EndcapsPage() {
 
         <EndcapFinder />
 
+        <p role="note" style={{ margin: 0, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
+          <b>No endcap near you?</b> Film at any Ulta that carries us, next to our shelf. Same {inStoreBonusLabel(offer.bonusCents)} per approved video. Pick your store when you send it.
+        </p>
+
         <Link href="/key/submit#instore" className="k-pill" style={{ marginTop: 6 }}>
           Send your video
         </Link>

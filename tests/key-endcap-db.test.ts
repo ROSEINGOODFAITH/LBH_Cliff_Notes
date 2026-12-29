@@ -126,9 +126,9 @@ test("in-store video during the week: ad terms enforced on the server, saved wit
   const post = await svc.getOrCreateDraftPost(m);
   const store = "33"; // an endcap store
 
-  // No link and no file.
+  // No file: during the week the video file is required, a post link alone is not enough.
   const none = await instore.requestInStoreVideo(m, { postId: post.id, storeNum: store, acceptedTerms: true, now: WEEK });
-  assert.equal(none.reason, "no_post_link");
+  assert.equal(none.reason, "no_video_file");
   // A file path that is not theirs.
   const notMine = await instore.requestInStoreVideo(m, { postId: post.id, storeNum: store, videoPath: "key-instore/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/video-x.mp4", acceptedTerms: true, now: WEEK });
   assert.equal(notMine.ok, false);

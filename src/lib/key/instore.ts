@@ -22,13 +22,14 @@ export function isLiveInStore(status: string): boolean {
   return status === "requested" || status === "approved";
 }
 
-export type InStoreRefusal = "already_paid" | "already_waiting" | "no_post_link" | "no_store" | "unknown_store" | "no_terms";
+export type InStoreRefusal = "already_paid" | "already_waiting" | "no_post_link" | "no_video_file" | "no_store" | "unknown_store" | "no_terms";
 
 /** Plain messages a creator sees when a request is refused. */
 export const IN_STORE_REFUSAL: Record<InStoreRefusal, string> = {
   already_paid: "You already have your in-store video bonus. It's one per creator.",
   already_waiting: "Your in-store video is already with us. We'll get back to you.",
   no_post_link: "Paste your post link or upload your video first.",
+  no_video_file: "Upload your video file first. We need the file to run it as an ad.",
   no_store: "Pick your Ulta from the list.",
   unknown_store: "That store isn't on the list. Pick a Laurel Bath House Ulta store.",
   no_terms: "Tick the box to agree to the ad terms first.",
@@ -45,9 +46,10 @@ export const IN_STORE_REFUSAL: Record<InStoreRefusal, string> = {
  *    terms box. `needsTerms` comes from inStoreOffer().coversAds on the server,
  *    never from the form.
  */
-export function judgeInStoreRequest(args: { existing: Array<{ status: string }>; postHasLink: boolean; hasVideoFile?: boolean; storeNum: string | null | undefined; needsTerms?: boolean; acceptedTerms?: boolean }): { ok: true; door: UltaDoor } | { ok: false; reason: InStoreRefusal } {
+export function judgeInStoreRequest(args: { existing: Array<{ status: string }>; postHasLink: boolean; hasVideoFile?: boolean; storeNum: string | null | undefined; needsTerms?: boolean; acceptedTerms?: boolean; needsVideoFile?: boolean }): { ok: true; door: UltaDoor } | { ok: false; reason: InStoreRefusal } {
   if (args.existing.some((e) => e.status === "approved")) return { ok: false, reason: "already_paid" };
   if (args.existing.some((e) => e.status === "requested")) return { ok: false, reason: "already_waiting" };
+  if (args.needsVideoFile && !args.hasVideoFile) return { ok: false, reason: "no_video_file" };
   if (!args.postHasLink && !args.hasVideoFile) return { ok: false, reason: "no_post_link" };
   if (!(args.storeNum ?? "").trim()) return { ok: false, reason: "no_store" };
   const door = ultaDoor(args.storeNum);

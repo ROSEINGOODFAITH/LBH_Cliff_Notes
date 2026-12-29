@@ -52,7 +52,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
   const [upload, setUpload] = useState<{ pct: number } | null>(null);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const hasVideo = postHasLink || Boolean(video);
+  const hasVideo = week ? Boolean(video) : postHasLink || Boolean(video);
   const ready = Boolean(picked) && hasVideo && (!week || agreed) && !upload;
 
   async function onFile(file: File | undefined) {
@@ -228,7 +228,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
           )}
           <div className="flex flex-col" style={{ gap: 6 }}>
             <span className="k-cap k-label">Your video</span>
-            {postHasLink && <span style={small}>Your post link is in. You can add the video file too.</span>}
+            {postHasLink && <span style={small}>{week ? "Your post link is in. Now upload the video file too. If we approve it, we'll also send you a partnership ad request." : "Your post link is in. You can add the video file too."}</span>}
             {video ? (
               <div className="flex items-center justify-between" style={{ gap: 10, minHeight: 52, padding: "6px 8px 6px 14px", borderRadius: 14, background: "#f5f1ea" }}>
                 <span style={{ ...small, fontWeight: 600, overflowWrap: "anywhere" }}>✓ {video.name}</span>
@@ -245,11 +245,11 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
               </div>
             ) : (
               <label className="flex items-center justify-center" style={{ minHeight: 52, padding: "8px 14px", border: "1px dashed #8a6420", borderRadius: 14, background: "#f5f1ea", fontSize: 15, fontWeight: 600, color: "#1a1714", cursor: upload ? "progress" : "pointer" }}>
-                {upload ? `Uploading… ${upload.pct}%` : postHasLink ? "Add the video file (optional)" : "Upload your video"}
+                {upload ? `Uploading… ${upload.pct}%` : postHasLink && !week ? "Add the video file (optional)" : "Upload your video"}
                 <input ref={fileRef} type="file" accept={ACCEPT} className="k-sr" disabled={Boolean(upload)} onChange={(e) => void onFile(e.target.files?.[0])} />
               </label>
             )}
-            {!postHasLink && !video && <span style={small}>Or paste your post link above. .mp4 or .mov, up to 200 MB.</span>}
+            {!video && <span style={small}>{week ? (postHasLink ? ".mp4 or .mov, up to 200 MB." : ".mp4 or .mov, up to 200 MB. Posted it already? Add your post link above too, and if we approve it we'll send you a partnership ad request.") : postHasLink ? null : "Or paste your post link above. .mp4 or .mov, up to 200 MB."}</span>}
             {uploadErr && (
               <span role="alert" style={{ fontSize: 13, color: "#9a3412" }}>
                 {uploadErr}
@@ -278,7 +278,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
           <button type="submit" className="k-pill" disabled={pending || !ready}>
             {pending ? "Sending…" : upload ? "Uploading…" : "Send for approval"}
           </button>
-          {!pending && !ready && !upload && <span style={{ ...small, color: "#4f4840" }}>{!picked ? "Pick your store." : !hasVideo ? "Add your post link or video." : week && !agreed ? "Tick the box to agree." : ""}</span>}
+          {!pending && !ready && !upload && <span style={{ ...small, color: "#4f4840" }}>{!picked ? "Pick your store." : !hasVideo ? (week ? "Upload your video file." : "Add your post link or video.") : week && !agreed ? "Tick the box to agree." : ""}</span>}
           {state && !state.ok && (
             <span role="alert" style={{ fontSize: 13, color: "#9a3412" }}>
               {state.message}

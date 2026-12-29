@@ -144,7 +144,10 @@ export default async function PassPage({ params, searchParams }: { params: Promi
         <h1 className="k-ser" style={{ ...light, fontSize: 52, lineHeight: "52px" }}>
           You&apos;re <span className="k-it">in.</span>
         </h1>
-        <p style={{ margin: 0, fontSize: 16, lineHeight: "23px", ...light }}>We&apos;re on endcaps in {ENDCAP_DOORS.length} Ulta stores. Film one, get paid.</p>
+        <p style={{ margin: 0, fontSize: 18, lineHeight: "25px", fontWeight: 600, ...light }}>We&apos;re on endcaps in {ENDCAP_DOORS.length} Ulta stores.</p>
+        <p style={{ margin: 0, fontSize: 16, lineHeight: "23px", ...light }}>
+          We pay <b>{inStoreBonusLabel(offer.bonusCents)} per approved video</b> of you next to our endcap, filmed inside the store.
+        </p>
       </div>
       {offer.coversAds && (
         <div className="flex flex-col" style={{ gap: 6 }}>
@@ -153,9 +156,11 @@ export default async function PassPage({ params, searchParams }: { params: Promi
         </div>
       )}
       <ul className="flex flex-col" style={{ margin: 0, padding: 14, listStyle: "none", gap: 8, borderRadius: 18, background: "rgba(11,10,9,.55)" }}>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>{inStoreBonusLabel(offer.bonusCents)} per approved video.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>1. Find an endcap store near you.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>2. Film a short video next to the endcap.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. Upload it here. Approved = {inStoreBonusLabel(offer.bonusCents)}.</li>
+        <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No endcap near you? Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)}.</li>
         {offer.coversAds && <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>{inStoreAdLinkLine(rate)}</li>}
-        <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No waiting. No forms. Just sign in.</li>
       </ul>
       <div className="flex flex-col" style={{ gap: 8, marginTop: "auto" }}>
         <Link href={signIn} className="k-pill">
