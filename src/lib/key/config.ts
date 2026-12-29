@@ -357,11 +357,11 @@ export const KEY_CONFIG = {
    * pays automatically; it goes out with the normal payout batch.
    */
   inStoreVideo: {
-    /** The bonus per paid video. */
-    bonusCents: 20_000,
+    /** The bonus per paid video. DAVID'S DECISION (Dec 29 2026): stays $250 after the endcap week (was $200). */
+    bonusCents: 25_000,
     /**
      * DAVID'S DECISION (Dec 27 2026): this week only, videos SENT IN before
-     * `endsAt` earn this instead, and the money also covers running the video
+     * `endsAt` earn this (the same $250 as after, since Dec 29), and the money also covers running the video
      * as an ad. Every screen reads it through inStoreOffer() in instore.ts and
      * goes back to bonusCents by itself. A request keeps the amount it was sent at.
      */
@@ -371,7 +371,7 @@ export const KEY_CONFIG = {
        * THE ONE END DATE for the endcap week (Ulta endcaps in 76 stores from Dec 27 2026):
        * the countdown, the $250, the ad terms, the fast-pass links (they stop working
        * `endcap.passGraceDays` after this) and the faster payout all read it. Change it
-       * here and everything moves with it. After it, the normal $200 terms come back.
+       * here and everything moves with it. After it, the normal terms come back (still $250).
        */
       endsAt: "2027-01-04T00:00:00-08:00",
       /** DAVID'S DECISION (Dec 28 2026): during the week, approved or declined within 24 hours… */
@@ -522,7 +522,7 @@ export const KEY_CONFIG = {
       sale: { big: "15%", small: "of every sale generated" },
       pot: { big: "Top 5", small: "split the bonus pot" },
       /** The amount on screen is read live from the in-store bonus (pathFigures), so a one-week change shows here too. */
-      video: { big: "$200", small: "per in-store Ulta video" },
+      video: { big: "$250", small: "per in-store Ulta video" },
       bigWin: { big: "1–3%", small: "of future company sale" },
     },
     /** Laurel Bath House's Meta pixel. The apply page sends a page view, and "Lead" once per application sent. No email or handle. */

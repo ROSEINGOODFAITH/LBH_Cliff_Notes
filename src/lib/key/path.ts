@@ -35,7 +35,7 @@ export interface PathFigures {
   linkRate: string;
   /** "25%": paid on an approved Ulta receipt. */
   ultaRate: string;
-  /** "$200": the in-store video bonus. */
+  /** "$250": the in-store video bonus. */
   videoBonus: string;
   /** How many top sellers split the pot. */
   topN: number;

@@ -466,15 +466,15 @@ test("the path: what each stop shows for a new member, at 2 of 3, at 3 of 3, and
 
 test("the path: the three lines, and every figure from config", () => {
   const f = pathFigures();
-  assert.deepEqual(f, { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: GOAL });
+  assert.deepEqual(f, { linkRate: "15%", ultaRate: "25%", videoBonus: "$250", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: GOAL });
   assert.equal(f.unlockBottles, 3);
   assert.equal(f.linkRate, `${KEY_CONFIG.commissionRate * 100}%`);
   const c = pathCopy();
   assert.deepEqual(c.scent, { title: "Pick your scent.", sub: "We send a 50ml bottle." });
   assert.deepEqual(c.box, { title: "Sell 3 bottles.", sub: "Your VIP Ulta box unlocks." });
-  assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $200." });
+  assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $250." });
   // David: "make sure it's clear that only approved videos will be paid out".
-  assert.equal(c.videoRule, "$200 per video, paid once it's filmed and approved. Only approved videos are paid.");
+  assert.equal(c.videoRule, "$250 per video, paid once it's filmed and approved. Only approved videos are paid.");
   // The same sentence as the first line of the in-store fine print on Submit and The details, word for word.
   assert.equal(c.videoRule, inStoreFinePrint()[0]);
   assert.equal(f.videoBonus, inStoreBonusLabel());
@@ -482,7 +482,7 @@ test("the path: the three lines, and every figure from config", () => {
   assert.equal(c.boxDetail, "5 traveler sprays + 1 stick fragrance. On the House.");
 });
 
-test("the path is worded from config on every screen: no typed-in unlock count (3, or the old 5), $200, 25% or top 10", () => {
+test("the path is worded from config on every screen: no typed-in unlock count (3, or the old 5), $250, 25% or top 10", () => {
   const files = [
     "src/components/key/path-parts.tsx",
     "src/components/key/path-strip.tsx",
@@ -500,7 +500,7 @@ test("the path is worded from config on every screen: no typed-in unlock count (
       .readFileSync(path.join(ROOT, f), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
-    assert.doesNotMatch(src, /\$200|\b25%|\b15%|top 10\b|Top 10\b/, `${f} types in a figure that config has`);
+    assert.doesNotMatch(src, /\$250|\b25%|\b15%|top 10\b|Top 10\b/, `${f} types in a figure that config has`);
     assert.doesNotMatch(src, new RegExp(`\\b(${GOAL}|5) bottles?\\b|\\bof (${GOAL}|5)\\b`), `${f} types in the unlock count`);
   }
 });

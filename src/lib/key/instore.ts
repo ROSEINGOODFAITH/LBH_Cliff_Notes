@@ -248,7 +248,7 @@ export function inStoreReceivedLine(offer: Pick<InStoreOffer, "answerWithin" | "
   return `We answer ${offer.answerWithin}. ${paid}`;
 }
 
-/** "$200" ("$250" during the week in config) */
+/** "$250" */
 export function inStoreBonusLabel(cents: number = inStoreOffer().bonusCents): string {
   return formatMoney(cents, { whole: true });
 }
