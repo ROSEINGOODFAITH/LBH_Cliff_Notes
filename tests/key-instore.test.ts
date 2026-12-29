@@ -14,15 +14,15 @@ const DAY = 86_400_000;
 const now = new Date("2026-12-10T18:00:00Z");
 const door = ULTA_DOORS[0].num;
 
-test("the in-store video bonus is $200, up to 5 per creator, 8 seconds or longer (David's terms)", () => {
+test("the in-store video bonus is $250, up to 5 per creator, 8 seconds or longer (David's terms)", () => {
   const c = KEY_CONFIG.inStoreVideo;
-  assert.equal(c.bonusCents, 20_000);
+  assert.equal(c.bonusCents, 25_000);
   assert.equal(c.maxPerCreator, 5);
   assert.equal(c.minSeconds, 8);
   assert.equal(c.approveWithinDays, 3);
   assert.equal(c.payDaysAfterRequest, 3);
   const fine = inStoreFinePrint().join(" ");
-  for (const must of ["$200 per video, paid once it's filmed and approved. Only approved videos are paid.", "Up to 5 paid videos per creator", "8 seconds or longer", "approve or decline it within 3 days", "Social only", "Nothing is required", "a Laurel Bath House Ulta store"]) assert.ok(fine.includes(must), must);
+  for (const must of ["$250 per video, paid once it's filmed and approved. Only approved videos are paid.", "Up to 5 paid videos per creator", "8 seconds or longer", "approve or decline it within 3 days", "Social only", "Nothing is required", "a Laurel Bath House Ulta store"]) assert.ok(fine.includes(must), must);
   assert.equal(inStoreDoorCount(), ULTA_DOORS.length); // the store count is read from the list, never typed in
 });
 
@@ -145,12 +145,12 @@ const board = (rows: Row[]) => {
 };
 const mine = (rows: Row[]) => rows.filter((r) => r.memberId === "jules");
 
-test("approve adds exactly $200, pending, to that creator's earnings", () => {
+test("approve adds exactly $250, pending, to that creator's earnings", () => {
   const before = summarizeEarnings(mine(sales), now);
   const bonus = inStoreBonusLedgerRow({ videoId: "v1", memberId: "jules", postId: "p1", bonusCents: KEY_CONFIG.inStoreVideo.bonusCents, requestedAt: new Date(now.getTime() - 2 * 3_600_000), reviewedBy: "david", reviewedAt: now });
   const after = summarizeEarnings(mine([...sales, { ...bonus, paid: false }]), now);
-  assert.equal(after.totalCents - before.totalCents, 20_000);
-  assert.equal(after.pendingCents - before.pendingCents, 20_000); // shown as pending
+  assert.equal(after.totalCents - before.totalCents, 25_000);
+  assert.equal(after.pendingCents - before.pendingCents, 25_000); // shown as pending
   assert.equal(after.payableCents, before.payableCents); // nothing new is payable yet
   assert.equal(after.paidCents, before.paidCents); // and nothing is paid by approving
   // Other creators are untouched.
@@ -197,7 +197,7 @@ test("it is a bonus, not a sale: Bottles Sold, rank and the pot do not move", ()
   assert.equal(rankSellers(board([...sales, onlyBonus])).some((r) => r.memberId === "newbie"), false);
 });
 
-test("this week only (David, Dec 27 2026): $250 and ad use until Sunday midnight Pacific, then $200 again by itself", () => {
+test("this week only (David, Dec 27 2026): ad use and fast pay until Sunday midnight Pacific; the $250 stays after (Dec 29)", () => {
   const during = inStoreOffer(new Date("2027-01-03T23:59:00-08:00"), false);
   assert.deepEqual(during, { bonusCents: 25_000, coversAds: true, answerWithin: "within 24 hours", payDaysAfterApproval: 1 });
   const fine = inStoreFinePrint(undefined, during).join(" ");
@@ -205,6 +205,6 @@ test("this week only (David, Dec 27 2026): $250 and ad use until Sunday midnight
   assert.match(fine, /The \$250 also covers us sharing your video on social and running it as an ad for 12 months\./);
   assert.doesNotMatch(fine, /Social only|\$200/);
   const after = inStoreOffer(new Date("2027-01-04T00:00:00-08:00"), false);
-  assert.deepEqual(after, { bonusCents: 20_000, coversAds: false, answerWithin: "within 3 days", payDaysAfterApproval: null });
-  assert.match(inStoreFinePrint(undefined, after).join(" "), /\$200 per video.*Social only/);
+  assert.deepEqual(after, { bonusCents: 25_000, coversAds: false, answerWithin: "within 3 days", payDaysAfterApproval: null });
+  assert.match(inStoreFinePrint(undefined, after).join(" "), /\$250 per video.*Social only/);
 });

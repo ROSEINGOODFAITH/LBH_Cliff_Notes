@@ -1,7 +1,7 @@
 /**
  * David's five picks (Dec 2026), the pure parts:
  *   1. creator-facing money shows exact cents ("$31.59"), never rounded to whole dollars;
- *      marketing figures ("$50", "$200", "$39", "15%") stay as they are;
+ *      marketing figures ("$50", "$250", "$39", "15%") stay as they are;
  *   2. the pot is worded as "5% of every sale", never "every bottle sold adds 5%";
  *   3. held sales: the creator sees a count only ("1 sale being reviewed"), never an amount;
  *   4. emails read the member's own link rate instead of a typed "15%";
@@ -38,7 +38,7 @@ test("1 · money a creator earned shows exact cents: $31.59, not $32", () => {
   // The whole-dollar format still exists for marketing figures, which stay whole.
   assert.equal(formatMoney(3_159, { whole: true }), "$32");
   assert.equal(inviteBonusLabel(), "$50", "the invite bonus is a marketing figure: whole dollars");
-  assert.equal(inStoreBonusLabel(), "$200", "the in-store video bonus is a marketing figure: whole dollars");
+  assert.equal(inStoreBonusLabel(), "$250", "the in-store video bonus is a marketing figure: whole dollars");
 });
 
 test("1 · no creator screen rounds earnings, the pot or the pot estimate to whole dollars", () => {

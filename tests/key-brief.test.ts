@@ -31,7 +31,7 @@ test("the first brief renders every section, with eight hooks", () => {
 test("scents and the video bonus come from config, not typed in", () => {
   const b = rendered();
   assert.equal(b.basics.items[1], "Any of this month's scents: Cannoli, E-Mochi, Not Vanilla, Pulse.");
-  assert.equal(b.paid.items[1], "Filmed inside an Ulta store, it can also qualify for the $200 in-store video bonus (approved videos only).");
+  assert.equal(b.paid.items[1], "Filmed inside an Ulta store, it can also qualify for the $250 in-store video bonus (approved videos only).");
   // A different month and bonus flow straight through.
   const other = renderBrief(FIRST_BRIEF, { scents: ["Rocket Man", "Contact Sports"], videoBonus: "$150" });
   assert.match(other.basics.items[1], /: Rocket Man, Contact Sports\.$/);

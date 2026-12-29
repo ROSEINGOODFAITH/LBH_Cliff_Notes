@@ -165,7 +165,7 @@ test("in-store video during the week: ad terms enforced on the server, saved wit
   assert.equal(isPending(bonus.orderedAt, new Date(at.getTime() + DAY)), false);
 });
 
-test("after the week: no terms box needed, the $200 standing terms, nothing extra saved", { skip }, async () => {
+test("after the week: no terms box needed, the $250 standing terms, nothing extra saved", { skip }, async () => {
   await db.insert(s.keyWaitlist).values({ email: "ola@example.com", name: null, tiktokHandle: "ola", igHandle: null, why: null });
   await enter(tokenFor("ola@example.com"), user("c_ola", "ola@example.com"));
   const m = (await svc.getMemberByClerkId("c_ola"))!;
@@ -174,7 +174,7 @@ test("after the week: no terms box needed, the $200 standing terms, nothing extr
   const ok = await instore.requestInStoreVideo(m, { postId: post.id, storeNum: "151", videoPath: `key-instore/${m.id}/video-Zz.mov`, acceptedTerms: false, now: later });
   assert.equal(ok.ok, true, ok.message);
   const [row] = await db.select().from(s.keyInstoreVideos).where(eq(s.keyInstoreVideos.memberId, m.id));
-  assert.equal(row.bonusCents, 20_000);
+  assert.equal(row.bonusCents, 25_000);
   assert.equal(row.adTerms, null);
   assert.equal(row.payDaysAfterApproval, null);
 });

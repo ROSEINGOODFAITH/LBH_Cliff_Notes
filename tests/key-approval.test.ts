@@ -89,7 +89,7 @@ test("approval email: benefits first, the link once in the text and once in the 
   assert.match(m.html, new RegExp(`<a href="${LINK.replace(/[.]/g, "\\.")}"[^>]*>Open your Key</a>`));
 
   // Every figure comes from config (pathFigures); the two that arrive with the Ulta work fall back to David's approved terms.
-  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$200", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: KEY_CONFIG.path.vipBoxUnlockBottles });
+  assert.deepEqual(approvalEmailFigures(), { linkRate: "15%", ultaRate: "25%", videoBonus: "$250", topN: KEY_CONFIG.quarterlyBonus.topN, potRate: "5%", unlockBottles: KEY_CONFIG.path.vipBoxUnlockBottles });
   assert.equal(KEY_CONFIG.quarterlyBonus.topN, 5, "David's decision (Dec 2026): the top 5 split the pot");
   assert.equal(KEY_CONFIG.path.vipBoxUnlockBottles, 3, "David's decision (Dec 9 2026): 3 bottles unlock the VIP Ulta box (was 5)");
   assert.equal(approvalEmailBenefits().length, 6);
@@ -102,7 +102,7 @@ test("approval email: benefits first, the link once in the text and once in the 
       "Get paid on every bottle you sell: 15% through your link, 25% on Ulta receipts.",
       "Pick your scent, on the House: we send a 50ml bottle.",
       `Sell ${UNLOCK} bottles: your VIP Ulta box unlocks.`,
-      "$200 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
+      "$250 per approved video filmed inside a Laurel Bath House Ulta store. Only approved videos are paid.",
       `The pot: Laurel Bath House adds 5% of every sale, and every quarter the top ${KEY_CONFIG.quarterlyBonus.topN} sellers split it.`,
       // The Big Win is not live (Dec 8 2026): its line carries the stamp, word for word, between the name and the sentence.
       "The Big Win",
@@ -117,17 +117,17 @@ test("approval email: benefits first, the link once in the text and once in the 
     }
     assert.ok(body.indexOf("Open your Key") > at, "the benefits come before the button");
 
-    // The only figures: 15%, 25%, the pot's 5%, $200, "3 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
+    // The only figures: 15%, 25%, the pot's 5%, $250, "3 bottles" and "top 5". No other % or $ anywhere, and no gift box wording.
     assert.deepEqual(body.match(/\d+(?:\.\d+)?\s?%/g), ["15%", "25%", "5%"]);
     assert.equal(count(body, "%"), 3);
     // Plus, while it is on, the invite bonus amount in its one highlighted line (David, Dec 8 2026).
-    assert.deepEqual(body.match(/\$\s?[\d,]+/g), ["$200", "$50"]);
+    assert.deepEqual(body.match(/\$\s?[\d,]+/g), ["$250", "$50"]);
     assert.equal(count(body, "$"), 2);
     assert.equal(count(body, `${UNLOCK} bottles`), 1);
     assert.equal(count(body, `top ${KEY_CONFIG.quarterlyBonus.topN} sellers`), 1);
     assert.doesNotMatch(body, /gift box|Traveler/i, "the gift box is now the VIP Ulta box, unlocked by selling");
     // The video bonus never appears without the rule that only approved videos are paid.
-    assert.match(body, /\$200 per approved video/);
+    assert.match(body, /\$250 per approved video/);
     assert.match(body, /Only approved videos are paid\./);
     // Nothing promised: the sale stays an "if", there is a Terms line, and no outcome words.
     assert.match(body, /if Laurel Bath House is ever sold, in whole or in part,/);
