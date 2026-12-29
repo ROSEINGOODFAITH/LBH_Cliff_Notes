@@ -218,7 +218,7 @@ test("upload content type: an iPhone .MOV with no type still uploads as a video"
 test("routes: the endcap page's 'any Ulta' and 'Send your video' links open the in-store step", () => {
   const page = readFileSync("src/app/(key)/key/endcaps/page.tsx", "utf8");
   assert.ok(!page.includes('href="/key/submit#instore"'));
-  assert.equal(page.split('href="/key/submit?instore=1#instore"').length - 1, 2);
+  assert.equal(page.split('href="/key/submit?instore=1#instore"').length - 1, 3);
 });
 
 test("upload tokens: signed-in members only, only their own folder, only video/*", () => {
