@@ -1,105 +1,93 @@
-import Link from "next/link";
 import { BackLink, Cap, KeyShell } from "@/components/key/key-ui";
 import { Countdown } from "@/components/key/countdown";
+import { DealHero, FilmGuide, HookIdeas } from "@/components/key/endcap-visuals";
+import { InStoreFinePrint } from "@/components/key/gift-key-points";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
-import { ULTA_DOORS } from "@/lib/key/ulta-doors";
-import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, inStorePerVideoLine, inStoreUsedLine, weekEndsLabel } from "@/lib/key/instore";
+import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
+import { IN_STORE_AGREE_LABEL, inStoreAdTerms, inStoreBonusLabel, inStoreDealChips, inStoreOffer, inStoreUsedLine } from "@/lib/key/instore";
 import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
+import { currentPost, getOrCreateDraftPost } from "@/lib/key/service";
 import { requireKeyMember } from "@/lib/key/session";
-import { EndcapFinder } from "./finder";
+import { EndcapWizard, type WizardDeal } from "./wizard";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Endcaps (Dec 28 2026): which Ulta stores have the Laurel Bath House endcap this week, a
- * countdown to the end of the week (KEY_CONFIG.inStoreVideo.week.endsAt), and a straight path
- * to sending the video in. Linked from Home, the in-store video step and the fast pass.
+ * Endcaps (Dec 28 2026): the whole in-store video path on ONE screen. Up top, the deal as a
+ * picture (the price, the time left, three steps); "What to film" and "Hook ideas" behind a tap;
+ * then the three-step wizard (pick your store → add your video → agree and send) and its
+ * "Got it" screen. Home, the fast pass and Submit all land here; /key/submit?store=N and
+ * /key/submit?instore=1 redirect here (?store=N opens with that store picked, ?any=1 on Any Ulta).
+ * After the week (KEY_CONFIG.inStoreVideo.week.endsAt) the same screen sends at the normal terms.
  */
-export default async function EndcapsPage() {
+export default async function EndcapsPage({ searchParams }: { searchParams: Promise<{ store?: string; any?: string }> }) {
   const { member } = await requireKeyMember();
+  const sp = await searchParams;
   const now = new Date();
   const offer = inStoreOffer(now);
   const week = offer.coversAds;
-  const [lounge, inStore] = await Promise.all([loungeUnread(member), memberInStore(member.id, now).catch(() => null)]);
-  /** Up to 5 paid in-store videos per creator: say how many are used, and stop asking once all are. */
+  const [lounge, inStore, post] = await Promise.all([
+    loungeUnread(member),
+    memberInStore(member.id, now).catch(() => null),
+    // The post a link-only video hangs on (the same one Submit shows). Never fatal: a file needs no post.
+    currentPost(member.id)
+      .then((p) => p ?? getOrCreateDraftPost(member))
+      .catch(() => null),
+  ]);
   const used = inStore?.used ?? 0;
-  const full = inStore ? !inStore.canSend : false;
+  const max = inStore?.max ?? KEY_CONFIG.inStoreVideo.maxPerCreator;
   const approved = inStore?.approved ?? 0;
   const waiting = inStore?.waiting ?? 0;
+  const linkRate = memberLinkRateLabel(member);
+  const bonus = inStoreBonusLabel(offer.bonusCents);
+  // Their post link, already pasted on Submit, is filled in for them (unless an in-store video already rides on that post).
+  const postLink = post ? (post.tiktokLocked ? post.tiktokUrl : post.igLocked ? post.igUrl : null) : null;
+  const initialLink = postLink && inStore?.live?.postId !== post?.id ? postLink : null;
+  const deal: WizardDeal | null = week ? { chips: inStoreDealChips(linkRate), terms: inStoreAdTerms(linkRate, offer), agreeLabel: IN_STORE_AGREE_LABEL } : null;
   return (
     <KeyShell active="/key" loungeNew={lounge.count}>
-      <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
+      <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 14 }}>
         <div className="flex items-center justify-between">
           <BackLink href="/key" label="Back to Home" />
-          <Cap className="k-mute">Endcaps · {ENDCAP_DOORS.length} stores</Cap>
+          <Cap className="k-mute">{week ? `Endcap week · ${ENDCAP_DOORS.length} stores` : "In-store video"}</Cap>
         </div>
         <h1 className="k-ser" style={{ fontSize: 42, lineHeight: "44px" }}>
-          Find an <span className="k-it">endcap.</span>
+          Film at <span className="k-it">Ulta.</span>
         </h1>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
-          We&apos;re in {ULTA_DOORS.length} Ulta stores, but only {ENDCAP_DOORS.length} of them have our endcap. These are the endcap stores.{" "}
-          <Link href="/key/submit?instore=1#instore" className="k-u" style={{ fontWeight: 600, color: "#1a1714" }}>
-            No endcap near you? Pick any Ulta →
-          </Link>
-        </p>
+
+        <DealHero bonus={bonus} max={max} countdown={week ? <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} compact dark /> : undefined} linkLine={week ? `+${linkRate} on every sale from your ad` : undefined} />
+
+        <div className="flex flex-col" style={{ gap: 8 }}>
+          <FilmGuide />
+          <HookIdeas />
+        </div>
 
         {used > 0 && (
-          <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#1a1714" }}>
-            {[approved ? `${approved} approved` : "", waiting ? `${waiting} with us` : ""].filter(Boolean).join(" · ")}. {inStoreUsedLine(used)}.{full ? " That's all of them." : ""}
+          <p role="status" className="flex items-center" style={{ margin: 0, gap: 8, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#1a1714" }}>
+            {[approved ? `${approved} approved` : "", waiting ? `${waiting} with us` : ""].filter(Boolean).join(" · ")}. {inStoreUsedLine(used)}.
+          </p>
+        )}
+        {inStore?.lastDeclined?.declineReason && (
+          <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
+            <b>Last one wasn&apos;t approved, so not paid.</b> {inStore.lastDeclined.declineReason} You can send another.
           </p>
         )}
 
-        {week ? (
-          <section aria-label="Time left" className="flex flex-col" style={{ gap: 10, padding: "14px 16px", borderRadius: 20, background: "#0b0a09", color: "#f2e8d5" }}>
-            <Cap gold>Ends in</Cap>
-            <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} dark />
-            <span style={{ fontSize: 12, color: "#b3a998" }}>Last day: {weekEndsLabel()}</span>
-            <span style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600 }}>{inStorePerVideoLine(offer.bonusCents)}</span>
-            <span style={{ fontSize: 13, lineHeight: "19px", color: "#e6dccb" }}>{inStoreAdLinkLine(memberLinkRateLabel(member))}</span>
-          </section>
-        ) : (
-          <p style={{ margin: 0, fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>The endcap week is over. In-store videos are {inStoreBonusLabel(offer.bonusCents)} now.</p>
-        )}
+        <EndcapWizard
+          memberId={member.id}
+          postId={post?.id ?? null}
+          initialLink={initialLink}
+          initialStoreNum={typeof sp.store === "string" ? sp.store.slice(0, 10) : null}
+          startAny={sp.any === "1"}
+          week={week}
+          deal={deal}
+          used={used}
+          max={max}
+          bonus={bonus}
+        />
 
-        <div className="flex flex-col" style={{ gap: 6, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea" }}>
-          <span className="k-cap k-label">What to film</span>
-          <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600 }}>You, talking about Laurel Bath House, inside the store. Three must-haves:</span>
-          <ol style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
-            {ENDCAP_MUST_HAVES.map((t) => (
-              <li key={t} style={{ fontSize: 14, lineHeight: "20px" }}>
-                {t}
-              </li>
-            ))}
-          </ol>
-          <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, marginTop: 4, color: "#1a1714" }}>Hook ideas</span>
-          <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
-            {ENDCAP_HOOKS.map((h) => (
-              <li key={h} style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
-                &ldquo;{h}&rdquo;
-              </li>
-            ))}
-          </ul>
-          <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>Or use any hook you think grabs people. The rest is up to you.</span>
-        </div>
-
-        <p role="note" className="flex items-center" style={{ margin: 0, gap: 8, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#3a342d" }}>
-          <span aria-hidden="true">☎</span> Call the store before you go. Some endcaps go up late.
-        </p>
-
-        <EndcapFinder />
-
-        <p role="note" style={{ margin: 0, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
-          <b>No endcap near you, but open to an Ulta video?</b> Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)} per approved video.
-        </p>
-        <Link href="/key/submit?instore=1#instore" className="k-plain k-u flex items-center justify-center" style={{ minHeight: 44, fontSize: 14, fontWeight: 600, color: "#1a1714" }}>
-          No endcap near me. Pick any Ulta →
-        </Link>
-
-        <Link href="/key/submit?instore=1#instore" className="k-pill" style={{ marginTop: 6 }}>
-          {full ? "See your in-store videos" : used > 0 ? "Send another video" : "Send your video"}
-        </Link>
+        <InStoreFinePrint label="The rules" />
       </main>
     </KeyShell>
   );

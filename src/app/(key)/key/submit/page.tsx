@@ -10,12 +10,11 @@ import type { AdCheck } from "@/lib/key/adapters";
 import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
-import { InStoreVideo, type InStoreView, type InStoreWeek } from "./instore-video";
-import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
-import { inStoreAdLinkLine, inStoreAdNote, inStoreAdTerms, inStoreBonusLabel, inStoreOffer, inStorePayLine, inStorePerVideoLine, inStoreUsedLine, weekEndsLabel } from "@/lib/key/instore";
-import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
+import { inStoreBonusLabel, inStoreOffer, inStoreUsedLine } from "@/lib/key/instore";
+import { memberInStore } from "@/lib/key/instore-service";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { KeyIconDefs } from "@/components/key/key-icons";
 import { memberRates } from "@/lib/key/rates";
 import { PostTracker } from "./tracker";
@@ -35,30 +34,15 @@ function StepNo({ n, dark }: { n: number; dark?: boolean }) {
 export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string; store?: string; instore?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
+  // Old links into the in-store step (the finder's "Film here", "Pick any Ulta") now open the endcap page, same store picked.
+  if (typeof sp.store === "string" && sp.store.trim()) redirect(`/key/endcaps?store=${encodeURIComponent(sp.store.trim().slice(0, 10))}`);
+  if (sp.instore === "1") redirect("/key/endcaps?any=1");
   const post = (await memberPostByNumber(member.id, sp.post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
   const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
   const declineReason = inStore.lastDeclined?.declineReason ?? null;
-  const spots = { used: inStore.used, max: inStore.max };
-  const inStoreView: InStoreView = inStore.live
-    ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason, money: inStore.money, ...spots }
-    : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason, money: null, ...spots };
+  const inStoreView = { status: inStore.live ? (inStore.live.status === "approved" ? "approved" : "requested") : inStore.lastDeclined ? "declined" : "none", used: inStore.used, max: inStore.max } as const;
   const word = member.vanity ?? "";
-  /** The endcap week (until KEY_CONFIG.inStoreVideo.week.endsAt): countdown, ad terms, your link on the ads, faster payout. */
-  const now = new Date();
-  const offer = inStoreOffer(now);
-  const linkRate = memberLinkRateLabel(member);
-  const week: InStoreWeek | null = offer.coversAds
-    ? {
-        endsAt: KEY_CONFIG.inStoreVideo.week.endsAt,
-        serverNow: now.getTime(),
-        endsLabel: weekEndsLabel(),
-        adLinkLine: inStoreAdLinkLine(linkRate),
-        timing: `We approve or decline it ${offer.answerWithin}. ${inStorePayLine(offer)}`,
-        terms: inStoreAdTerms(linkRate, offer),
-      }
-    : null;
-  /** What the waiting request was promised: the week's 24 hours, or the normal days. */
-  const answerWithin = inStore.live?.payDaysAfterApproval != null ? `within ${KEY_CONFIG.inStoreVideo.week.approveWithinHours} hours` : `within ${KEY_CONFIG.inStoreVideo.approveWithinDays} days`;
+  const offer = inStoreOffer(new Date());
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;
   const anyLocked = post.tiktokLocked || post.igLocked;
@@ -124,25 +108,18 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           <PostField key={`ig-${post.id}`} postId={post.id} platform="instagram" label="Instagram / Meta" initialUrl={post.igUrl} initialLocked={post.igLocked} submittedOn={submittedOn} />
         </div>
 
-        <InStoreVideo
-          key={`instore-${post.id}-${inStoreView.status}-${inStore.used}`}
-          postId={post.id}
-          postNumber={post.postNumber}
-          postHasLink={anyLocked}
-          memberId={member.id}
-          initialStore={typeof sp.store === "string" ? sp.store.slice(0, 10) : null}
-          startOpen={sp.instore === "1"}
-          week={week}
-          view={inStoreView}
-          bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
-          perVideo={inStorePerVideoLine(offer.bonusCents)}
-          usedLine={inStoreUsedLine(inStore.used)}
-          adNote={inStoreAdNote()}
-          answerWithin={answerWithin}
-          icon={<IconDisc name="camera" />}
-          findStore={<FindYourStore />}
-          finePrint={<InStoreFinePrint label="The rules" />}
-        />
+        {/* In-store video: one row. The whole path (store, video, send) is the endcap page. */}
+        <Link id="instore" href="/key/endcaps" className="k-plain k-tap flex items-center" style={{ gap: 12, minHeight: 72, padding: "12px 14px", borderRadius: 20, background: "#ece6dc", color: "#1a1714" }}>
+          <IconDisc name="camera" />
+          <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+            <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{inStoreView.used >= inStoreView.max ? "Your in-store videos" : inStoreView.used > 0 ? "Send another in-store video" : "Filmed inside Ulta?"}</span>
+            <span style={{ fontSize: 13, lineHeight: "18px", color: "#3a342d" }}>
+              {inStoreView.used > 0 ? `${inStoreView.status === "approved" ? "Approved" : "Sent for approval"} · ${inStoreUsedLine(inStore.used)}` : `${inStoreBonusLabel(offer.bonusCents)} per approved video`}
+            </span>
+            {declineReason && <span style={{ fontSize: 13, lineHeight: "18px", color: "#9a3412" }}>Last one wasn&apos;t approved. You can send another.</span>}
+          </span>
+          <GuideIcon name="chevron" size={16} plain strokeWidth={2} style={{ color: "#8a6420" }} />
+        </Link>
 
         {anyLocked && (
           <div className="flex" style={{ gap: 14, background: "#ece6dc", borderRadius: 20, padding: 12 }}>
@@ -186,7 +163,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           </ol>
         )}
 
-        <PostTracker draft={!anyLocked && post.status === "draft"} stats={stats} receiptUrl={receiptLink(word, post.postNumber)} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
+        <PostTracker draft={!anyLocked && post.status === "draft"} stats={stats} receiptUrl={receiptLink(word, post.postNumber)} inStore={{ bonus: inStoreBonusLabel(inStore.live?.bonusCents ?? offer.bonusCents), status: inStoreView.status, store: KEY_CONFIG.inStoreVideo.selectStores }} rates={memberRates(member)} />
         <div style={{ fontSize: 12, lineHeight: "17px", color: "#4f4840" }}>Payouts go out after sign-off.</div>
         {!(post.status === "draft" && !anyLocked) && (
           <form action={newPostLinkAction} style={{ marginTop: "auto" }}>

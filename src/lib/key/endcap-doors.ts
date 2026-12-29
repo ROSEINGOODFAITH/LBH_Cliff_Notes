@@ -78,6 +78,13 @@ export const ENDCAP_MUST_HAVES = [
   "Say where it is, like \"it's at Ulta right now.\"",
 ] as const;
 
+/** The same three must-haves as a picture each: an icon, two or three words, one short line. */
+export const ENDCAP_FILM_TILES = [
+  { icon: "shelf", title: "Endcap in frame", line: "Or our shelf." },
+  { icon: "bottle", title: "Smell a bottle", line: "A real moment." },
+  { icon: "quote", title: "Say \"it's at Ulta\"", line: "Say where it is." },
+] as const;
+
 /** Starter hooks for the endcap videos. Creators can use any hook they think grabs. */
 export const ENDCAP_HOOKS = [
   "Run to Ulta before this endcap is gone.",

@@ -216,7 +216,7 @@ export function inStoreAdLinkLine(linkRate: string): string {
 export function inStoreAdTerms(linkRate: string, offer: Pick<InStoreOffer, "bonusCents"> = inStoreOffer(), months: number = KEY_CONFIG.adRights.months): string[] {
   const price = inStoreBonusLabel(offer.bonusCents);
   return [
-    `You let Laurel Bath House post this video on social and run it as paid ads for ${months} months.`,
+    `Once your video is approved, you let Laurel Bath House post it on social and run it as paid ads for ${months} months. Nothing runs before it's approved.`,
     `The ${price} is the full payment for that.`,
     `${inStoreAdLinkLine(linkRate)} That's on top of the ${price}.`,
     "We can trim it, resize it, and add captions, music or our logo. We won't change what you say or use AI to change your face or voice.",
@@ -224,6 +224,28 @@ export function inStoreAdTerms(linkRate: string, offer: Pick<InStoreOffer, "bonu
     "You made this video yourself, and everyone in it said yes to it being an ad.",
     ...IN_STORE_RULES,
   ];
+}
+
+/** The box a creator ticks during the week: ads only run once the video is approved. */
+export const IN_STORE_AGREE_LABEL = "I agree. Once it's approved, Laurel Bath House can run my video as an ad.";
+
+/**
+ * The deal at a glance: four short chips shown above "Read the full deal". They only point at
+ * the full terms (inStoreAdTerms), which stay the text that is shown in full and saved with the request.
+ */
+export function inStoreDealChips(linkRate: string, months: number = KEY_CONFIG.adRights.months): Array<{ icon: "day" | "link" | "heart" | "label"; text: string }> {
+  return [
+    { icon: "day", text: `${months} months of ads, after approval` },
+    { icon: "link", text: `+${linkRate} on sales from your ad` },
+    { icon: "heart", text: "You keep ownership" },
+    { icon: "label", text: "Tag #ad. No staff or shoppers" },
+  ];
+}
+
+/** After a video is sent in: "We answer within 24 hours. Paid 1 day after approval." (week) or the normal timing. */
+export function inStoreReceivedLine(offer: Pick<InStoreOffer, "answerWithin" | "payDaysAfterApproval"> = inStoreOffer(), c: typeof KEY_CONFIG.inStoreVideo = KEY_CONFIG.inStoreVideo): string {
+  const paid = offer.payDaysAfterApproval != null ? `Paid ${days(offer.payDaysAfterApproval)} after approval.` : `Paid within ${c.payDaysAfterRequest} days of sending it in, once approved.`;
+  return `We answer ${offer.answerWithin}. ${paid}`;
 }
 
 /** "$200" ("$250" during the week in config) */

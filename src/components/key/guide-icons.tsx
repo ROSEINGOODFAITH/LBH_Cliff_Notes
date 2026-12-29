@@ -169,6 +169,21 @@ const PATHS = {
       <path d="M12 6.5V20" />
     </>
   ),
+  /** Arrow up out of a tray: upload / send it in. */
+  upload: (
+    <>
+      <path d="M12 15.5V4.5M7.5 8.8 12 4.3l4.5 4.5" />
+      <path d="M4.5 14.5v3.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3.5" />
+    </>
+  ),
+  /** Fragrance bottle with a spray of scent. */
+  bottle: (
+    <>
+      <rect x="6" y="10" width="9" height="10.5" rx="2" />
+      <path d="M8.8 10V7.2h3.4V10M9.6 7.2V5.2h1.8" />
+      <path d="M15.5 4.5l1.2-.6M16 6.6h1.6M15.5 8.6l1.2.6M19.5 3.6l.6-.3M20 6.6h.6M19.5 9.6l.6.3" />
+    </>
+  ),
   check: <path d="m5 12.5 4.5 4.5L19 7" />,
   cross: <path d="M6 6l12 12M18 6 6 18" />,
   chevron: <path d="m9 5 7 7-7 7" />,

@@ -378,8 +378,8 @@ export const KEY_CONFIG = {
       approveWithinHours: 24,
       /** …and paid 1 day after approval (the bonus clears for the next payout batch then). */
       payDaysAfterApproval: 1,
-      /** Saved with every week request, so a later wording change never rewrites an old deal. */
-      termsVersion: "endcap-week-2026-12-v1",
+      /** Saved with every week request, so a later wording change never rewrites an old deal. v2 (Dec 28 2026): ads run only after the video is approved. */
+      termsVersion: "endcap-week-2026-12-v2",
     },
     /**
      * DAVID'S DECISION (Dec 28 2026): paid videos per creator, ever (was 1). Approved + waiting

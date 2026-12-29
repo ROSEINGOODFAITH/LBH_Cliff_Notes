@@ -36,6 +36,11 @@ export class QuarterAlertSendError extends Error {
   }
 }
 
+/** Can an owner email go out, and to whom? Shared by the quarter-end alert and the owner alerts (owner-alerts-service.ts). */
+export function ownerAlertGate(): AlertGate {
+  return gate();
+}
+
 function gate(): AlertGate {
   return alertGate({
     mock: process.env.MOCK === "1",
@@ -50,7 +55,7 @@ function gate(): AlertGate {
 }
 
 /** The app's public address for the Back Room link: KEY_APP_URL, else Vercel's production address, else what the caller knows. */
-function publicOrigin(fallback?: string | null): string | null {
+export function publicOrigin(fallback?: string | null): string | null {
   const fixed = fixedAppUrl();
   if (fixed) return fixed;
   const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();

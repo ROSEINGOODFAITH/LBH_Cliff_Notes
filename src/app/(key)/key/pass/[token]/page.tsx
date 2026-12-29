@@ -1,14 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { SignOutButton } from "@clerk/nextjs";
 import { Cap, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { Countdown } from "@/components/key/countdown";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { maskEmail, passSecret, verifyPass } from "@/lib/key/endcap-pass";
 import { enterWithPass } from "@/lib/key/endcap-pass-service";
-import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
+import { DealHero, FilmTiles, HookIdeas } from "@/components/key/endcap-visuals";
+import { GuideIcon } from "@/components/key/guide-icons";
+import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
 import { ULTA_DOORS } from "@/lib/key/ulta-doors";
-import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
+import { inStoreBonusLabel, inStoreOffer } from "@/lib/key/instore";
+import { alertPassJoined } from "@/lib/key/owner-alerts-service";
 import { rateLabel } from "@/lib/key/rates";
 import { appOrigin, getKeyUser, getMemberForUser } from "@/lib/key/session";
 import { passHandleAction } from "./actions";
@@ -73,7 +77,11 @@ export default async function PassPage({ params, searchParams }: { params: Promi
 
   if (user) {
     const entry = await enterWithPass(token, user, { getMember: getMemberForUser, origin: await appOrigin(), now });
-    if (entry.kind === "in") redirect("/key/endcaps");
+    if (entry.kind === "in") {
+      // First time in: tell the owner, after the response (never in the creator's way).
+      if (entry.joined) after(() => alertPassJoined(entry.member, now));
+      redirect("/key/endcaps");
+    }
     if (entry.kind === "need_handle") {
       return (
         <Shell>
@@ -141,48 +149,18 @@ export default async function PassPage({ params, searchParams }: { params: Promi
   const signUp = `/key/sign-up?redirect_url=${encodeURIComponent(here)}`;
   return (
     <Shell>
-      <div className="flex flex-col" style={{ gap: 8, marginTop: 8 }}>
-        <h1 className="k-ser" style={{ ...light, fontSize: 52, lineHeight: "52px" }}>
-          You&apos;re <span className="k-it">in.</span>
-        </h1>
-        <p style={{ margin: 0, fontSize: 18, lineHeight: "25px", fontWeight: 600, ...light }}>We&apos;re in {ULTA_DOORS.length} Ulta stores. {ENDCAP_DOORS.length} of them have our endcap this week.</p>
-        <p style={{ margin: 0, fontSize: 16, lineHeight: "23px", ...light }}>
-          We pay <b>{inStoreBonusLabel(offer.bonusCents)} per approved video</b> of you next to our endcap (or our shelf), filmed inside the store.
-        </p>
-      </div>
-      {offer.coversAds && (
-        <div className="flex flex-col" style={{ gap: 6 }}>
-          <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} dark />
-          <span style={{ fontSize: 12, color: "#b3a998" }}>Ends {weekEndsLabel()}</span>
-        </div>
-      )}
-      <ul className="flex flex-col" style={{ margin: 0, padding: 14, listStyle: "none", gap: 8, borderRadius: 18, background: "rgba(11,10,9,.55)" }}>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>1. Find your Ulta endcap and film a video next to it.</li>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>2. Send the video in for approval.</li>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. We pay {inStoreBonusLabel(offer.bonusCents)} per video once it&apos;s filmed and approved. Up to {KEY_CONFIG.inStoreVideo.maxPerCreator} per creator.</li>
-        <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No endcap near you, but open to an Ulta video? Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)}.</li>
-        {offer.coversAds && <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>{inStoreAdLinkLine(rate)}</li>}
-      </ul>
-      <div className="flex flex-col" style={{ gap: 6, padding: "12px 14px", borderRadius: 14, background: "rgba(11,10,9,.55)" }}>
-        <span className="k-cap k-label" style={{ color: "#e6c780" }}>What to film</span>
-        <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#f2e8d5" }}>You, talking about Laurel Bath House, inside the store. Three must-haves:</span>
-        <ol style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
-          {ENDCAP_MUST_HAVES.map((t) => (
-            <li key={t} style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>
-              {t}
-            </li>
-          ))}
-        </ol>
-        <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, marginTop: 4, color: "#f2e8d5" }}>Hook ideas</span>
-        <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
-          {ENDCAP_HOOKS.map((h) => (
-            <li key={h} style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>
-              &ldquo;{h}&rdquo;
-            </li>
-          ))}
-        </ul>
-        <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>Or use any hook you think grabs people. The rest is up to you.</span>
-      </div>
+      <h1 className="k-ser" style={{ ...light, fontSize: 52, lineHeight: "52px", marginTop: 8 }}>
+        You&apos;re <span className="k-it">in.</span>
+      </h1>
+      <DealHero bonus={inStoreBonusLabel(offer.bonusCents)} max={KEY_CONFIG.inStoreVideo.maxPerCreator} countdown={offer.coversAds ? <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} compact dark /> : undefined} linkLine={offer.coversAds ? `+${rate} on every sale from your ad` : undefined} />
+      <FilmTiles dark />
+      <HookIdeas dark />
+      <p className="flex items-center" style={{ margin: 0, gap: 10, padding: "10px 14px", borderRadius: 14, background: "rgba(11,10,9,.6)", fontSize: 14, lineHeight: "20px", fontWeight: 600, ...light }}>
+        <GuideIcon name="pin" size={20} />
+        <span>
+          {ENDCAP_DOORS.length} endcap stores. No endcap near you? Any of our {ULTA_DOORS.length} Ultas counts.
+        </span>
+      </p>
       <div className="flex flex-col" style={{ gap: 8, marginTop: "auto" }}>
         <Link href={signIn} className="k-pill">
           Sign in with {maskEmail(check.email)}

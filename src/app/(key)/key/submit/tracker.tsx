@@ -9,8 +9,9 @@ const count = { fontSize: 30, lineHeight: "30px" } as const;
 
 /**
  * Submit → the live tracker for one post. By David's request this screen
- * shows the rates: "You earn 15%" on orders through the link or code, and the
- * Ulta receipts row is the highlighted one ("Ulta bonus · You earn 25%"), with
+ * shows "You earn 15%" on orders through the link or code. The Ulta receipts
+ * row is the highlighted one ("Ulta bonus"); its own rate is no longer printed
+ * here (David, Dec 28 2026: one number on this screen, the link rate), with
  * how fans send a receipt (a button that copies the full public receipt link
  * for this post) and the in-store video bonus right beside it, so both Ulta
  * rewards sit together. Each row shows what it earned once there is something
@@ -34,7 +35,7 @@ export function PostTracker({
   rates?: { link: number; ulta: number };
 }) {
   const c = KEY_CONFIG;
-  const earn = { link: rateLabel(rates?.link ?? c.commissionRate), ulta: rateLabel(rates?.ulta ?? c.ultaReceiptCommissionRate) };
+  const earn = { link: rateLabel(rates?.link ?? c.commissionRate) };
   return (
     <section aria-label={draft ? "What this post earns" : "Live tracker"} className="flex flex-col" style={{ background: "#0b0a09", color: "#f2e8d5", borderRadius: 22, padding: "20px 16px 16px", gap: 14 }}>
       {draft ? (
@@ -98,9 +99,8 @@ export function PostTracker({
                 Ulta bonus
               </span>
             </span>
-            <span className="k-ser k-goldt" style={{ fontSize: 32, lineHeight: "36px" }}>
-              You earn {earn.ulta}
-            </span>
+            {/* David (Dec 28 2026): one rate on this screen, the link rate. The receipt rate itself is unchanged; it just isn't printed here. */}
+            <span style={{ fontSize: 12, color: "#b3a998" }}>When a fan buys at Ulta</span>
           </span>
           <span className="flex flex-col items-end" style={{ gap: 2, flexShrink: 0 }}>
             {!draft && (
@@ -115,13 +115,13 @@ export function PostTracker({
           <span style={{ fontSize: 14, lineHeight: "19px" }}>Fans upload their Ulta receipt on your page.</span>
           <CopyButton text={receiptUrl} label="Copy my receipt link" className="k-pill k-gold k-pill-gold" style={{ height: 48, fontSize: 15 }} />
         </div>
-        <a href="#instore" id="t-instore" className="k-plain flex flex-col" style={{ gap: 6, minHeight: 56, padding: "10px 10px 10px 12px", borderRadius: 14, background: "#0b0a09", color: "#f2e8d5", boxShadow: "inset 0 0 0 1px rgba(195,154,76,.6)" }}>
+        <a href="/key/endcaps" id="t-instore" className="k-plain flex flex-col" style={{ gap: 6, minHeight: 56, padding: "10px 10px 10px 12px", borderRadius: 14, background: "#0b0a09", color: "#f2e8d5", boxShadow: "inset 0 0 0 1px rgba(195,154,76,.6)" }}>
           <span className="flex items-center" style={{ gap: 10 }}>
             <IconCamera label="In-store video" quiet size={22} />
             <span className="flex-1" style={{ minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: "18px" }}>
               Film inside {inStore.store.replace(/ store$/, "")}
             </span>
-            <IconChevron label="Go to the in-store video switch" quiet size={16} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
+            <IconChevron label="Go to the in-store video page" quiet size={16} tone="current" style={{ transform: "rotate(-90deg)", color: "#e6c780" }} />
           </span>
           <span className="flex items-end justify-between" style={{ gap: 10 }}>
             <span style={{ fontSize: 12, lineHeight: "16px", color: "#b3a998", minWidth: 0 }}>{inStore.status === "approved" ? "Approved." : inStore.status === "requested" ? "Sent for approval. Paid only once approved." : "Only approved videos are paid."}</span>

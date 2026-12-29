@@ -33,7 +33,8 @@ const NO_EMAIL: KeyEmailAdapter = { live: false, send: async () => ({ sent: fals
 const NO_CLERK_INVITE: ClerkInviteAdapter = { live: false, create: async () => ({ ok: false, reason: "off", message: "fast pass" }) as never, revoke: async () => false };
 
 export type PassEntry =
-  | { kind: "in"; member: KeyMember }
+  /** `joined`: this visit is the one that made them an active member (the owner alert goes out once, not on every repeat visit). */
+  | { kind: "in"; member: KeyMember; joined?: boolean }
   | { kind: "need_handle"; member: KeyMember }
   | { kind: "mismatch"; passEmail: string }
   | { kind: "unverified" }
@@ -81,7 +82,7 @@ async function finishFor(member: KeyMember): Promise<PassEntry> {
   if (!knowsHandle(member)) return { kind: "need_handle", member };
   const linked = await ensureMemberLink(member);
   await completeOnboarding(member.id, Math.max(member.onboardingStep ?? 0, SCENT_FLOW_DONE_STEP));
-  return { kind: "in", member: { ...linked, status: "active" } };
+  return { kind: "in", member: { ...linked, status: "active" }, joined: true };
 }
 
 export async function enterWithPass(token: string, user: KeyUser, deps: PassDeps): Promise<PassEntry> {

@@ -32,8 +32,8 @@ import { envSet, keyMockMode } from "./adapters/mode";
 import { isPending } from "./money";
 import { memberRates, rateLabel } from "./rates";
 import { ultaDoorLabel } from "./ulta-doors";
-import { fullLink } from "./vanity";
-import { handleOf, n, type KeyMember } from "./service";
+import { getOrCreateDraftPost, handleOf, n, savePostUrl, type KeyMember } from "./service";
+import { fullLink, normalizePostUrl, validatePostUrl } from "./vanity";
 
 export type KeyInstoreVideo = typeof keyInstoreVideos.$inferSelect;
 
@@ -78,7 +78,7 @@ export interface InStoreRequestInput {
  * terms, their version, when they were accepted, the creator's own link (ads point there,
  * so they earn on sales) and the faster payout.
  */
-export async function requestInStoreVideo(member: KeyMember, input: InStoreRequestInput): Promise<{ ok: boolean; message: string; reason?: InStoreRefusal }> {
+export async function requestInStoreVideo(member: KeyMember, input: InStoreRequestInput): Promise<{ ok: boolean; message: string; reason?: InStoreRefusal; store?: string; storeNum?: string }> {
   const refuse = (reason: InStoreRefusal) => ({ ok: false, message: IN_STORE_REFUSAL[reason], reason });
   const now = input.now ?? new Date();
   const { postId, storeNum } = input;
@@ -113,12 +113,33 @@ export async function requestInStoreVideo(member: KeyMember, input: InStoreReque
       .values({ memberId: member.id, postId: post?.id ?? null, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: offer.bonusCents, videoPath, slot, ...week })
       .onConflictDoNothing()
       .returning({ id: keyInstoreVideos.id });
-    if (inserted.length) return { ok: true, message: "Sent for approval. Paid only once Laurel Bath House approves it." };
+    if (inserted.length) return { ok: true, message: "Sent for approval. Paid only once Laurel Bath House approves it.", store: ultaDoorLabel(verdict.door), storeNum: verdict.door.num };
     rows = await db.select({ status: keyInstoreVideos.status, slot: keyInstoreVideos.slot, postId: keyInstoreVideos.postId, videoPath: keyInstoreVideos.videoPath }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
     // The same file went in on the other tap: that one counts.
     if (videoPath && rows.some((e) => isLiveInStore(e.status) && e.videoPath === videoPath)) return refuse("already_waiting");
   }
   return refuse("already_waiting");
+}
+
+/**
+ * The endcap page's "I posted it, paste the link" (instead of, or with, the file): the link is saved
+ * on one of the creator's own posts through the normal post-link path (savePostUrl), and that post
+ * is what the in-store request then points at. Which post: the one they are on when it has no
+ * submitted link yet, or already has this very link; otherwise their open draft (a new post is
+ * made if there is none), so a second in-store video never overwrites an earlier post's link.
+ */
+export async function attachInStorePostLink(member: KeyMember, postId: string | null, rawUrl: string): Promise<{ ok: true; postId: string; url: string } | { ok: false; message: string }> {
+  const raw = rawUrl.trim().slice(0, 500);
+  const platform = validatePostUrl("tiktok", raw) ? "tiktok" : validatePostUrl("instagram", raw) ? "instagram" : null;
+  if (!platform) return { ok: false, message: "That doesn't look like a TikTok or Instagram post link." };
+  const url = normalizePostUrl(raw);
+  const [given] = postId && /^[0-9a-f-]{36}$/i.test(postId) ? await db.select().from(keyPosts).where(and(eq(keyPosts.id, postId), eq(keyPosts.memberId, member.id))).limit(1) : [];
+  const same = (p: typeof given) => Boolean(p && ((p.tiktokLocked && p.tiktokUrl === url) || (p.igLocked && p.igUrl === url)));
+  const free = (p: typeof given) => Boolean(p && !p.tiktokLocked && !p.igLocked);
+  if (same(given)) return { ok: true, postId: given.id, url };
+  const post = free(given) ? given : await getOrCreateDraftPost(member);
+  const saved = await savePostUrl(member.id, post.id, platform, url, true);
+  return saved ? { ok: true, postId: saved.id, url } : { ok: false, message: "We couldn't save that link. Try again." };
 }
 
 export interface MemberInStore {

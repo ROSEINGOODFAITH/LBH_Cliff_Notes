@@ -8,9 +8,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KEY_CONFIG } from "../src/lib/key/config";
-import { ENDCAP_DOORS, ENDCAP_SOURCE, ENDCAP_STORE_NUMS, cityLabel, endcapMissingFromDoors, findEndcapStores, isEndcapStore } from "../src/lib/key/endcap-doors";
+import { ENDCAP_DOORS, ENDCAP_FILM_TILES, ENDCAP_SOURCE, ENDCAP_STORE_NUMS, cityLabel, endcapMissingFromDoors, findEndcapStores, isEndcapStore } from "../src/lib/key/endcap-doors";
 import { isWellFormedPass, maskEmail, parsePassEmails, passCsv, passEmailMatches, passExpiry, passLink, passSecret, passTokenFromPath, signPass, verifyPass } from "../src/lib/key/endcap-pass";
-import { IN_STORE_REFUSAL, IN_STORE_RULES, inStoreAdTerms, inStoreBonusLedgerRow, inStoreFinePrint, inStoreOffer, judgeInStoreRequest, weekEndsLabel } from "../src/lib/key/instore";
+import { IN_STORE_AGREE_LABEL, IN_STORE_REFUSAL, IN_STORE_RULES, inStoreAdTerms, inStoreDealChips, inStoreReceivedLine, inStoreBonusLedgerRow, inStoreFinePrint, inStoreOffer, judgeInStoreRequest, weekEndsLabel } from "../src/lib/key/instore";
 import { checkVideoFile, instoreVideoPath, isInstoreVideoPath, isMemberVideoPath, uploadTokenRules, videoContentType } from "../src/lib/key/instore-upload";
 import { isPending } from "../src/lib/key/money";
 import { timeLeft } from "../src/lib/key/countdown";
@@ -215,10 +215,31 @@ test("upload content type: an iPhone .MOV with no type still uploads as a video"
   assert.equal(videoContentType({ name: "clip.webm", type: "video/webm" }), "video/webm");
 });
 
-test("routes: the endcap page's 'any Ulta' and 'Send your video' links open the in-store step", () => {
+test("routes: one endcap page; old links into Submit's in-store step redirect to it", () => {
   const page = readFileSync("src/app/(key)/key/endcaps/page.tsx", "utf8");
-  assert.ok(!page.includes('href="/key/submit#instore"'));
-  assert.equal(page.split('href="/key/submit?instore=1#instore"').length - 1, 3);
+  // The store finder and the send step are one screen: no hop to Submit, no #instore anchor.
+  assert.ok(!page.includes('href="/key/submit'));
+  assert.ok(page.includes("<EndcapWizard"));
+  const submit = readFileSync("src/app/(key)/key/submit/page.tsx", "utf8");
+  assert.ok(submit.includes("redirect(`/key/endcaps?store=${"));
+  assert.ok(submit.includes('redirect("/key/endcaps?any=1")'));
+  // One rate on Submit: the Ulta receipt rate is not printed there.
+  assert.ok(!readFileSync("src/app/(key)/key/submit/tracker.tsx", "utf8").includes("earn.ulta"));
+});
+
+test("the ad deal says ads run only after approval; the chips point at the full terms", () => {
+  const terms = inStoreAdTerms("15%", inStoreOffer(WEEK, false));
+  assert.ok(terms[0].startsWith("Once your video is approved,"));
+  assert.ok(terms[0].includes("Nothing runs before it's approved."));
+  assert.ok(IN_STORE_AGREE_LABEL.includes("Once it's approved"));
+  assert.equal(KEY_CONFIG.inStoreVideo.week.termsVersion, "endcap-week-2026-12-v2");
+  const chips = inStoreDealChips("15%").map((c) => c.text);
+  assert.equal(chips.length, 4);
+  assert.ok(chips[0].includes("12 months") && chips[0].includes("after approval"));
+  assert.ok(chips[1].includes("+15%"));
+  assert.equal(inStoreReceivedLine(inStoreOffer(WEEK, false)), "We answer within 24 hours. Paid 1 day after approval.");
+  assert.equal(inStoreReceivedLine(inStoreOffer(WEEK, true)), "We answer within 3 days. Paid within 3 days of sending it in, once approved.");
+  assert.equal(ENDCAP_FILM_TILES.length, 3);
 });
 
 test("upload tokens: signed-in members only, only their own folder, only video/*", () => {

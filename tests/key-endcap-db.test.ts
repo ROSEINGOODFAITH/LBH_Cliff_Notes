@@ -79,6 +79,10 @@ test("fast pass, never applied: signed in with that email → approved and activ
   assert.equal(inv.inviterId, null); // a house Key: spends nobody's Keys
   const done = await passSvc.saveHandleAndEnter(m, { handle: "raefilms", platform: "tiktok" });
   assert.equal(done.kind, "in");
+  // The owner alert goes out on the visit that made them active, and never again on a repeat visit.
+  assert.equal(done.kind === "in" && done.joined, true);
+  const repeat = await enter(t, user("c_rae", "rae@example.com"));
+  assert.equal(repeat.kind === "in" && repeat.joined, undefined);
   m = await memberRow("c_rae");
   assert.equal(m.status, "active"); // onboarding skipped
   assert.equal(m.tiktokHandle, "raefilms");
@@ -143,7 +147,7 @@ test("in-store video during the week: ad terms enforced on the server, saved wit
   const [row] = await db.select().from(s.keyInstoreVideos).where(eq(s.keyInstoreVideos.memberId, m.id));
   assert.equal(row.bonusCents, 25_000);
   assert.equal(row.videoPath, mine);
-  assert.equal(row.adTermsVersion, "endcap-week-2026-12-v1");
+  assert.equal(row.adTermsVersion, "endcap-week-2026-12-v2");
   assert.equal(row.adTermsAcceptedAt.getTime(), WEEK.getTime());
   assert.match(row.adTerms, /paid ads for 12 months/);
   assert.match(row.adTerms, /15% on every sale from your ad/);
@@ -262,4 +266,31 @@ test("a video approved before Dec 28 (slot empty, bonus row keyed by member id) 
   const rows = (await instore.listInStoreVideos(WEEK)).filter((r: { v: { memberId: string; status: string } }) => r.v.memberId === c.m.id && r.v.status === "approved");
   assert.equal(rows.length, 2);
   assert.ok(rows.every((r: { money: string | null }) => r.money !== "missing"), "both approved videos find their bonus row");
+});
+
+test("endcap page, link instead of a file: the link is saved on their post and the video goes in; a second link never overwrites the first", { skip }, async () => {
+  const c = await weekMember("lux");
+  const a = await instore.attachInStorePostLink(c.m, c.post.id, "tiktok.com/@lux/video/7300000000000000001");
+  assert.equal(a.ok, true);
+  assert.equal(a.postId, c.post.id); // their open post had no link yet: it is used
+  assert.equal(a.url, "https://tiktok.com/@lux/video/7300000000000000001");
+  const sent = await instore.requestInStoreVideo(c.m, { postId: a.postId, storeNum: "33", acceptedTerms: true, now: WEEK });
+  assert.equal(sent.ok, true, sent.message);
+  assert.equal(sent.storeNum, "33");
+  assert.match(sent.store ?? "", /Ulta #33/);
+  // The same link again: the same post, and the server says that video is already with us.
+  const same = await instore.attachInStorePostLink(c.m, c.post.id, "https://tiktok.com/@lux/video/7300000000000000001");
+  assert.equal(same.ok, true);
+  assert.equal(same.postId, c.post.id);
+  assert.equal((await instore.requestInStoreVideo(c.m, { postId: same.postId, storeNum: "33", acceptedTerms: true, now: WEEK })).reason, "already_waiting");
+  // Another video's link: a new post is made for it; the first post keeps its own link.
+  const b = await instore.attachInStorePostLink(c.m, c.post.id, "https://www.instagram.com/reel/Cabc123/");
+  assert.equal(b.ok, true);
+  assert.notEqual(b.postId, c.post.id);
+  const [first] = await db.select().from(s.keyPosts).where(eq(s.keyPosts.id, c.post.id));
+  assert.equal(first.tiktokUrl, "https://tiktok.com/@lux/video/7300000000000000001");
+  assert.equal((await instore.requestInStoreVideo(c.m, { postId: b.postId, storeNum: "151", acceptedTerms: true, now: WEEK })).ok, true);
+  assert.equal((await instore.memberInStore(c.m.id, WEEK)).used, 2);
+  // Not a post link: refused, nothing saved.
+  assert.deepEqual(await instore.attachInStorePostLink(c.m, c.post.id, "https://example.com/video"), { ok: false, message: "That doesn't look like a TikTok or Instagram post link." });
 });
