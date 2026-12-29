@@ -159,7 +159,7 @@ export default async function PassPage({ params, searchParams }: { params: Promi
       <ul className="flex flex-col" style={{ margin: 0, padding: 14, listStyle: "none", gap: 8, borderRadius: 18, background: "rgba(11,10,9,.55)" }}>
         <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>1. Find your Ulta endcap and film a video next to it.</li>
         <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>2. Send the video in for approval.</li>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. We pay {inStoreBonusLabel(offer.bonusCents)} for every approved video.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. We pay {inStoreBonusLabel(offer.bonusCents)} per video once it&apos;s filmed and approved. Up to {KEY_CONFIG.inStoreVideo.maxPerCreator} per creator.</li>
         <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No endcap near you, but open to an Ulta video? Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)}.</li>
         {offer.coversAds && <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>{inStoreAdLinkLine(rate)}</li>}
       </ul>

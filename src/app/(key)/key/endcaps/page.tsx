@@ -4,7 +4,7 @@ import { Countdown } from "@/components/key/countdown";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
 import { ULTA_DOORS } from "@/lib/key/ulta-doors";
-import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
+import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, inStorePerVideoLine, inStoreUsedLine, weekEndsLabel } from "@/lib/key/instore";
 import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { requireKeyMember } from "@/lib/key/session";
@@ -23,8 +23,11 @@ export default async function EndcapsPage() {
   const offer = inStoreOffer(now);
   const week = offer.coversAds;
   const [lounge, inStore] = await Promise.all([loungeUnread(member), memberInStore(member.id, now).catch(() => null)]);
-  /** One paid in-store video per creator: once theirs is approved (or waiting), say so instead of asking for another. */
-  const live = inStore?.live?.status === "approved" ? "approved" : inStore?.live?.status === "requested" ? "requested" : null;
+  /** Up to 5 paid in-store videos per creator: say how many are used, and stop asking once all are. */
+  const used = inStore?.used ?? 0;
+  const full = inStore ? !inStore.canSend : false;
+  const approved = inStore?.approved ?? 0;
+  const waiting = inStore?.waiting ?? 0;
   return (
     <KeyShell active="/key" loungeNew={lounge.count}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
@@ -42,9 +45,9 @@ export default async function EndcapsPage() {
           </Link>
         </p>
 
-        {live && (
+        {used > 0 && (
           <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#1a1714" }}>
-            {live === "approved" ? `Your in-store video is approved. The ${inStoreBonusLabel(inStore?.live?.bonusCents)} is yours. It's one paid video per creator.` : "Your in-store video is with us. We'll get back to you."}
+            {[approved ? `${approved} approved` : "", waiting ? `${waiting} with us` : ""].filter(Boolean).join(" · ")}. {inStoreUsedLine(used)}.{full ? " That's all of them." : ""}
           </p>
         )}
 
@@ -53,7 +56,7 @@ export default async function EndcapsPage() {
             <Cap gold>Ends in</Cap>
             <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} dark />
             <span style={{ fontSize: 12, color: "#b3a998" }}>Last day: {weekEndsLabel()}</span>
-            <span style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600 }}>{inStoreBonusLabel(offer.bonusCents)} per approved video.</span>
+            <span style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600 }}>{inStorePerVideoLine(offer.bonusCents)}</span>
             <span style={{ fontSize: 13, lineHeight: "19px", color: "#e6dccb" }}>{inStoreAdLinkLine(memberLinkRateLabel(member))}</span>
           </section>
         ) : (
@@ -95,7 +98,7 @@ export default async function EndcapsPage() {
         </Link>
 
         <Link href="/key/submit?instore=1#instore" className="k-pill" style={{ marginTop: 6 }}>
-          {live ? "See your in-store video" : "Send your video"}
+          {full ? "See your in-store videos" : used > 0 ? "Send another video" : "Send your video"}
         </Link>
       </main>
     </KeyShell>

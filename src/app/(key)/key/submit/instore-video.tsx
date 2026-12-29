@@ -22,12 +22,16 @@ export interface InStoreWeek {
 }
 
 export interface InStoreView {
-  /** none = can send one · requested = with LBH · approved = bonus earned · declined = can send another */
+  /** The latest video: none = none sent · requested = with LBH · approved = bonus earned · declined = can send another */
   status: "none" | "requested" | "approved" | "declined";
   store: string | null;
   postNumber: number | null;
+  /** Set when their most recent video was declined (newer than any live one). */
   declineReason: string | null;
   money: "pending" | "ready" | "paid" | null;
+  /** Paid-video spots used (approved + waiting) out of `max` (5). They can send more until used = max. */
+  used: number;
+  max: number;
 }
 
 const card = { background: "#ece6dc", borderRadius: 20, padding: 14 } as const;
@@ -37,11 +41,12 @@ const small = { fontSize: 13, lineHeight: "18px", color: "#3a342d" } as const;
 /**
  * Submit screen: "Filmed inside Ulta". A switch; turned on, the creator picks
  * their store from the list of Ulta stores that carry Laurel Bath House
- * (search by city, state or ZIP) and sends the post in for the bonus. Once
- * sent it shows where the request stands. `icon`, `findStore` and `finePrint`
- * are rendered on the server and passed in.
+ * (search by city, state or ZIP) and sends the video in for the bonus. Up to
+ * `view.max` (5) paid videos per creator: it shows where their latest one
+ * stands and "2 of 5 paid videos used", and keeps the form until all are used.
+ * `icon`, `findStore` and `finePrint` are rendered on the server and passed in.
  */
-export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initialStore, startOpen, week, view, bonus, adNote, answerWithin, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; memberId: string; initialStore?: string | null; startOpen?: boolean; week: InStoreWeek | null; view: InStoreView; bonus: string; adNote: string; answerWithin: string; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
+export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initialStore, startOpen, week, view, bonus, perVideo, usedLine, adNote, answerWithin, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; memberId: string; initialStore?: string | null; startOpen?: boolean; week: InStoreWeek | null; view: InStoreView; bonus: string; perVideo: string; usedLine: string; adNote: string; answerWithin: string; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
   const [state, action, pending] = useActionState<InStoreFormState | null, FormData>(requestInStoreVideoAction, null);
   const start = ultaDoor(initialStore);
   const [on, setOn] = useState(Boolean(start) || Boolean(startOpen));
@@ -88,27 +93,38 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
   const results = useMemo(() => (picked ? [] : searchUltaDoors(query, 6)), [query, picked]);
   const elsewhere = view.postNumber && view.postNumber !== postNumber ? ` · Post ${view.postNumber}` : "";
 
-  if (view.status === "requested" || view.status === "approved") {
-    const approved = view.status === "approved";
+  const live = view.status === "requested" || view.status === "approved";
+  const full = view.used >= view.max;
+  /** Where their latest live video stands, and how many of their paid videos are used. */
+  const latest = live ? (
+    <div className="flex flex-1 flex-col" style={{ gap: 3, minWidth: 0 }}>
+      <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
+        Latest in-store video{elsewhere}
+      </span>
+      <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{view.status === "approved" ? `Approved. ${bonus} is yours.` : "Sent for approval."}</span>
+      <span style={small}>
+        {view.status === "approved"
+          ? view.money === "paid"
+            ? "Paid."
+            : view.money === "ready"
+              ? "Ready. It goes out with your next payout."
+              : "Pending. It goes out with your next payout."
+          : `Paid only once Laurel Bath House approves it. We answer ${answerWithin}.`}
+      </span>
+      {view.store && <span style={{ ...small, color: "#4f4840" }}>{view.store}</span>}
+      <span style={{ ...small, fontWeight: 600 }}>{usedLine}</span>
+    </div>
+  ) : null;
+
+  if (full) {
     return (
       <section id="instore" aria-label="In-store video" className="flex" style={{ ...card, gap: 12, alignItems: "center" }}>
         {icon}
-        <div className="flex flex-1 flex-col" style={{ gap: 3, minWidth: 0 }}>
-          <span className="k-cap k-cap-b" style={{ color: "#8a6420" }}>
-            In-store video{elsewhere}
-          </span>
-          <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{approved ? `Approved. ${bonus} is yours.` : "Sent for approval."}</span>
-          <span style={small}>
-            {approved
-              ? view.money === "paid"
-                ? "Paid."
-                : view.money === "ready"
-                  ? "Ready. It goes out with your next payout."
-                  : "Pending. It goes out with your next payout."
-              : `Paid only once Laurel Bath House approves it. We answer ${answerWithin}.`}
-          </span>
-          {view.store && <span style={{ ...small, color: "#4f4840" }}>{view.store}</span>}
-        </div>
+        {latest ?? (
+          <div className="flex flex-1 flex-col" style={{ gap: 3, minWidth: 0 }}>
+            <span style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>{usedLine}.</span>
+          </div>
+        )}
       </section>
     );
   }
@@ -119,9 +135,9 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
         {icon}
         <div className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
           <span id="instore-label" style={{ fontSize: 16, lineHeight: "21px", fontWeight: 600 }}>
-            Filmed inside Ulta
+            {view.used > 0 ? "Send another video filmed inside Ulta" : "Filmed inside Ulta"}
           </span>
-          <span style={small}>{bonus} per approved video. Only approved videos are paid.{adNote && ` ${adNote}`}</span>
+          <span style={small}>{perVideo}{adNote && ` ${adNote}`}</span>
           {week && <span style={{ ...small, fontWeight: 600 }}>{week.adLinkLine}</span>}
         </div>
         <button
@@ -150,7 +166,9 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
         </div>
       )}
 
-      {view.status === "declined" && (
+      {latest && <div className="flex" style={{ padding: "10px 12px", borderRadius: 12, background: "#f5f1ea" }}>{latest}</div>}
+
+      {view.declineReason && (
         <p role="status" style={{ margin: 0, padding: "10px 12px", borderRadius: 12, background: "#f3e2d8", ...small }}>
           <b>Not approved, so not paid.</b> {view.declineReason} You can send another.
         </p>

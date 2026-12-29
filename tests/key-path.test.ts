@@ -474,7 +474,7 @@ test("the path: the three lines, and every figure from config", () => {
   assert.deepEqual(c.box, { title: "Sell 3 bottles.", sub: "Your VIP Ulta box unlocks." });
   assert.deepEqual(c.video, { title: "Film inside Ulta.", sub: "Get paid $200." });
   // David: "make sure it's clear that only approved videos will be paid out".
-  assert.equal(c.videoRule, "$200 per approved video. Only approved videos are paid.");
+  assert.equal(c.videoRule, "$200 per video, paid once it's filmed and approved. Only approved videos are paid.");
   // The same sentence as the first line of the in-store fine print on Submit and The details, word for word.
   assert.equal(c.videoRule, inStoreFinePrint()[0]);
   assert.equal(f.videoBonus, inStoreBonusLabel());

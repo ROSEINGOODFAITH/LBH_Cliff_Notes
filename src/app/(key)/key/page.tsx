@@ -27,7 +27,7 @@ import { heldSalesLine } from "@/lib/key/leak";
 import { adRightsWaitingOnMember } from "@/lib/key/ad-rights-service";
 import { Countdown } from "@/components/key/countdown";
 import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
-import { inStoreBonusLabel, inStoreOffer } from "@/lib/key/instore";
+import { inStoreBonusLabel, inStoreOffer, inStoreUsedLine } from "@/lib/key/instore";
 import { memberInStore } from "@/lib/key/instore-service";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +41,9 @@ export default async function KeyHome() {
   const now = new Date();
   /** Offers to buy one of their videos as an ad that still need an answer or a file. */
   const adOffers = await adRightsWaitingOnMember(member.id);
-  /** Their one paid in-store video is already approved: the endcap card would ask for a video we can't pay for. */
-  const inStoreDone = inStoreOffer(now).coversAds ? (await memberInStore(member.id, now).catch(() => null))?.live?.status === "approved" : false;
+  /** All their paid in-store videos (5, approved + waiting) are used: the endcap card would ask for a video we can't pay for. */
+  const inStore = inStoreOffer(now).coversAds ? await memberInStore(member.id, now).catch(() => null) : null;
+  const inStoreDone = inStore ? !inStore.canSend : false;
   const q = quarterOf(now);
   const isTrial = member.vip === false && Boolean(member.trialCode);
   const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds, held] = await Promise.all([
@@ -132,7 +133,7 @@ export default async function KeyHome() {
             <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
               <span style={{ fontSize: 15, fontWeight: 600 }}>Endcaps in {ENDCAP_DOORS.length} Ulta stores</span>
               <span style={{ fontSize: 13, color: "#c9bea9" }}>
-                {inStoreBonusLabel()} a video · <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} compact dark />
+                {inStoreBonusLabel()} a video{inStore && inStore.used > 0 ? ` · ${inStoreUsedLine(inStore.used)}` : ""} · <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} compact dark />
               </span>
             </span>
             <span className="k-goldt" style={{ flexShrink: 0, fontSize: 14, fontWeight: 600 }}>

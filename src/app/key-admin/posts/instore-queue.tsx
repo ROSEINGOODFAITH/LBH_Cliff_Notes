@@ -27,12 +27,12 @@ export async function InStoreQueue() {
   if (!rows.length) return null;
   return (
     <section aria-label="In-store videos" className="flex flex-col" style={{ gap: 14 }}>
-      <H2 sub={`${inStoreBonusLabel()} each · one per creator · filmed inside ${c.selectStores} · ${c.minSeconds} seconds or longer · you approve each one`}>
+      <H2 sub={`${inStoreBonusLabel()} each · up to ${c.maxPerCreator} per creator · filmed inside ${c.selectStores} · ${c.minSeconds} seconds or longer · you approve each one`}>
         In-store <span className="k-it">videos</span>
         {waiting.length ? <span className="a-warn" style={{ fontFamily: "Geist, sans-serif", fontSize: 14, marginLeft: 10 }}>{waiting.length} waiting</span> : null}
       </H2>
       <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 12 }}>
-        {[...waiting, ...decided].map(({ v, handle, memberNo, postNumber, tiktokUrl, igUrl, money, payableOn }) => {
+        {[...waiting, ...decided].map(({ v, handle, memberNo, postNumber, tiktokUrl, igUrl, money, payableOn, videoNo, approvedCount }) => {
           const door = ultaDoor(v.storeNum);
           return (
             <li key={v.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", padding: "18px 20px", overflowWrap: "anywhere" }}>
@@ -89,7 +89,7 @@ export async function InStoreQueue() {
               {v.status === "requested" ? (
                 <div className="flex flex-col" style={{ gap: 10, flex: "1 1 300px", minWidth: 0 }}>
                   <span className="a-dim" style={{ fontSize: 12 }}>
-                    Check: filmed inside this store · {c.minSeconds} seconds or longer · their first one{v.adTermsAcceptedAt ? " · endcap or shelf in frame · smells a bottle · says it's at Ulta · tagged #ad · no staff or shoppers in frame" : ""}. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings
+                    Check: filmed inside this store · {c.minSeconds} seconds or longer · video {videoNo ?? "?"} of {c.maxPerCreator} ({approvedCount} approved so far){v.adTermsAcceptedAt ? " · endcap or shelf in frame · smells a bottle · says it's at Ulta · tagged #ad · no staff or shoppers in frame" : ""}. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings
                     {v.payDaysAfterApproval != null ? `, ready to pay ${v.payDaysAfterApproval} day${v.payDaysAfterApproval === 1 ? "" : "s"} after you approve (endcap week: answer within ${c.week.approveWithinHours} hours)` : ""}. Nothing is paid until you sign off a payout batch.
                   </span>
                   <form action={reviewInStoreVideoAction}>

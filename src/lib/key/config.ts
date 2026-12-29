@@ -350,14 +350,14 @@ export const KEY_CONFIG = {
   /* ------------------------------------------------ in-store video bonus */
 
   /**
-   * DAVID'S DECISION (terms he set in Nov 2026): a flat bonus for ONE video per
-   * creator, filmed inside an Ulta store that carries Laurel Bath House. David
+   * DAVID'S DECISION (terms he set in Nov 2026; up to 5 per creator from Dec 28 2026):
+   * a flat bonus per video, filmed inside an Ulta store that carries Laurel Bath House. David
    * approves each one by hand in the Back Room (Posts). It is a bonus, not a
    * sale: no Bottle Sold, no rank, nothing into the quarterly pot. Nothing
    * pays automatically; it goes out with the normal payout batch.
    */
   inStoreVideo: {
-    /** The bonus for the one paid video. */
+    /** The bonus per paid video. */
     bonusCents: 20_000,
     /**
      * DAVID'S DECISION (Dec 27 2026): this week only, videos SENT IN before
@@ -381,8 +381,12 @@ export const KEY_CONFIG = {
       /** Saved with every week request, so a later wording change never rewrites an old deal. */
       termsVersion: "endcap-week-2026-12-v1",
     },
-    /** Paid videos per creator, ever. Enforced on the server and in the database. */
-    maxPerCreator: 1,
+    /**
+     * DAVID'S DECISION (Dec 28 2026): paid videos per creator, ever (was 1). Approved + waiting
+     * count toward it; declined ones don't. Enforced on the server and in the database (one live
+     * video per creator per spot 1..this, migration 0026). Raising it needs no migration.
+     */
+    maxPerCreator: 5,
     /** Stated rule: the video is at least this long. Checked by eye when approving. */
     minSeconds: 8,
     /** Laurel Bath House approves (or declines) within this many days. */
@@ -455,7 +459,7 @@ export const KEY_CONFIG = {
    *   1. Pick your scent. We send a 50ml bottle.
    *   2. Sell 3 bottles. Your VIP Ulta box unlocks.
    *   3. Film inside Ulta. Get paid for each approved video (open from day one).
-   * The video bonus itself (amount, one per creator, minimum length) lives in
+   * The video bonus itself (amount, up to 5 per creator, minimum length) lives in
    * `inStoreVideo` above; the path reads it through pathFigures() in path.ts
    * and the fine print in instore.ts, so the words match Submit exactly.
    */

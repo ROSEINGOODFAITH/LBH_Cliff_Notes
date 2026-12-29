@@ -952,7 +952,7 @@ export const keyAttributedOrders = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     source: text("source").notNull(), // shopify | ulta_receipt | adjustment | instore_video (the $200 bonus: no net, no bottles) | ad_rights (the price of a video: no net, no bottles)
-    externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id> | member id (in-store bonus: one per creator)
+    externalId: text("external_id").notNull(), // shopify order id | receipt id | order:refund:<id> | in-store video id (in-store bonus; older rows: member id)
     shopifyOrderId: text("shopify_order_id"),
     memberId: uuid("member_id")
       .notNull()
@@ -1085,15 +1085,22 @@ export const keyInstoreVideos = pgTable(
     adTermsAcceptedAt: timestamp("ad_terms_accepted_at", { withTimezone: true }),
     adLink: text("ad_link"), // the creator's own link when they sent it in: ads built from this video point here, so sales credit them
     payDaysAfterApproval: integer("pay_days_after_approval"), // week: paid this many days after approval; null = the normal timing
+    // Up to 5 per creator (Dec 28 2026, migration 0026): the spot (1..maxPerCreator) this live video takes; null = from before, counts as 1.
+    slot: integer("slot"),
     declineReason: text("decline_reason"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
-    oneLivePerMember: uniqueIndex("key_instore_videos_one_live_per_member")
-      .on(t.memberId)
+    // One live (waiting or approved) video per creator per spot, so a creator can't go past the limit.
+    liveSlotPerMember: uniqueIndex("key_instore_videos_live_slot_per_member")
+      .on(t.memberId, sql`(coalesce(${t.slot}, 1))`)
       .where(sql`${t.status} in ('requested', 'approved')`),
+    // The same uploaded file can't be sent in twice while live.
+    liveFilePerMember: uniqueIndex("key_instore_videos_live_file_per_member")
+      .on(t.memberId, t.videoPath)
+      .where(sql`${t.status} in ('requested', 'approved') and ${t.videoPath} is not null`),
     statusIdx: index("key_instore_videos_status_idx").on(t.status),
   }),
 );

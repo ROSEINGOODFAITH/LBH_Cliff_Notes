@@ -3,25 +3,30 @@
  *
  * Flow: a creator marks a post "Filmed inside Ulta" and picks the store →
  * the request waits in the Back Room (Posts) → David approves or declines by
- * hand. Approving writes ONE bonus row to the ledger; it is paid through the
+ * hand. Approving writes ONE bonus row per video to the ledger; it is paid through the
  * normal payout batch, which David still signs off. Nothing pays from here.
+ * Up to KEY_CONFIG.inStoreVideo.maxPerCreator (5) paid videos per creator,
+ * counting approved and waiting ones; declined ones free their spot.
  *
  * Neon HTTP has no interactive transactions, so every race-sensitive step is
  * one guarded statement:
- *  - a request is an INSERT … ON CONFLICT DO NOTHING against the partial
- *    unique index (one waiting-or-approved request per creator), so a double
- *    tap creates one row;
+ *  - a request takes the lowest free spot (1..max) with an INSERT … ON CONFLICT
+ *    DO NOTHING against the partial unique index (member, spot) over waiting-or-
+ *    approved rows, so two taps can't take the same spot or go past the limit;
+ *    a lost race retries with the next spot (migration 0026);
  *  - a decision is an UPDATE … WHERE status = 'requested' RETURNING, so two
  *    presses decide it once;
  *  - the bonus row is an INSERT … ON CONFLICT DO NOTHING on the ledger's
- *    unique (source, external_id = member id): one paid video per creator.
+ *    unique (source, external_id = video id): each video is credited once.
+ *    Rows from before Dec 28 2026 are keyed by member id; they stay valid and
+ *    belong to the creator's first approved video (see inStoreBonusFor).
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { keyAttributedOrders, keyInstoreVideos, keyMembers, keyPosts } from "@/db/schema";
 import { AD_RIGHTS_SOURCE } from "./ad-rights";
 import { KEY_CONFIG } from "./config";
-import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreAdTerms, inStoreBonusLabel, inStoreBonusLedgerRow, inStoreOffer, judgeInStoreRequest, type InStoreRefusal } from "./instore";
+import { IN_STORE_REFUSAL, IN_STORE_SOURCE, firstApprovedByMember, inStoreAdTerms, inStoreBonusFor, inStoreBonusLabel, inStoreBonusLedgerRow, inStoreFreeSlot, inStoreOffer, inStoreUsed, isLiveInStore, judgeInStoreRequest, type InStoreRefusal } from "./instore";
 import { isMemberVideoPath } from "./instore-upload";
 import { envSet, keyMockMode } from "./adapters/mode";
 import { isPending } from "./money";
@@ -66,7 +71,8 @@ export interface InStoreRequestInput {
 
 /**
  * Creator: send a video in for the in-store video bonus: their post link and/or the uploaded
- * file. Refused with a plain message when they already have one waiting or approved, when
+ * file. Refused with a plain message when their approved + waiting videos already reach the
+ * limit (5), when the same video is already waiting or approved, when
  * there is neither a submitted link nor a file, when the store is not on the door list, or,
  * during the week, when the ad terms box was not ticked. A week request saves the exact
  * terms, their version, when they were accepted, the creator's own link (ads point there,
@@ -80,10 +86,13 @@ export async function requestInStoreVideo(member: KeyMember, input: InStoreReque
   const videoPath = isMemberVideoPath(input.videoPath, member.id) ? input.videoPath : null;
   if (input.videoPath && !videoPath) return { ok: false, message: "That upload didn't work. Pick the video again." };
   if (videoPath && !(await storedVideoOk(videoPath))) return { ok: false, message: "Your video didn't finish uploading. Pick it again." };
-  const existing = await db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
+  const existing = await db.select({ status: keyInstoreVideos.status, slot: keyInstoreVideos.slot, postId: keyInstoreVideos.postId, videoPath: keyInstoreVideos.videoPath }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
   const offer = inStoreOffer(now);
   const verdict = judgeInStoreRequest({ existing, postHasLink: Boolean(post && (post.tiktokLocked || post.igLocked)), hasVideoFile: Boolean(videoPath), storeNum, needsTerms: offer.coversAds, acceptedTerms: input.acceptedTerms === true });
   if (!verdict.ok) return refuse(verdict.reason);
+  // The same video twice: the same file, or the same post with no file.
+  const live = existing.filter((e) => isLiveInStore(e.status));
+  if (videoPath ? live.some((e) => e.videoPath === videoPath) : live.some((e) => !e.videoPath && post && e.postId === post.id)) return refuse("already_waiting");
   const week = offer.coversAds
     ? {
         adTerms: inStoreAdTerms(memberLinkRateLabel(member), offer).join("\n"),
@@ -93,25 +102,41 @@ export async function requestInStoreVideo(member: KeyMember, input: InStoreReque
         payDaysAfterApproval: offer.payDaysAfterApproval,
       }
     : {};
-  const inserted = await db
-    .insert(keyInstoreVideos)
-    .values({ memberId: member.id, postId: post?.id ?? null, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: offer.bonusCents, videoPath, ...week })
-    .onConflictDoNothing()
-    .returning({ id: keyInstoreVideos.id });
-  // Lost a race with a second tap: the other request is the one that counts.
-  if (!inserted.length) return refuse("already_waiting");
-  return { ok: true, message: "Sent for approval. Paid only once Laurel Bath House approves it." };
+  // Take the lowest free spot. Losing a race (a second tap took it) re-reads and tries the next one;
+  // the unique (member, spot) index means nobody goes past the limit, whatever the timing.
+  let rows = existing;
+  for (let attempt = 0; attempt < KEY_CONFIG.inStoreVideo.maxPerCreator + 1; attempt++) {
+    const slot = inStoreFreeSlot(rows);
+    if (slot == null) return refuse("limit_reached");
+    const inserted = await db
+      .insert(keyInstoreVideos)
+      .values({ memberId: member.id, postId: post?.id ?? null, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: offer.bonusCents, videoPath, slot, ...week })
+      .onConflictDoNothing()
+      .returning({ id: keyInstoreVideos.id });
+    if (inserted.length) return { ok: true, message: "Sent for approval. Paid only once Laurel Bath House approves it." };
+    rows = await db.select({ status: keyInstoreVideos.status, slot: keyInstoreVideos.slot, postId: keyInstoreVideos.postId, videoPath: keyInstoreVideos.videoPath }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
+    // The same file went in on the other tap: that one counts.
+    if (videoPath && rows.some((e) => isLiveInStore(e.status) && e.videoPath === videoPath)) return refuse("already_waiting");
+  }
+  return refuse("already_waiting");
 }
 
 export interface MemberInStore {
-  /** The request that is waiting or approved, if any. */
+  /** The latest waiting request, else the latest approved one, if any. */
   live: KeyInstoreVideo | null;
-  /** The most recent declined request (shown only when nothing is live). */
+  /** The most recent declined request, when it is newer than every live one. */
   lastDeclined: KeyInstoreVideo | null;
-  /** Where the bonus money stands once approved. */
+  /** Where the money for `live` stands once approved. */
   money: "pending" | "ready" | "paid" | null;
   /** Post number the live request belongs to. */
   postNumber: number | null;
+  /** Approved videos, waiting videos, and the two together (the spots used, out of `max`). */
+  approved: number;
+  waiting: number;
+  used: number;
+  max: number;
+  /** They can still send one in (used < max). */
+  canSend: boolean;
 }
 
 /** What the Submit screen shows this creator about their in-store video. */
@@ -122,26 +147,35 @@ export async function memberInStore(memberId: string, now = new Date()): Promise
     .leftJoin(keyPosts, eq(keyInstoreVideos.postId, keyPosts.id))
     .where(eq(keyInstoreVideos.memberId, memberId))
     .orderBy(desc(keyInstoreVideos.createdAt));
-  const liveRow = rows.find((r) => r.v.status === "approved") ?? rows.find((r) => r.v.status === "requested") ?? null;
-  const lastDeclined = liveRow ? null : rows.find((r) => r.v.status === "declined")?.v ?? null;
+  const liveRow = rows.find((r) => r.v.status === "requested") ?? rows.find((r) => r.v.status === "approved") ?? null;
+  // The latest decline, while they haven't sent anything in since it was decided.
+  const lastSent = Math.max(0, ...rows.filter((r) => isLiveInStore(r.v.status)).map((r) => r.v.createdAt.getTime()));
+  const declined = rows.filter((r) => r.v.status === "declined").sort((a, z) => (z.v.reviewedAt ?? z.v.createdAt).getTime() - (a.v.reviewedAt ?? a.v.createdAt).getTime())[0]?.v ?? null;
+  const lastDeclined = declined && (declined.reviewedAt ?? declined.createdAt).getTime() > lastSent ? declined : null;
   let money: MemberInStore["money"] = null;
   if (liveRow?.v.status === "approved") {
-    const [bonus] = await db
-      .select({ payoutId: keyAttributedOrders.payoutId, orderedAt: keyAttributedOrders.orderedAt })
+    const bonuses = await db
+      .select({ externalId: keyAttributedOrders.externalId, payoutId: keyAttributedOrders.payoutId, orderedAt: keyAttributedOrders.orderedAt })
       .from(keyAttributedOrders)
-      .where(and(eq(keyAttributedOrders.source, IN_STORE_SOURCE), eq(keyAttributedOrders.externalId, memberId)))
-      .limit(1);
+      .where(and(eq(keyAttributedOrders.source, IN_STORE_SOURCE), inArray(keyAttributedOrders.externalId, [liveRow.v.id, memberId])));
+    const bonus = inStoreBonusFor(liveRow.v, firstApprovedByMember(rows.map((r) => r.v)).get(memberId), bonuses);
     money = !bonus ? "pending" : bonus.payoutId ? "paid" : isPending(bonus.orderedAt, now) ? "pending" : "ready";
   }
-  return { live: liveRow?.v ?? null, lastDeclined, money, postNumber: liveRow?.postNumber ?? null };
+  const vids = rows.map((r) => r.v);
+  const approved = vids.filter((v) => v.status === "approved").length;
+  const waiting = vids.filter((v) => v.status === "requested").length;
+  const used = inStoreUsed(vids);
+  const max = KEY_CONFIG.inStoreVideo.maxPerCreator;
+  return { live: liveRow?.v ?? null, lastDeclined, money, postNumber: liveRow?.postNumber ?? null, approved, waiting, used, max, canSend: used < max };
 }
 
 /* --------------------------------------------------------------- the admin */
 
 /**
  * Admin decision on a waiting in-store video.
- *  - Approve → the request is marked approved and ONE bonus row is added to
- *    the creator's earnings. It then goes out with the normal payout batch.
+ *  - Approve → the request is marked approved and ONE bonus row (keyed by this
+ *    video's id) is added to the creator's earnings. It then goes out with the
+ *    normal payout batch.
  *  - Decline → the reason is recorded (the creator sees it) and nothing is
  *    added. A reason is required.
  * Pressing twice decides once. Approving an already-approved request only
@@ -169,15 +203,24 @@ export async function reviewInStoreVideo(id: string, approve: boolean, by: strin
     [row] = await db.select().from(keyInstoreVideos).where(eq(keyInstoreVideos.id, id)).limit(1);
     if (!row || row.status !== "approved") return { ok: false, message: "That video was already decided." };
   }
+  // A video approved before Dec 28 2026 is paid by a row keyed by the member id: never add a second one for it.
+  if (!fresh) {
+    const mine = await db.select().from(keyInstoreVideos).where(and(eq(keyInstoreVideos.memberId, row.memberId), eq(keyInstoreVideos.status, "approved")));
+    const legacy = await db
+      .select({ externalId: keyAttributedOrders.externalId })
+      .from(keyAttributedOrders)
+      .where(and(eq(keyAttributedOrders.source, IN_STORE_SOURCE), inArray(keyAttributedOrders.externalId, [row.id, row.memberId])));
+    if (inStoreBonusFor(row, firstApprovedByMember(mine).get(row.memberId), legacy)) return { ok: true, message: `Already approved. The ${inStoreBonusLabel(row.bonusCents)} is in their earnings.` };
+  }
   const inserted = await db
     .insert(keyAttributedOrders)
-    .values(inStoreBonusLedgerRow({ memberId: row.memberId, postId: row.postId, bonusCents: row.bonusCents, requestedAt: row.createdAt, reviewedBy: row.reviewedBy ?? by, reviewedAt: row.reviewedAt ?? now, payDaysAfterApproval: row.payDaysAfterApproval }))
+    .values(inStoreBonusLedgerRow({ videoId: row.id, memberId: row.memberId, postId: row.postId, bonusCents: row.bonusCents, requestedAt: row.createdAt, reviewedBy: row.reviewedBy ?? by, reviewedAt: row.reviewedAt ?? now, payDaysAfterApproval: row.payDaysAfterApproval }))
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
   const label = inStoreBonusLabel(row.bonusCents);
   const when = row.payDaysAfterApproval != null ? `It is ready for a payout batch in ${row.payDaysAfterApproval} day${row.payDaysAfterApproval === 1 ? "" : "s"} (endcap week terms).` : "It goes out with the next payout batch you sign off.";
   if (inserted.length) return { ok: true, message: `Approved. ${label} added to their earnings. ${when}` };
-  return { ok: !fresh, message: fresh ? `Approved, but this creator already had their one ${label} in-store bonus. Nothing more was added.` : `Already approved. The ${label} is in their earnings.` };
+  return { ok: !fresh, message: fresh ? `Approved, but this video's ${label} was already in their earnings. Nothing more was added.` : `Already approved. The ${label} is in their earnings.` };
 }
 
 /** Back Room: in-store videos, waiting first, then the latest decided. */
@@ -189,18 +232,26 @@ export async function listInStoreVideos(now = new Date()) {
     .leftJoin(keyPosts, eq(keyInstoreVideos.postId, keyPosts.id))
     .orderBy(sql`case when ${keyInstoreVideos.status} = 'requested' then 0 else 1 end`, desc(keyInstoreVideos.createdAt))
     .limit(100);
-  const approved = rows.filter((r) => r.v.status === "approved").map((r) => r.v.memberId);
-  const bonus = approved.length
+  // Every video of the creators on this page (not just the 100 shown): which approved one is each creator's
+  // first (it owns any older member-keyed bonus row), and how many spots each creator has used.
+  const memberIds = [...new Set(rows.map((r) => r.v.memberId))];
+  const all = memberIds.length ? await db.select({ id: keyInstoreVideos.id, memberId: keyInstoreVideos.memberId, status: keyInstoreVideos.status, reviewedAt: keyInstoreVideos.reviewedAt, createdAt: keyInstoreVideos.createdAt }).from(keyInstoreVideos).where(inArray(keyInstoreVideos.memberId, memberIds)) : [];
+  const first = firstApprovedByMember(all);
+  const keys = [...new Set([...rows.filter((r) => r.v.status === "approved").flatMap((r) => [r.v.id, r.v.memberId])])];
+  const bonus = keys.length
     ? await db
-        .select({ memberId: keyAttributedOrders.memberId, payoutId: keyAttributedOrders.payoutId, orderedAt: keyAttributedOrders.orderedAt, cents: keyAttributedOrders.commissionCents })
+        .select({ externalId: keyAttributedOrders.externalId, memberId: keyAttributedOrders.memberId, payoutId: keyAttributedOrders.payoutId, orderedAt: keyAttributedOrders.orderedAt, cents: keyAttributedOrders.commissionCents })
         .from(keyAttributedOrders)
-        .where(and(eq(keyAttributedOrders.source, IN_STORE_SOURCE), inArray(keyAttributedOrders.externalId, approved)))
+        .where(and(eq(keyAttributedOrders.source, IN_STORE_SOURCE), inArray(keyAttributedOrders.externalId, keys)))
     : [];
-  const byMember = new Map(bonus.map((b) => [b.memberId, b]));
   return rows.map((r) => {
-    const b = r.v.status === "approved" ? byMember.get(r.v.memberId) : undefined;
+    const b = r.v.status === "approved" ? inStoreBonusFor(r.v, first.get(r.v.memberId), bonus) : undefined;
     const money: "missing" | "pending" | "ready" | "paid" | null = r.v.status !== "approved" ? null : !b ? "missing" : b.payoutId ? "paid" : isPending(b.orderedAt, now) ? "pending" : "ready";
-    return { v: r.v, handle: handleOf(r), memberNo: r.memberNo, postNumber: r.postNumber, tiktokUrl: r.tiktokUrl, igUrl: r.igUrl, money, payableOn: b && !b.payoutId ? new Date(b.orderedAt.getTime() + KEY_CONFIG.pendingHoldDays * 86_400_000) : null };
+    const theirs = all.filter((x) => x.memberId === r.v.memberId);
+    /** Which of their spots this is ("video 3 of 5"): live videos in the order they were sent. */
+    const liveOrder = theirs.filter((x) => isLiveInStore(x.status)).sort((a, z) => a.createdAt.getTime() - z.createdAt.getTime());
+    const videoNo = isLiveInStore(r.v.status) ? liveOrder.findIndex((x) => x.id === r.v.id) + 1 : null;
+    return { v: r.v, handle: handleOf(r), memberNo: r.memberNo, postNumber: r.postNumber, tiktokUrl: r.tiktokUrl, igUrl: r.igUrl, money, payableOn: b && !b.payoutId ? new Date(b.orderedAt.getTime() + KEY_CONFIG.pendingHoldDays * 86_400_000) : null, videoNo, used: inStoreUsed(theirs), approvedCount: theirs.filter((x) => x.status === "approved").length };
   });
 }
 

@@ -185,11 +185,11 @@ test("week timing (David, Dec 28): answered within 24 hours, paid 1 day after ap
   // The ledger: a week request approved on Dec 30 is ready for a payout batch on Dec 31, whenever it was sent.
   const requestedAt = new Date("2026-12-28T10:00:00-08:00");
   const reviewedAt = new Date("2026-12-30T10:00:00-08:00");
-  const row = inStoreBonusLedgerRow({ memberId: "m1", postId: null, bonusCents: 25_000, requestedAt, reviewedBy: "team", reviewedAt, payDaysAfterApproval: 1 });
+  const row = inStoreBonusLedgerRow({ videoId: "v1", memberId: "m1", postId: null, bonusCents: 25_000, requestedAt, reviewedBy: "team", reviewedAt, payDaysAfterApproval: 1 });
   assert.equal(isPending(row.orderedAt, new Date(reviewedAt.getTime() + DAY - 60_000)), true);
   assert.equal(isPending(row.orderedAt, new Date(reviewedAt.getTime() + DAY)), false);
   // A normal request keeps the old rule (counted from when it was sent).
-  const normal = inStoreBonusLedgerRow({ memberId: "m1", postId: null, bonusCents: 20_000, requestedAt, reviewedBy: "team", reviewedAt });
+  const normal = inStoreBonusLedgerRow({ videoId: "v1", memberId: "m1", postId: null, bonusCents: 20_000, requestedAt, reviewedBy: "team", reviewedAt });
   assert.equal(isPending(normal.orderedAt, new Date(requestedAt.getTime() + 3 * DAY)), false);
 });
 

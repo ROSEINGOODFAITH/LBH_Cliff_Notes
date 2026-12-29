@@ -13,7 +13,7 @@ import { PostField } from "./post-field";
 import { InStoreVideo, type InStoreView, type InStoreWeek } from "./instore-video";
 import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
-import { inStoreAdLinkLine, inStoreAdNote, inStoreAdTerms, inStoreBonusLabel, inStoreOffer, inStorePayLine, weekEndsLabel } from "@/lib/key/instore";
+import { inStoreAdLinkLine, inStoreAdNote, inStoreAdTerms, inStoreBonusLabel, inStoreOffer, inStorePayLine, inStorePerVideoLine, inStoreUsedLine, weekEndsLabel } from "@/lib/key/instore";
 import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import Link from "next/link";
 import { KeyIconDefs } from "@/components/key/key-icons";
@@ -37,9 +37,11 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const post = (await memberPostByNumber(member.id, sp.post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
   const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
+  const declineReason = inStore.lastDeclined?.declineReason ?? null;
+  const spots = { used: inStore.used, max: inStore.max };
   const inStoreView: InStoreView = inStore.live
-    ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
-    : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
+    ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason, money: inStore.money, ...spots }
+    : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason, money: null, ...spots };
   const word = member.vanity ?? "";
   /** The endcap week (until KEY_CONFIG.inStoreVideo.week.endsAt): countdown, ad terms, your link on the ads, faster payout. */
   const now = new Date();
@@ -123,7 +125,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
         </div>
 
         <InStoreVideo
-          key={`instore-${post.id}-${inStoreView.status}`}
+          key={`instore-${post.id}-${inStoreView.status}-${inStore.used}`}
           postId={post.id}
           postNumber={post.postNumber}
           postHasLink={anyLocked}
@@ -133,6 +135,8 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           week={week}
           view={inStoreView}
           bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
+          perVideo={inStorePerVideoLine(offer.bonusCents)}
+          usedLine={inStoreUsedLine(inStore.used)}
           adNote={inStoreAdNote()}
           answerWithin={answerWithin}
           icon={<IconDisc name="camera" />}

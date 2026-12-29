@@ -1,7 +1,7 @@
 /**
- * Pure rules for the in-store video bonus (David's terms, Nov 2026): ONE paid
- * video per creator, filmed inside an Ulta that carries Laurel Bath House,
- * approved by hand. No DB, no I/O. Unit tested in tests/key-instore.test.ts.
+ * Pure rules for the in-store video bonus (David's terms, Nov 2026; up to 5 paid
+ * videos per creator from Dec 28 2026): each video is filmed inside an Ulta that
+ * carries Laurel Bath House and approved by hand. No DB, no I/O. Unit tested in tests/key-instore.test.ts.
  *
  * It is a bonus, not a sale: the ledger row carries no net value and no
  * bottles, so it never touches Bottles Sold, rank, or the quarterly pot.
@@ -17,17 +17,42 @@ export type InStoreStatus = "requested" | "approved" | "declined";
 
 const DAY = 86_400_000;
 
-/** A request is live while it is waiting or approved. A creator can have one live request, ever paid once. */
+/** A request is live while it is waiting or approved. Live requests count toward the creator's limit; declined ones never do. */
 export function isLiveInStore(status: string): boolean {
   return status === "requested" || status === "approved";
 }
 
-export type InStoreRefusal = "already_paid" | "already_waiting" | "no_post_link" | "no_video_file" | "no_store" | "unknown_store" | "no_terms";
+/** How many of the creator's paid-video spots are used: approved + waiting (declined don't count). */
+export function inStoreUsed(existing: Array<{ status: string }>): number {
+  return existing.filter((e) => isLiveInStore(e.status)).length;
+}
+
+/**
+ * The lowest free spot (1..max) for a new request, or null when all are used. A row from
+ * before spots existed has slot null and counts as spot 1 (the database index reads it the same way).
+ */
+export function inStoreFreeSlot(existing: Array<{ status: string; slot?: number | null }>, max: number = KEY_CONFIG.inStoreVideo.maxPerCreator): number | null {
+  const taken = new Set(existing.filter((e) => isLiveInStore(e.status)).map((e) => e.slot ?? 1));
+  for (let i = 1; i <= max; i++) if (!taken.has(i)) return i;
+  return null;
+}
+
+/** "$250 per video, paid once it's filmed and approved. Up to 5 per creator." */
+export function inStorePerVideoLine(cents: number = inStoreOffer().bonusCents, max: number = KEY_CONFIG.inStoreVideo.maxPerCreator): string {
+  return `${inStoreBonusLabel(cents)} per video, paid once it's filmed and approved. Up to ${max} per creator.`;
+}
+
+/** "2 of 5 paid videos used" (approved + waiting). */
+export function inStoreUsedLine(used: number, max: number = KEY_CONFIG.inStoreVideo.maxPerCreator): string {
+  return `${Math.min(used, max)} of ${max} paid videos used`;
+}
+
+export type InStoreRefusal = "limit_reached" | "already_waiting" | "no_post_link" | "no_video_file" | "no_store" | "unknown_store" | "no_terms";
 
 /** Plain messages a creator sees when a request is refused. */
 export const IN_STORE_REFUSAL: Record<InStoreRefusal, string> = {
-  already_paid: "You already have your in-store video bonus. It's one per creator.",
-  already_waiting: "Your in-store video is already with us. We'll get back to you.",
+  limit_reached: `You've used all ${KEY_CONFIG.inStoreVideo.maxPerCreator} paid in-store videos. It's up to ${KEY_CONFIG.inStoreVideo.maxPerCreator} per creator.`,
+  already_waiting: "That video is already with us. We'll get back to you.",
   no_post_link: "Paste your post link or upload your video first.",
   no_video_file: "Upload your video file first. We need the file to run it as an ad.",
   no_store: "Pick your Ulta from the list.",
@@ -37,8 +62,9 @@ export const IN_STORE_REFUSAL: Record<InStoreRefusal, string> = {
 
 /**
  * Can this creator send an in-store video for the bonus?
- *  - one per creator: refused while one is waiting, and for good once one is approved;
- *  - a declined one does not use up the chance (they can send another);
+ *  - up to KEY_CONFIG.inStoreVideo.maxPerCreator per creator, counting approved AND waiting
+ *    ones; they can send a new one while another waits, until the limit is reached;
+ *  - a declined one does not use up a spot (they can send another);
  *  - there must be a video to look at: a submitted post link OR an uploaded video file;
  *  - the store must be one of the Ulta stores that carry Laurel Bath House
  *    (picked by store number from the door list; anything else is refused);
@@ -46,9 +72,8 @@ export const IN_STORE_REFUSAL: Record<InStoreRefusal, string> = {
  *    terms box. `needsTerms` comes from inStoreOffer().coversAds on the server,
  *    never from the form.
  */
-export function judgeInStoreRequest(args: { existing: Array<{ status: string }>; postHasLink: boolean; hasVideoFile?: boolean; storeNum: string | null | undefined; needsTerms?: boolean; acceptedTerms?: boolean; needsVideoFile?: boolean }): { ok: true; door: UltaDoor } | { ok: false; reason: InStoreRefusal } {
-  if (args.existing.some((e) => e.status === "approved")) return { ok: false, reason: "already_paid" };
-  if (args.existing.some((e) => e.status === "requested")) return { ok: false, reason: "already_waiting" };
+export function judgeInStoreRequest(args: { existing: Array<{ status: string }>; postHasLink: boolean; hasVideoFile?: boolean; storeNum: string | null | undefined; needsTerms?: boolean; acceptedTerms?: boolean; needsVideoFile?: boolean; max?: number }): { ok: true; door: UltaDoor } | { ok: false; reason: InStoreRefusal } {
+  if (inStoreUsed(args.existing) >= (args.max ?? KEY_CONFIG.inStoreVideo.maxPerCreator)) return { ok: false, reason: "limit_reached" };
   if (args.needsVideoFile && !args.hasVideoFile) return { ok: false, reason: "no_video_file" };
   if (!args.postHasLink && !args.hasVideoFile) return { ok: false, reason: "no_post_link" };
   if (!(args.storeNum ?? "").trim()) return { ok: false, reason: "no_store" };
@@ -71,7 +96,11 @@ export function inStoreHoldStart(requestedAt: Date, payDays: number = KEY_CONFIG
 
 export interface InStoreLedgerRow {
   source: typeof IN_STORE_SOURCE;
-  /** The member id: with the ledger's unique (source, external_id) this is a second lock on "one paid video per creator". */
+  /**
+   * The in-store video's id (key_instore_videos.id): with the ledger's unique (source, external_id)
+   * each approved video is credited once. Rows written before Dec 28 2026 (one video per creator)
+   * carry the member id instead; they stay valid and belong to that creator's first approved video.
+   */
   externalId: string;
   memberId: string;
   postId: string | null;
@@ -85,11 +114,11 @@ export interface InStoreLedgerRow {
   reviewedAt: Date;
 }
 
-/** The ONE ledger row an approval writes: the bonus as earnings, with no sale behind it. */
-export function inStoreBonusLedgerRow(args: { memberId: string; postId: string | null; bonusCents: number; requestedAt: Date; reviewedBy: string; reviewedAt: Date; payDaysAfterApproval?: number | null }): InStoreLedgerRow {
+/** The ONE ledger row an approval writes for that video: the bonus as earnings, with no sale behind it. */
+export function inStoreBonusLedgerRow(args: { videoId: string; memberId: string; postId: string | null; bonusCents: number; requestedAt: Date; reviewedBy: string; reviewedAt: Date; payDaysAfterApproval?: number | null }): InStoreLedgerRow {
   return {
     source: IN_STORE_SOURCE,
-    externalId: args.memberId,
+    externalId: args.videoId,
     memberId: args.memberId,
     postId: args.postId,
     matchedBy: "bonus",
@@ -102,6 +131,29 @@ export function inStoreBonusLedgerRow(args: { memberId: string; postId: string |
     reviewedBy: args.reviewedBy,
     reviewedAt: args.reviewedAt,
   };
+}
+
+/**
+ * Each creator's first approved video (earliest approval): the one a ledger row from before
+ * Dec 28 2026, keyed by the member id, belongs to. Back then a creator could have only one.
+ */
+export function firstApprovedByMember(videos: Array<{ id: string; memberId: string; status: string; reviewedAt?: Date | null; createdAt: Date }>): Map<string, string> {
+  const at = (v: { reviewedAt?: Date | null; createdAt: Date }) => (v.reviewedAt ?? v.createdAt).getTime();
+  const first = new Map<string, { id: string; t: number }>();
+  for (const v of videos) {
+    if (v.status !== "approved") continue;
+    const cur = first.get(v.memberId);
+    if (!cur || at(v) < cur.t) first.set(v.memberId, { id: v.id, t: at(v) });
+  }
+  return new Map([...first].map(([m, v]) => [m, v.id]));
+}
+
+/**
+ * The ledger row that pays this approved video: the one keyed by the video's id, or (rows from
+ * before Dec 28 2026) the one keyed by the member id when this is the creator's first approved video.
+ */
+export function inStoreBonusFor<T extends { externalId: string }>(video: { id: string; memberId: string }, firstApprovedId: string | null | undefined, rows: T[]): T | undefined {
+  return rows.find((r) => r.externalId === video.id) ?? (firstApprovedId === video.id ? rows.find((r) => r.externalId === video.memberId) : undefined);
 }
 
 /**
@@ -192,8 +244,8 @@ export function inStoreAdNote(offer = inStoreOffer()): string {
 /** The fine print, one short line each. Shown behind a tap, never on the face of a screen. */
 export function inStoreFinePrint(c: typeof KEY_CONFIG.inStoreVideo = KEY_CONFIG.inStoreVideo, offer = inStoreOffer()): string[] {
   return [
-    `${inStoreBonusLabel(offer.bonusCents)} per approved video. Only approved videos are paid.`,
-    `One paid video per creator.`,
+    `${inStoreBonusLabel(offer.bonusCents)} per video, paid once it's filmed and approved. Only approved videos are paid.`,
+    `Up to ${c.maxPerCreator} paid videos per creator.`,
     `Filmed inside ${c.selectStores}.`,
     `${c.minSeconds} seconds or longer.`,
     `We approve or decline it ${offer.answerWithin}.`,

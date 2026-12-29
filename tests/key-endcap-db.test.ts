@@ -174,3 +174,92 @@ test("after the week: no terms box needed, the $200 standing terms, nothing extr
   assert.equal(row.adTerms, null);
   assert.equal(row.payDaysAfterApproval, null);
 });
+
+/* ------------------------------------------------- up to 5 per creator (Dec 28 2026) */
+
+async function weekMember(word: string) {
+  await db.insert(s.keyWaitlist).values({ email: `${word}@example.com`, name: null, tiktokHandle: word, igHandle: null, why: null });
+  await enter(tokenFor(`${word}@example.com`), user(`c_${word}`, `${word}@example.com`));
+  const m = (await svc.getMemberByClerkId(`c_${word}`))!;
+  const post = await svc.getOrCreateDraftPost(m);
+  const send = (file: string, now = WEEK) => instore.requestInStoreVideo(m, { postId: post.id, storeNum: "33", videoPath: `key-instore/${m.id}/${file}.mp4`, acceptedTerms: true, now });
+  const videos = async () => db.select().from(s.keyInstoreVideos).where(eq(s.keyInstoreVideos.memberId, m.id));
+  const bonuses = async () => db.select().from(s.keyAttributedOrders).where(eq(s.keyAttributedOrders.memberId, m.id));
+  return { m, post, send, videos, bonuses };
+}
+
+test("5 paid videos per creator: send while others wait, each approval adds its own $250 row, the 6th is refused, a declined one frees a spot", { skip }, async () => {
+  const c = await weekMember("pia");
+  for (let i = 1; i <= 5; i++) assert.equal((await c.send(`v${i}`)).ok, true, `video ${i}`); // all five while earlier ones wait
+  const sixth = await c.send("v6");
+  assert.equal(sixth.reason, "limit_reached");
+  assert.match(sixth.message, /all 5 paid in-store videos/);
+  assert.equal((await c.videos()).length, 5);
+  assert.deepEqual((await c.videos()).map((v: { slot: number }) => v.slot).sort(), [1, 2, 3, 4, 5]);
+  const vs = await c.videos();
+  const at = new Date(WEEK.getTime() + 3_600_000);
+  // Approve three: three bonus rows, one per video, each $250, keyed by the video id.
+  for (const v of vs.slice(0, 3)) assert.equal((await instore.reviewInStoreVideo(v.id, true, "team@example.com", null, at)).ok, true);
+  let b = await c.bonuses();
+  assert.equal(b.length, 3);
+  assert.deepEqual(b.map((r: { externalId: string }) => r.externalId).sort(), vs.slice(0, 3).map((v: { id: string }) => v.id).sort());
+  assert.ok(b.every((r: { commissionCents: number }) => r.commissionCents === 25_000));
+  // Pressing approve again on one adds nothing.
+  const again = await instore.reviewInStoreVideo(vs[0].id, true, "team@example.com", null, at);
+  assert.match(again.message, /Already approved/);
+  assert.equal((await c.bonuses()).length, 3);
+  // Decline one: no row, and the spot comes back.
+  assert.equal((await instore.reviewInStoreVideo(vs[3].id, false, "team@example.com", "Shoppers in frame", at)).ok, true);
+  const view = await instore.memberInStore(c.m.id, at);
+  assert.deepEqual([view.approved, view.waiting, view.used, view.max, view.canSend], [3, 1, 4, 5, true]);
+  const dup = await c.send("v5");
+  assert.equal(dup.reason, "already_waiting"); // v5 is still waiting
+  assert.equal((await c.send("v4b")).ok, true); // takes the freed spot
+  assert.equal((await c.send("v7")).reason, "limit_reached");
+  const full = await instore.memberInStore(c.m.id, at);
+  assert.equal(full.canSend, false);
+  assert.equal(full.used, 5);
+  b = await c.bonuses();
+  assert.equal(b.length, 3); // only approved videos are paid
+  // Back Room: each approved video has its money, and its place among their live videos.
+  const rows = (await instore.listInStoreVideos(at)).filter((r: { v: { memberId: string } }) => r.v.memberId === c.m.id);
+  assert.ok(rows.filter((r: { v: { status: string } }) => r.v.status === "approved").every((r: { money: string | null }) => r.money === "pending"));
+  assert.deepEqual(rows.filter((r: { videoNo: number | null }) => r.videoNo != null).map((r: { videoNo: number | null }) => r.videoNo).sort(), [1, 2, 3, 4, 5]);
+});
+
+test("two taps at once with one spot left: only one gets in (the database lock)", { skip }, async () => {
+  const c = await weekMember("quin");
+  for (let i = 1; i <= 4; i++) assert.equal((await c.send(`v${i}`)).ok, true);
+  const [a, b] = await Promise.all([c.send("x1"), c.send("x2")]);
+  assert.equal([a, b].filter((r) => r.ok).length, 1, JSON.stringify([a, b]));
+  assert.equal((await c.videos()).filter((v: { status: string }) => v.status === "requested").length, 5);
+});
+
+test("a video approved before Dec 28 (slot empty, bonus row keyed by member id) stays paid once, and they can send 4 more", { skip }, async () => {
+  const c = await weekMember("rio");
+  const old = new Date("2026-12-20T12:00:00-08:00");
+  const [v] = await db
+    .insert(s.keyInstoreVideos)
+    .values({ memberId: c.m.id, postId: c.post.id, storeNum: "33", store: "Ulta #33", status: "approved", bonusCents: 20_000, reviewedBy: "david", reviewedAt: old, createdAt: old })
+    .returning();
+  assert.equal(v.slot, null);
+  // The old row exactly as the old code wrote it: external id = member id.
+  await db.insert(s.keyAttributedOrders).values({ source: "instore_video", externalId: c.m.id, memberId: c.m.id, postId: c.post.id, matchedBy: "bonus", status: "credited", netCents: 0, bottles: 0, commissionCents: 20_000, orderedAt: old, reviewedBy: "david", reviewedAt: old });
+  // Pressing approve on it again never adds a second $200.
+  const again = await instore.reviewInStoreVideo(v.id, true, "team@example.com", null, WEEK);
+  assert.equal(again.ok, true);
+  assert.equal((await c.bonuses()).length, 1);
+  const view = await instore.memberInStore(c.m.id, WEEK);
+  assert.deepEqual([view.used, view.canSend, view.money], [1, true, "ready"]);
+  // 4 more (the old one counts as spot 1), then the limit.
+  for (let i = 1; i <= 4; i++) assert.equal((await c.send(`n${i}`)).ok, true, `new ${i}`);
+  assert.equal((await c.send("n5")).reason, "limit_reached");
+  // Approving a new one adds its own row next to the old one.
+  const fresh = (await c.videos()).find((x: { status: string }) => x.status === "requested");
+  assert.equal((await instore.reviewInStoreVideo(fresh.id, true, "team@example.com", null, WEEK)).ok, true);
+  const b = await c.bonuses();
+  assert.deepEqual(b.map((r: { externalId: string }) => r.externalId).sort(), [c.m.id, fresh.id].sort());
+  const rows = (await instore.listInStoreVideos(WEEK)).filter((r: { v: { memberId: string; status: string } }) => r.v.memberId === c.m.id && r.v.status === "approved");
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r: { money: string | null }) => r.money !== "missing"), "both approved videos find their bonus row");
+});
