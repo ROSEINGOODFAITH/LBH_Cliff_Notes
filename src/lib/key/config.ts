@@ -407,7 +407,7 @@ export const KEY_CONFIG = {
      * Vercel Blob store under key-instore/<member id>/; only the team can play it back.
      */
     upload: {
-      maxBytes: 200 * 1024 * 1024,
+      maxBytes: 1024 * 1024 * 1024,
       /** What the phone picker offers. The server only accepts video/* content types. */
       accept: "video/mp4,video/quicktime,.mp4,.mov",
       extensions: ["mp4", "mov", "m4v"],

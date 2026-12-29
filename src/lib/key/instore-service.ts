@@ -82,7 +82,7 @@ export async function requestInStoreVideo(member: KeyMember, input: InStoreReque
   if (videoPath && !(await storedVideoOk(videoPath))) return { ok: false, message: "Your video didn't finish uploading. Pick it again." };
   const existing = await db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
   const offer = inStoreOffer(now);
-  const verdict = judgeInStoreRequest({ existing, postHasLink: Boolean(post && (post.tiktokLocked || post.igLocked)), hasVideoFile: Boolean(videoPath), storeNum, needsTerms: offer.coversAds, needsVideoFile: offer.coversAds, acceptedTerms: input.acceptedTerms === true });
+  const verdict = judgeInStoreRequest({ existing, postHasLink: Boolean(post && (post.tiktokLocked || post.igLocked)), hasVideoFile: Boolean(videoPath), storeNum, needsTerms: offer.coversAds, acceptedTerms: input.acceptedTerms === true });
   if (!verdict.ok) return refuse(verdict.reason);
   const week = offer.coversAds
     ? {

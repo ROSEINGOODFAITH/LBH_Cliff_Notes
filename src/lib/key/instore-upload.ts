@@ -21,7 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type VideoFileProblem = "not_video" | "too_big" | "empty";
 export const VIDEO_FILE_PROBLEM: Record<VideoFileProblem, string> = {
   not_video: "That isn't a video. Pick an .mp4 or .mov file.",
-  too_big: `That video is too big. Keep it under ${Math.round(KEY_CONFIG.inStoreVideo.upload.maxBytes / 1024 / 1024)} MB.`,
+  too_big: `That video is too big. Keep it under 1 GB, or paste your post link instead.`,
   empty: "That file is empty. Pick the video again.",
 };
 

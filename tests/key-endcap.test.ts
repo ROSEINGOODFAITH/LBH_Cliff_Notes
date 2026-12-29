@@ -195,15 +195,15 @@ test("week timing (David, Dec 28): answered within 24 hours, paid 1 day after ap
 
 /* ------------------------------------------------------------------ uploads */
 
-test("upload checks: videos only (.mp4 / .mov), up to 200 MB", () => {
-  assert.equal(KEY_CONFIG.inStoreVideo.upload.maxBytes, 200 * MB);
+test("upload checks: videos only (.mp4 / .mov), up to 1 GB", () => {
+  assert.equal(KEY_CONFIG.inStoreVideo.upload.maxBytes, 1024 * MB);
   assert.deepEqual(checkVideoFile({ name: "clip.mp4", type: "video/mp4", size: 30 * MB }), { ok: true });
   assert.deepEqual(checkVideoFile({ name: "IMG_0001.MOV", type: "video/quicktime", size: 120 * MB }), { ok: true });
   assert.deepEqual(checkVideoFile({ name: "IMG_0001.MOV", type: "", size: 5 * MB }), { ok: true }); // a phone that sends no type
   assert.deepEqual(checkVideoFile({ name: "photo.jpg", type: "image/jpeg", size: MB }), { ok: false, problem: "not_video" });
   assert.deepEqual(checkVideoFile({ name: "clip.mp4", type: "application/pdf", size: MB }), { ok: false, problem: "not_video" });
   assert.deepEqual(checkVideoFile({ name: "notes.txt", type: "", size: MB }), { ok: false, problem: "not_video" });
-  assert.deepEqual(checkVideoFile({ name: "big.mp4", type: "video/mp4", size: 200 * MB + 1 }), { ok: false, problem: "too_big" });
+  assert.deepEqual(checkVideoFile({ name: "big.mp4", type: "video/mp4", size: 1024 * MB + 1 }), { ok: false, problem: "too_big" });
   assert.deepEqual(checkVideoFile({ name: "empty.mp4", type: "video/mp4", size: 0 }), { ok: false, problem: "empty" });
 });
 
@@ -219,7 +219,7 @@ test("upload tokens: signed-in members only, only their own folder, only video/*
   assert.equal(uploadTokenRules(`key-receipts/${me}/x.mp4`, me).ok, false);
   const ok = uploadTokenRules(path, me);
   assert.ok(ok.ok);
-  assert.deepEqual(ok.ok && ok.rules, { allowedContentTypes: ["video/*"], maximumSizeInBytes: 200 * MB, addRandomSuffix: true, tokenPayload: me });
+  assert.deepEqual(ok.ok && ok.rules, { allowedContentTypes: ["video/*"], maximumSizeInBytes: 1024 * MB, addRandomSuffix: true, tokenPayload: me });
   // What the submit action accepts back (the store adds a random suffix).
   assert.equal(isMemberVideoPath(`key-instore/${me}/video-AbC123xyz.mov`, me), true);
   assert.equal(isMemberVideoPath(`key-instore/${other}/video-AbC123xyz.mov`, me), false);
