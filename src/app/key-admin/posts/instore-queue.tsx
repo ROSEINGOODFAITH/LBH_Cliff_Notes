@@ -89,7 +89,7 @@ export async function InStoreQueue() {
               {v.status === "requested" ? (
                 <div className="flex flex-col" style={{ gap: 10, flex: "1 1 300px", minWidth: 0 }}>
                   <span className="a-dim" style={{ fontSize: 12 }}>
-                    Check: filmed inside this store · {c.minSeconds} seconds or longer · their first one{v.adTermsAcceptedAt ? " · tagged #ad · no staff or shoppers in frame" : ""}. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings
+                    Check: filmed inside this store · {c.minSeconds} seconds or longer · their first one{v.adTermsAcceptedAt ? " · endcap or shelf in frame · smells a bottle · says it's at Ulta · tagged #ad · no staff or shoppers in frame" : ""}. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings
                     {v.payDaysAfterApproval != null ? `, ready to pay ${v.payDaysAfterApproval} day${v.payDaysAfterApproval === 1 ? "" : "s"} after you approve (endcap week: answer within ${c.week.approveWithinHours} hours)` : ""}. Nothing is paid until you sign off a payout batch.
                   </span>
                   <form action={reviewInStoreVideoAction}>

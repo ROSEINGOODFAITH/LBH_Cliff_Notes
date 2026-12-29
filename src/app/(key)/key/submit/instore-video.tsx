@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useMemo, useRef, useState, type ReactNode } from "react";
 import { Countdown } from "@/components/key/countdown";
-import { isEndcapStore } from "@/lib/key/endcap-doors";
+import { ENDCAP_HOOKS, ENDCAP_MUST_HAVES, isEndcapStore } from "@/lib/key/endcap-doors";
 import { checkVideoFile, instoreVideoPath, VIDEO_FILE_PROBLEM } from "@/lib/key/instore-upload";
 import { searchUltaDoors, ultaDoor, type UltaDoor } from "@/lib/key/ulta-doors";
 import { requestInStoreVideoAction, type InStoreFormState } from "./instore-actions";
@@ -224,6 +224,28 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
               <span id="instore-hint" aria-live="polite" style={{ ...small, color: "#4f4840" }}>
                 {query.trim() && !results.length ? "No Laurel Bath House Ulta store matches that. Try a city, a state or a ZIP." : ""}
               </span>
+            </div>
+          )}
+          {week && (
+            <div className="flex flex-col" style={{ gap: 6, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea" }}>
+              <span className="k-cap k-label">What to film</span>
+              <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600 }}>You, talking about Laurel Bath House, inside the store. Three must-haves:</span>
+              <ol style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+                {ENDCAP_MUST_HAVES.map((t) => (
+                  <li key={t} style={{ fontSize: 14, lineHeight: "20px" }}>
+                    {t}
+                  </li>
+                ))}
+              </ol>
+              <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, marginTop: 4, color: "#1a1714" }}>Hook ideas</span>
+              <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+                {ENDCAP_HOOKS.map((h) => (
+                  <li key={h} style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
+                    &ldquo;{h}&rdquo;
+                  </li>
+                ))}
+              </ul>
+              <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>Or use any hook you think grabs people. The rest is up to you.</span>
             </div>
           )}
           <div className="flex flex-col" style={{ gap: 6 }}>

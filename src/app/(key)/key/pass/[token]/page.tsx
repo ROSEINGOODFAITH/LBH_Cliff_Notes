@@ -4,9 +4,9 @@ import { SignOutButton } from "@clerk/nextjs";
 import { Cap, KeyShell, Notice, heroGradient } from "@/components/key/key-ui";
 import { Countdown } from "@/components/key/countdown";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
 import { maskEmail, passSecret, verifyPass } from "@/lib/key/endcap-pass";
 import { enterWithPass } from "@/lib/key/endcap-pass-service";
+import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
 import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
 import { rateLabel } from "@/lib/key/rates";
 import { appOrigin, getKeyUser, getMemberForUser } from "@/lib/key/session";
@@ -156,12 +156,32 @@ export default async function PassPage({ params, searchParams }: { params: Promi
         </div>
       )}
       <ul className="flex flex-col" style={{ margin: 0, padding: 14, listStyle: "none", gap: 8, borderRadius: 18, background: "rgba(11,10,9,.55)" }}>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>1. Find an endcap store near you.</li>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>2. Film a short video next to the endcap.</li>
-        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. Upload it here. Approved = {inStoreBonusLabel(offer.bonusCents)}.</li>
-        <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No endcap near you? Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)}.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>1. Find your Ulta endcap and film a video next to it.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>2. Send the video in for approval.</li>
+        <li style={{ fontSize: 15, lineHeight: "21px", fontWeight: 600, ...light }}>3. We pay {inStoreBonusLabel(offer.bonusCents)} for every approved video.</li>
+        <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>No endcap near you, but open to an Ulta video? Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)}.</li>
         {offer.coversAds && <li style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>{inStoreAdLinkLine(rate)}</li>}
       </ul>
+      <div className="flex flex-col" style={{ gap: 6, padding: "12px 14px", borderRadius: 14, background: "rgba(11,10,9,.55)" }}>
+        <span className="k-cap k-label" style={{ color: "#e6c780" }}>What to film</span>
+        <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#f2e8d5" }}>You, talking about Laurel Bath House, inside the store. Three must-haves:</span>
+        <ol style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {ENDCAP_MUST_HAVES.map((t) => (
+            <li key={t} style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>
+              {t}
+            </li>
+          ))}
+        </ol>
+        <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, marginTop: 4, color: "#f2e8d5" }}>Hook ideas</span>
+        <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {ENDCAP_HOOKS.map((h) => (
+            <li key={h} style={{ fontSize: 14, lineHeight: "20px", color: "#e6dccb" }}>
+              &ldquo;{h}&rdquo;
+            </li>
+          ))}
+        </ul>
+        <span style={{ fontSize: 13, lineHeight: "18px", color: "#b3a998" }}>Or use any hook you think grabs people. The rest is up to you.</span>
+      </div>
       <div className="flex flex-col" style={{ gap: 8, marginTop: "auto" }}>
         <Link href={signIn} className="k-pill">
           Sign in with {maskEmail(check.email)}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BackLink, Cap, KeyShell } from "@/components/key/key-ui";
 import { Countdown } from "@/components/key/countdown";
 import { KEY_CONFIG } from "@/lib/key/config";
-import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
+import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
 import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
 import { memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -45,6 +45,27 @@ export default async function EndcapsPage() {
           <p style={{ margin: 0, fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>The endcap week is over. In-store videos are {inStoreBonusLabel(offer.bonusCents)} now.</p>
         )}
 
+        <div className="flex flex-col" style={{ gap: 6, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea" }}>
+          <span className="k-cap k-label">What to film</span>
+          <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600 }}>You, talking about Laurel Bath House, inside the store. Three must-haves:</span>
+          <ol style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+            {ENDCAP_MUST_HAVES.map((t) => (
+              <li key={t} style={{ fontSize: 14, lineHeight: "20px" }}>
+                {t}
+              </li>
+            ))}
+          </ol>
+          <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, marginTop: 4, color: "#1a1714" }}>Hook ideas</span>
+          <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+            {ENDCAP_HOOKS.map((h) => (
+              <li key={h} style={{ fontSize: 14, lineHeight: "20px", color: "#3a342d" }}>
+                &ldquo;{h}&rdquo;
+              </li>
+            ))}
+          </ul>
+          <span style={{ fontSize: 13, lineHeight: "18px", color: "#4f4840" }}>Or use any hook you think grabs people. The rest is up to you.</span>
+        </div>
+
         <p role="note" className="flex items-center" style={{ margin: 0, gap: 8, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#3a342d" }}>
           <span aria-hidden="true">☎</span> Call the store before you go. Some endcaps go up late.
         </p>
@@ -52,8 +73,11 @@ export default async function EndcapsPage() {
         <EndcapFinder />
 
         <p role="note" style={{ margin: 0, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
-          <b>No endcap near you?</b> Film at any Ulta that carries us, next to our shelf. Same {inStoreBonusLabel(offer.bonusCents)} per approved video. Pick your store when you send it.
+          <b>No endcap near you, but open to an Ulta video?</b> Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)} per approved video.
         </p>
+        <Link href="/key/submit#instore" className="k-plain k-u flex items-center justify-center" style={{ minHeight: 44, fontSize: 14, fontWeight: 600, color: "#1a1714" }}>
+          No endcap near me. Pick any Ulta →
+        </Link>
 
         <Link href="/key/submit#instore" className="k-pill" style={{ marginTop: 6 }}>
           Send your video

@@ -70,3 +70,16 @@ export function findEndcapStores(query: string, limit = 100): UltaDoor[] {
 function byZipDistance(doors: UltaDoor[], zip: number): UltaDoor[] {
   return doors.sort((a, b) => Math.abs(Number(a.zip) - zip) - Math.abs(Number(b.zip) - zip));
 }
+
+/** What every endcap-week video needs so it works as an ad. Everything else is up to the creator. */
+export const ENDCAP_MUST_HAVES = [
+  "Our endcap (or our shelf) is clearly in frame, so people see we're at Ulta.",
+  "Pick up a bottle and smell it. A real moment, not a pitch.",
+  "Say where it is, like \"it's at Ulta right now.\"",
+] as const;
+
+/** Starter hooks for the endcap videos. Creators can use any hook they think grabs. */
+export const ENDCAP_HOOKS = [
+  "Run to Ulta before this endcap is gone.",
+  "This fragrance brand is run by a husband and wife. They started it out of their house 2 years ago, and now they're on endcaps at Ulta.",
+] as const;
