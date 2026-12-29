@@ -1078,6 +1078,13 @@ export const keyInstoreVideos = pgTable(
     store: text("store").notNull(), // "Ulta #33 · Scottsdale, AZ" as it read when the request was sent
     status: text("status").notNull().default("requested"), // requested | approved | declined
     bonusCents: integer("bonus_cents").notNull(), // the amount on offer when it was sent in
+    // Endcap week (Dec 28 2026, migration 0025):
+    videoPath: text("video_path"), // the uploaded file in the PRIVATE blob store (key-instore/<member id>/…), played back at /key/video/<path>
+    adTerms: text("ad_terms"), // the exact ad terms the creator agreed to (week requests only)
+    adTermsVersion: text("ad_terms_version"),
+    adTermsAcceptedAt: timestamp("ad_terms_accepted_at", { withTimezone: true }),
+    adLink: text("ad_link"), // the creator's own link when they sent it in: ads built from this video point here, so sales credit them
+    payDaysAfterApproval: integer("pay_days_after_approval"), // week: paid this many days after approval; null = the normal timing
     declineReason: text("decline_reason"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),

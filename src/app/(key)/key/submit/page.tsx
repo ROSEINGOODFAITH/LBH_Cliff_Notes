@@ -10,11 +10,11 @@ import type { AdCheck } from "@/lib/key/adapters";
 import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
-import { InStoreVideo, type InStoreView } from "./instore-video";
+import { InStoreVideo, type InStoreView, type InStoreWeek } from "./instore-video";
 import { FindYourStore, InStoreFinePrint } from "@/components/key/gift-key-points";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
-import { inStoreAdNote, inStoreBonusLabel } from "@/lib/key/instore";
-import { memberInStore } from "@/lib/key/instore-service";
+import { inStoreAdLinkLine, inStoreAdNote, inStoreAdTerms, inStoreBonusLabel, inStoreOffer, inStorePayLine, weekEndsLabel } from "@/lib/key/instore";
+import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import Link from "next/link";
 import { KeyIconDefs } from "@/components/key/key-icons";
 import { memberRates } from "@/lib/key/rates";
@@ -32,14 +32,31 @@ function StepNo({ n, dark }: { n: number; dark?: boolean }) {
 }
 
 /** Submit ("Add your post"): the same three steps as Home's Start here — copy this post's link, post it, paste the post link — then what the post earns. */
-export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string }> }) {
+export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string; store?: string }> }) {
   const { member } = await requireKeyMember();
-  const post = (await memberPostByNumber(member.id, (await searchParams).post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
+  const sp = await searchParams;
+  const post = (await memberPostByNumber(member.id, sp.post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
   const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
   const inStoreView: InStoreView = inStore.live
     ? { status: inStore.live.status === "approved" ? "approved" : "requested", store: inStore.live.store, postNumber: inStore.postNumber, declineReason: null, money: inStore.money }
     : { status: inStore.lastDeclined ? "declined" : "none", store: null, postNumber: null, declineReason: inStore.lastDeclined?.declineReason ?? null, money: null };
   const word = member.vanity ?? "";
+  /** The endcap week (until KEY_CONFIG.inStoreVideo.week.endsAt): countdown, ad terms, your link on the ads, faster payout. */
+  const now = new Date();
+  const offer = inStoreOffer(now);
+  const linkRate = memberLinkRateLabel(member);
+  const week: InStoreWeek | null = offer.coversAds
+    ? {
+        endsAt: KEY_CONFIG.inStoreVideo.week.endsAt,
+        serverNow: now.getTime(),
+        endsLabel: weekEndsLabel(),
+        adLinkLine: inStoreAdLinkLine(linkRate),
+        timing: `We approve or decline it ${offer.answerWithin}. ${inStorePayLine(offer)}`,
+        terms: inStoreAdTerms(linkRate, offer),
+      }
+    : null;
+  /** What the waiting request was promised: the week's 24 hours, or the normal days. */
+  const answerWithin = inStore.live?.payDaysAfterApproval != null ? `within ${KEY_CONFIG.inStoreVideo.week.approveWithinHours} hours` : `within ${KEY_CONFIG.inStoreVideo.approveWithinDays} days`;
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;
   const anyLocked = post.tiktokLocked || post.igLocked;
@@ -110,10 +127,13 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           postId={post.id}
           postNumber={post.postNumber}
           postHasLink={anyLocked}
+          memberId={member.id}
+          initialStore={typeof sp.store === "string" ? sp.store.slice(0, 10) : null}
+          week={week}
           view={inStoreView}
           bonus={inStoreBonusLabel(inStore.live?.bonusCents)}
           adNote={inStoreAdNote()}
-          approveDays={KEY_CONFIG.inStoreVideo.approveWithinDays}
+          answerWithin={answerWithin}
           icon={<IconDisc name="camera" />}
           findStore={<FindYourStore />}
           finePrint={<InStoreFinePrint label="The rules" />}

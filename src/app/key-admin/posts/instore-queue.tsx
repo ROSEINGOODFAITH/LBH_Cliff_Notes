@@ -2,6 +2,8 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { inStoreBonusLabel } from "@/lib/key/instore";
 import { listInStoreVideos } from "@/lib/key/instore-service";
 import { ultaDoor } from "@/lib/key/ulta-doors";
+import { isEndcapStore } from "@/lib/key/endcap-doors";
+import { KEY_VIDEO_PREFIX } from "@/lib/key/instore-upload";
 import { H2, day, no4 } from "../admin-shell";
 import { reviewInStoreVideoAction } from "./instore-actions";
 
@@ -37,6 +39,7 @@ export async function InStoreQueue() {
               <div className="flex flex-col" style={{ gap: 6, flex: "1 1 280px", minWidth: 0 }}>
                 <div className="flex flex-wrap items-center" style={{ gap: 10 }}>
                   <InStoreChip cents={v.bonusCents} />
+                  {isEndcapStore(v.storeNum) && <span style={{ ...chip, borderColor: "#9fc59a", color: "#9fc59a" }}>Endcap store</span>}
                   <b style={{ fontSize: 15 }}>
                     {no4(memberNo)} · {handle}
                   </b>
@@ -63,13 +66,28 @@ export async function InStoreQueue() {
                       Instagram →
                     </a>
                   )}
-                  {!tiktokUrl && !igUrl && <span className="a-warn">No post link on file</span>}
+                  {!tiktokUrl && !igUrl && !v.videoPath && <span className="a-warn">No post link or video on file</span>}
                 </span>
+                {v.videoPath && (
+                  <span style={{ fontSize: 13 }}>
+                    <a href={`${KEY_VIDEO_PREFIX}${v.videoPath}`} target="_blank" rel="noreferrer" style={{ marginRight: 14, fontWeight: 600 }}>
+                      Play uploaded video →
+                    </a>
+                    <a href={`${KEY_VIDEO_PREFIX}${v.videoPath}?download=1`}>Download</a>
+                  </span>
+                )}
+                {v.adTermsAcceptedAt ? (
+                  <span className="a-mute" style={{ fontSize: 12 }}>
+                    Ad terms agreed {day(v.adTermsAcceptedAt)} · {v.adTermsVersion ?? "no version"} · ads for {KEY_CONFIG.adRights.months} months
+                    {v.adLink ? <> · ad link: <span style={{ overflowWrap: "anywhere" }}>{v.adLink}</span></> : " · no link yet: use their word when it exists"}
+                  </span>
+                ) : null}
               </div>
               {v.status === "requested" ? (
                 <div className="flex flex-col" style={{ gap: 10, flex: "1 1 300px", minWidth: 0 }}>
                   <span className="a-dim" style={{ fontSize: 12 }}>
-                    Check: filmed inside this store · {c.minSeconds} seconds or longer · their first one. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings. Nothing is paid until you sign off a payout batch.
+                    Check: filmed inside this store · {c.minSeconds} seconds or longer · their first one{v.adTermsAcceptedAt ? " · tagged #ad · no staff or shoppers in frame" : ""}. Approving adds {inStoreBonusLabel(v.bonusCents)} to their earnings
+                    {v.payDaysAfterApproval != null ? `, ready to pay ${v.payDaysAfterApproval} day${v.payDaysAfterApproval === 1 ? "" : "s"} after you approve (endcap week: answer within ${c.week.approveWithinHours} hours)` : ""}. Nothing is paid until you sign off a payout batch.
                   </span>
                   <form action={reviewInStoreVideoAction}>
                     <input type="hidden" name="videoId" value={v.id} />

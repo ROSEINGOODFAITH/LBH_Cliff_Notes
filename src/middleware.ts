@@ -21,6 +21,8 @@ const isPublicRoute = createRouteMatcher([
   "/api/webhooks(.*)",
   "/api/inngest(.*)",
   "/key/i/(.*)",
+  // Endcap fast pass landing: opens signed out (it then sends them to sign in with that email).
+  "/key/pass/(.*)",
   "/key/apply(.*)",
   "/key/sign-in(.*)",
   "/key/sign-up(.*)",
@@ -95,5 +97,7 @@ export const config = {
     // Stored images end in .png/.jpg, which the first line skips; without Clerk running here the
     // image route can't see who is signed in and every image says "Not found".
     "/key/img/(.*)",
+    // Same for stored in-store videos (/key/video/....mp4 or .mov), team only.
+    "/key/video/(.*)",
   ],
 };

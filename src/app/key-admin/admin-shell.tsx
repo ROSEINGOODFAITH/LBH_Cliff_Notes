@@ -14,6 +14,7 @@ export const ADMIN_TABS = [
   { href: "/key-admin/gift-boxes", label: "Ship list" },
   { href: "/key-admin/codes", label: "Codes" },
   { href: "/key-admin/posts", label: "Posts" },
+  { href: "/key-admin/endcap-pass", label: "Endcap passes" },
   { href: "/key-admin/members", label: "Members & Keys" },
   { href: "/key-admin/waitlist", label: "Waitlist" },
   { href: "/key-admin/shopify", label: "Shopify" },

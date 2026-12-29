@@ -25,6 +25,9 @@ import { daysLeftForVip, dollars, showVipCelebration, trialShopUrl } from "@/lib
 import { memberHeldSalesCount } from "@/lib/key/sales-service";
 import { heldSalesLine } from "@/lib/key/leak";
 import { adRightsWaitingOnMember } from "@/lib/key/ad-rights-service";
+import { Countdown } from "@/components/key/countdown";
+import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
+import { inStoreBonusLabel, inStoreOffer } from "@/lib/key/instore";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +123,20 @@ export default async function KeyHome() {
         ) : vipBanner ? (
           <VipBanner title={vipBanner.title} scentHref={vipBanner.scentHref} button={KEY_CONFIG.vip.pickScentButton} />
         ) : null}
+        {/* The endcap week (until KEY_CONFIG.inStoreVideo.week.endsAt): the finder, up top while it runs. */}
+        {inStoreOffer(now).coversAds && (
+          <Link id="h-endcaps" href="/key/endcaps" className="k-plain flex items-center" style={{ gap: 12, minHeight: 64, padding: "10px 14px", borderRadius: 18, background: "#0b0a09", border: "1px solid rgba(230,199,128,.45)", color: "#f2e8d5" }}>
+            <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: 15, fontWeight: 600 }}>Endcaps in {ENDCAP_DOORS.length} Ulta stores</span>
+              <span style={{ fontSize: 13, color: "#c9bea9" }}>
+                {inStoreBonusLabel()} a video · <Countdown endsAt={KEY_CONFIG.inStoreVideo.week.endsAt} serverNow={now.getTime()} compact dark />
+              </span>
+            </span>
+            <span className="k-goldt" style={{ flexShrink: 0, fontSize: 14, fontWeight: 600 }}>
+              Find one →
+            </span>
+          </Link>
+        )}
         {adOffers > 0 && (
           <Link href="/key/posts" className="k-pill k-gold k-pill-gold">
             We want to run your video as an ad

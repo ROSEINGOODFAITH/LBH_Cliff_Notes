@@ -1,8 +1,25 @@
 "use client";
 
-import { useActionState, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useActionState, useMemo, useRef, useState, type ReactNode } from "react";
+import { Countdown } from "@/components/key/countdown";
+import { isEndcapStore } from "@/lib/key/endcap-doors";
+import { checkVideoFile, instoreVideoPath, VIDEO_FILE_PROBLEM } from "@/lib/key/instore-upload";
 import { searchUltaDoors, ultaDoor, type UltaDoor } from "@/lib/key/ulta-doors";
 import { requestInStoreVideoAction, type InStoreFormState } from "./instore-actions";
+
+/** The endcap week, as the step needs it (built on the server from inStoreOffer). Null after the week. */
+export interface InStoreWeek {
+  endsAt: string;
+  serverNow: number;
+  endsLabel: string;
+  /** "Our ads use your own link, so you also earn 15% on every sale from your ad." */
+  adLinkLine: string;
+  /** "We approve or decline it within 24 hours. Paid 1 day after we approve it." */
+  timing: string;
+  /** The ad terms, one short line each (the same text saved with the request), ending with the two in-store rules. */
+  terms: string[];
+}
 
 export interface InStoreView {
   /** none = can send one · requested = with LBH · approved = bonus earned · declined = can send another */
@@ -14,6 +31,7 @@ export interface InStoreView {
 }
 
 const card = { background: "#ece6dc", borderRadius: 20, padding: 14 } as const;
+const ACCEPT = "video/mp4,video/quicktime,video/*,.mp4,.mov";
 const small = { fontSize: 13, lineHeight: "18px", color: "#3a342d" } as const;
 
 /**
@@ -23,11 +41,49 @@ const small = { fontSize: 13, lineHeight: "18px", color: "#3a342d" } as const;
  * sent it shows where the request stands. `icon`, `findStore` and `finePrint`
  * are rendered on the server and passed in.
  */
-export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adNote, approveDays, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; view: InStoreView; bonus: string; adNote: string; approveDays: number; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
+export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initialStore, week, view, bonus, adNote, answerWithin, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; memberId: string; initialStore?: string | null; week: InStoreWeek | null; view: InStoreView; bonus: string; adNote: string; answerWithin: string; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
   const [state, action, pending] = useActionState<InStoreFormState | null, FormData>(requestInStoreVideoAction, null);
-  const [on, setOn] = useState(false);
+  const start = ultaDoor(initialStore);
+  const [on, setOn] = useState(Boolean(start));
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<UltaDoor | null>(null);
+  const [picked, setPicked] = useState<UltaDoor | null>(start);
+  const [agreed, setAgreed] = useState(false);
+  const [video, setVideo] = useState<{ path: string; name: string } | null>(null);
+  const [upload, setUpload] = useState<{ pct: number } | null>(null);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const hasVideo = postHasLink || Boolean(video);
+  const ready = Boolean(picked) && hasVideo && (!week || agreed) && !upload;
+
+  async function onFile(file: File | undefined) {
+    setUploadErr(null);
+    if (!file) return;
+    const check = checkVideoFile(file);
+    if (!check.ok) {
+      setUploadErr(VIDEO_FILE_PROBLEM[check.problem]);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    setUpload({ pct: 0 });
+    try {
+      const { upload: put } = await import("@vercel/blob/client");
+      const blob = await put(instoreVideoPath(memberId, file.name), file, {
+        access: "private",
+        handleUploadUrl: "/key/upload/instore",
+        contentType: file.type || undefined,
+        multipart: file.size > 20 * 1024 * 1024,
+        onUploadProgress: (p) => setUpload({ pct: Math.round(p.percentage) }),
+      });
+      setVideo({ path: blob.pathname, name: file.name });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      const plain = ["Sign in first.", "That upload isn't allowed.", "Upload isn't working right now. Paste your post link instead."].find((p) => msg.includes(p));
+      setUploadErr(plain ?? "Upload didn't work. Try again, or paste your post link.");
+      if (fileRef.current) fileRef.current.value = "";
+    } finally {
+      setUpload(null);
+    }
+  }
   const results = useMemo(() => (picked ? [] : searchUltaDoors(query, 6)), [query, picked]);
   const elsewhere = view.postNumber && view.postNumber !== postNumber ? ` · Post ${view.postNumber}` : "";
 
@@ -48,7 +104,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
                 : view.money === "ready"
                   ? "Ready. It goes out with your next payout."
                   : "Pending. It goes out with your next payout."
-              : `Paid only once Laurel Bath House approves it. We answer within ${approveDays} days.`}
+              : `Paid only once Laurel Bath House approves it. We answer ${answerWithin}.`}
           </span>
           {view.store && <span style={{ ...small, color: "#4f4840" }}>{view.store}</span>}
         </div>
@@ -65,6 +121,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
             Filmed inside Ulta
           </span>
           <span style={small}>{bonus} per approved video. Only approved videos are paid.{adNote && ` ${adNote}`}</span>
+          {week && <span style={{ ...small, fontWeight: 600 }}>{week.adLinkLine}</span>}
         </div>
         <button
           type="button"
@@ -79,6 +136,19 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
         </button>
       </div>
 
+      {week && (
+        <div className="flex flex-wrap items-center justify-between" style={{ gap: 10, padding: "10px 12px", borderRadius: 14, background: "#0b0a09", color: "#f2e8d5" }}>
+          <span className="flex flex-col" style={{ gap: 2 }}>
+            <span className="k-cap" style={{ color: "#e6c780" }}>Endcap week ends in</span>
+            <span style={{ fontSize: 12, color: "#b3a998" }}>{week.endsLabel}</span>
+          </span>
+          <Countdown endsAt={week.endsAt} serverNow={week.serverNow} dark />
+          <Link href="/key/endcaps" className="k-plain k-u flex items-center" style={{ minHeight: 44, fontSize: 14, fontWeight: 600, color: "#e6c780" }}>
+            Find an endcap store →
+          </Link>
+        </div>
+      )}
+
       {view.status === "declined" && (
         <p role="status" style={{ margin: 0, padding: "10px 12px", borderRadius: 12, background: "#f3e2d8", ...small }}>
           <b>Not approved, so not paid.</b> {view.declineReason} You can send another.
@@ -89,11 +159,13 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
         <form action={action} className="flex flex-col" style={{ gap: 10 }}>
           <input type="hidden" name="postId" value={postId} />
           <input type="hidden" name="storeNum" value={picked?.num ?? ""} />
+          <input type="hidden" name="videoPath" value={video?.path ?? ""} />
           {picked ? (
             <div className="flex items-center justify-between" style={{ gap: 10, minHeight: 56, padding: "8px 8px 8px 14px", borderRadius: 14, background: "#0b0a09", color: "#f2e8d5" }}>
               <span className="flex flex-col" style={{ gap: 2, minWidth: 0 }}>
                 <span style={{ fontSize: 15, fontWeight: 600 }}>
                   {picked.city}, {picked.state}
+                  {isEndcapStore(picked.num) && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: "#e6c780" }}>ENDCAP</span>}
                 </span>
                 <span style={{ fontSize: 12, lineHeight: "16px", color: "#b3a998", overflowWrap: "anywhere" }}>
                   {picked.street} · {picked.zip}
@@ -140,6 +212,7 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
                     <button type="button" onClick={() => setPicked(ultaDoor(d.num))} className="flex flex-col" style={{ width: "100%", minHeight: 52, gap: 2, padding: "8px 14px", border: "1px solid #b9ae9e", borderRadius: 14, background: "#f5f1ea", color: "#1a1714", textAlign: "left", cursor: "pointer" }}>
                       <span style={{ fontSize: 15, fontWeight: 600 }}>
                         {d.city}, {d.state}
+                        {isEndcapStore(d.num) && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: "#8a6420" }}>ENDCAP</span>}
                       </span>
                       <span style={{ fontSize: 12, lineHeight: "16px", color: "#4f4840", overflowWrap: "anywhere" }}>
                         {d.street} · {d.zip}
@@ -153,10 +226,59 @@ export function InStoreVideo({ postId, postNumber, postHasLink, view, bonus, adN
               </span>
             </div>
           )}
-          {!postHasLink && <span style={small}>Paste your post link above first.</span>}
-          <button type="submit" className="k-pill" disabled={pending || !picked || !postHasLink}>
-            {pending ? "Sending…" : "Send for approval"}
+          <div className="flex flex-col" style={{ gap: 6 }}>
+            <span className="k-cap k-label">Your video</span>
+            {postHasLink && <span style={small}>Your post link is in. You can add the video file too.</span>}
+            {video ? (
+              <div className="flex items-center justify-between" style={{ gap: 10, minHeight: 52, padding: "6px 8px 6px 14px", borderRadius: 14, background: "#f5f1ea" }}>
+                <span style={{ ...small, fontWeight: 600, overflowWrap: "anywhere" }}>✓ {video.name}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideo(null);
+                    if (fileRef.current) fileRef.current.value = "";
+                  }}
+                  style={{ flexShrink: 0, height: 44, padding: "0 12px", border: "1px solid #b9ae9e", borderRadius: 9999, background: "none", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <label className="flex items-center justify-center" style={{ minHeight: 52, padding: "8px 14px", border: "1px dashed #8a6420", borderRadius: 14, background: "#f5f1ea", fontSize: 15, fontWeight: 600, color: "#1a1714", cursor: upload ? "progress" : "pointer" }}>
+                {upload ? `Uploading… ${upload.pct}%` : postHasLink ? "Add the video file (optional)" : "Upload your video"}
+                <input ref={fileRef} type="file" accept={ACCEPT} className="k-sr" disabled={Boolean(upload)} onChange={(e) => void onFile(e.target.files?.[0])} />
+              </label>
+            )}
+            {!postHasLink && !video && <span style={small}>Or paste your post link above. .mp4 or .mov, up to 200 MB.</span>}
+            {uploadErr && (
+              <span role="alert" style={{ fontSize: 13, color: "#9a3412" }}>
+                {uploadErr}
+              </span>
+            )}
+          </div>
+
+          {week && (
+            <div className="flex flex-col" style={{ gap: 8, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea" }}>
+              <span className="k-cap k-label">The ad deal</span>
+              <ul className="flex flex-col" style={{ margin: 0, padding: "0 0 0 18px", gap: 4 }}>
+                {week.terms.map((t) => (
+                  <li key={t} style={small}>
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <span style={{ ...small, color: "#4f4840" }}>{week.timing}</span>
+              <label className="flex items-start" style={{ gap: 10, minHeight: 44, paddingTop: 4, cursor: "pointer" }}>
+                <input type="checkbox" name="acceptTerms" value="yes" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} required style={{ width: 22, height: 22, flexShrink: 0, marginTop: 1, accentColor: "#8a6420" }} />
+                <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#1a1714" }}>I agree. Laurel Bath House can run my video as an ad.</span>
+              </label>
+            </div>
+          )}
+
+          <button type="submit" className="k-pill" disabled={pending || !ready}>
+            {pending ? "Sending…" : upload ? "Uploading…" : "Send for approval"}
           </button>
+          {!pending && !ready && !upload && <span style={{ ...small, color: "#4f4840" }}>{!picked ? "Pick your store." : !hasVideo ? "Add your post link or video." : week && !agreed ? "Tick the box to agree." : ""}</span>}
           {state && !state.ok && (
             <span role="alert" style={{ fontSize: 13, color: "#9a3412" }}>
               {state.message}

@@ -162,6 +162,13 @@
       "when": 1798473600000,
       "tag": "0024_key_ad_rights",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798560000000,
+      "tag": "0025_key_endcap_week",
+      "breakpoints": true
     }
   ]
 }

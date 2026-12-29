@@ -21,29 +21,81 @@ import { db } from "@/db";
 import { keyAttributedOrders, keyInstoreVideos, keyMembers, keyPosts } from "@/db/schema";
 import { AD_RIGHTS_SOURCE } from "./ad-rights";
 import { KEY_CONFIG } from "./config";
-import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreBonusLabel, inStoreBonusLedgerRow, inStoreOffer, judgeInStoreRequest, type InStoreRefusal } from "./instore";
+import { IN_STORE_REFUSAL, IN_STORE_SOURCE, inStoreAdTerms, inStoreBonusLabel, inStoreBonusLedgerRow, inStoreOffer, judgeInStoreRequest, type InStoreRefusal } from "./instore";
+import { isMemberVideoPath } from "./instore-upload";
+import { envSet, keyMockMode } from "./adapters/mode";
 import { isPending } from "./money";
+import { memberRates, rateLabel } from "./rates";
 import { ultaDoorLabel } from "./ulta-doors";
+import { fullLink } from "./vanity";
 import { handleOf, n, type KeyMember } from "./service";
 
 export type KeyInstoreVideo = typeof keyInstoreVideos.$inferSelect;
 
 /* ------------------------------------------------------------- the creator */
 
+/** The creator's link rate as they read it ("15%"): what they earn on sales from an ad built with their video. */
+export function memberLinkRateLabel(member: Parameters<typeof memberRates>[0]): string {
+  return rateLabel(memberRates(member).link);
+}
+
 /**
- * Creator: send a post in for the in-store video bonus. Refused with a plain
- * message when they already have one waiting or approved, when the post has
- * no submitted link, or when the store is not on the door list.
+ * The uploaded file is really there, is a video, and is not too big (real blob store only;
+ * in mock mode the path check alone decides). Never throws.
  */
-export async function requestInStoreVideo(member: KeyMember, postId: string | null, storeNum: string | null): Promise<{ ok: boolean; message: string; reason?: InStoreRefusal }> {
+async function storedVideoOk(pathname: string): Promise<boolean> {
+  if (keyMockMode() || !envSet("BLOB_READ_WRITE_TOKEN")) return true;
+  try {
+    const { head } = await import("@vercel/blob");
+    const h = await head(pathname);
+    return (h.contentType ?? "").startsWith("video/") && h.size > 0 && h.size <= KEY_CONFIG.inStoreVideo.upload.maxBytes;
+  } catch {
+    return false;
+  }
+}
+
+export interface InStoreRequestInput {
+  postId: string | null;
+  storeNum: string | null;
+  /** The uploaded file's blob path (from the phone). Checked: it must be under key-instore/<this member>/. */
+  videoPath?: string | null;
+  /** The ad terms box was ticked. Required on the server while the week's offer covers ads. */
+  acceptedTerms?: boolean;
+  now?: Date;
+}
+
+/**
+ * Creator: send a video in for the in-store video bonus: their post link and/or the uploaded
+ * file. Refused with a plain message when they already have one waiting or approved, when
+ * there is neither a submitted link nor a file, when the store is not on the door list, or,
+ * during the week, when the ad terms box was not ticked. A week request saves the exact
+ * terms, their version, when they were accepted, the creator's own link (ads point there,
+ * so they earn on sales) and the faster payout.
+ */
+export async function requestInStoreVideo(member: KeyMember, input: InStoreRequestInput): Promise<{ ok: boolean; message: string; reason?: InStoreRefusal }> {
   const refuse = (reason: InStoreRefusal) => ({ ok: false, message: IN_STORE_REFUSAL[reason], reason });
+  const now = input.now ?? new Date();
+  const { postId, storeNum } = input;
   const [post] = postId && /^[0-9a-f-]{36}$/i.test(postId) ? await db.select().from(keyPosts).where(and(eq(keyPosts.id, postId), eq(keyPosts.memberId, member.id))).limit(1) : [];
+  const videoPath = isMemberVideoPath(input.videoPath, member.id) ? input.videoPath : null;
+  if (input.videoPath && !videoPath) return { ok: false, message: "That upload didn't work. Pick the video again." };
+  if (videoPath && !(await storedVideoOk(videoPath))) return { ok: false, message: "Your video didn't finish uploading. Pick it again." };
   const existing = await db.select({ status: keyInstoreVideos.status }).from(keyInstoreVideos).where(eq(keyInstoreVideos.memberId, member.id));
-  const verdict = judgeInStoreRequest({ existing, postHasLink: Boolean(post && (post.tiktokLocked || post.igLocked)), storeNum });
+  const offer = inStoreOffer(now);
+  const verdict = judgeInStoreRequest({ existing, postHasLink: Boolean(post && (post.tiktokLocked || post.igLocked)), hasVideoFile: Boolean(videoPath), storeNum, needsTerms: offer.coversAds, acceptedTerms: input.acceptedTerms === true });
   if (!verdict.ok) return refuse(verdict.reason);
+  const week = offer.coversAds
+    ? {
+        adTerms: inStoreAdTerms(memberLinkRateLabel(member), offer).join("\n"),
+        adTermsVersion: KEY_CONFIG.inStoreVideo.week.termsVersion,
+        adTermsAcceptedAt: now,
+        adLink: member.vanity ? fullLink(member.vanity) : null,
+        payDaysAfterApproval: offer.payDaysAfterApproval,
+      }
+    : {};
   const inserted = await db
     .insert(keyInstoreVideos)
-    .values({ memberId: member.id, postId: post!.id, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: inStoreOffer().bonusCents })
+    .values({ memberId: member.id, postId: post?.id ?? null, storeNum: verdict.door.num, store: ultaDoorLabel(verdict.door), bonusCents: offer.bonusCents, videoPath, ...week })
     .onConflictDoNothing()
     .returning({ id: keyInstoreVideos.id });
   // Lost a race with a second tap: the other request is the one that counts.
@@ -119,11 +171,12 @@ export async function reviewInStoreVideo(id: string, approve: boolean, by: strin
   }
   const inserted = await db
     .insert(keyAttributedOrders)
-    .values(inStoreBonusLedgerRow({ memberId: row.memberId, postId: row.postId, bonusCents: row.bonusCents, requestedAt: row.createdAt, reviewedBy: row.reviewedBy ?? by, reviewedAt: row.reviewedAt ?? now }))
+    .values(inStoreBonusLedgerRow({ memberId: row.memberId, postId: row.postId, bonusCents: row.bonusCents, requestedAt: row.createdAt, reviewedBy: row.reviewedBy ?? by, reviewedAt: row.reviewedAt ?? now, payDaysAfterApproval: row.payDaysAfterApproval }))
     .onConflictDoNothing()
     .returning({ id: keyAttributedOrders.id });
   const label = inStoreBonusLabel(row.bonusCents);
-  if (inserted.length) return { ok: true, message: `Approved. ${label} added to their earnings. It goes out with the next payout batch you sign off.` };
+  const when = row.payDaysAfterApproval != null ? `It is ready for a payout batch in ${row.payDaysAfterApproval} day${row.payDaysAfterApproval === 1 ? "" : "s"} (endcap week terms).` : "It goes out with the next payout batch you sign off.";
+  if (inserted.length) return { ok: true, message: `Approved. ${label} added to their earnings. ${when}` };
   return { ok: !fresh, message: fresh ? `Approved, but this creator already had their one ${label} in-store bonus. Nothing more was added.` : `Already approved. The ${label} is in their earnings.` };
 }
 

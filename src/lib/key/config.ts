@@ -365,7 +365,22 @@ export const KEY_CONFIG = {
      * as an ad. Every screen reads it through inStoreOffer() in instore.ts and
      * goes back to bonusCents by itself. A request keeps the amount it was sent at.
      */
-    week: { bonusCents: 25_000, endsAt: "2027-01-04T00:00:00-08:00" },
+    week: {
+      bonusCents: 25_000,
+      /**
+       * THE ONE END DATE for the endcap week (Ulta endcaps in 76 stores from Dec 27 2026):
+       * the countdown, the $250, the ad terms, the fast-pass links (they stop working
+       * `endcap.passGraceDays` after this) and the faster payout all read it. Change it
+       * here and everything moves with it. After it, the normal $200 terms come back.
+       */
+      endsAt: "2027-01-04T00:00:00-08:00",
+      /** DAVID'S DECISION (Dec 28 2026): during the week, approved or declined within 24 hours… */
+      approveWithinHours: 24,
+      /** …and paid 1 day after approval (the bonus clears for the next payout batch then). */
+      payDaysAfterApproval: 1,
+      /** Saved with every week request, so a later wording change never rewrites an old deal. */
+      termsVersion: "endcap-week-2026-12-v1",
+    },
     /** Paid videos per creator, ever. Enforced on the server and in the database. */
     maxPerCreator: 1,
     /** Stated rule: the video is at least this long. Checked by eye when approving. */
@@ -387,6 +402,27 @@ export const KEY_CONFIG = {
     /** Public store locator on the website ("Find your store"). */
     storeLocatorUrl: "https://www.laurelbathhouse.com/pages/ulta-locator",
     maxDeclineReasonChars: 300,
+    /**
+     * Uploading the video file instead of (or as well as) a post link. Stored in the PRIVATE
+     * Vercel Blob store under key-instore/<member id>/; only the team can play it back.
+     */
+    upload: {
+      maxBytes: 200 * 1024 * 1024,
+      /** What the phone picker offers. The server only accepts video/* content types. */
+      accept: "video/mp4,video/quicktime,.mp4,.mov",
+      extensions: ["mp4", "mov", "m4v"],
+    },
+  },
+
+  /**
+   * The endcap week (Dec 28 2026): Ulta set up Laurel Bath House endcaps in 76 stores
+   * (list: src/lib/key/endcap-doors.ts). David emails creators a personal "fast pass" link
+   * (/key/pass/<token>): they sign in with that email and are in straight away, no waitlist,
+   * no onboarding. The week itself ends at inStoreVideo.week.endsAt.
+   */
+  endcap: {
+    /** A fast-pass link keeps working this many days after the week ends. */
+    passGraceDays: 3,
   },
 
   /**

@@ -543,3 +543,24 @@ He can ask for a new file, or take an offer back before it is accepted. No email
 
 - The exact terms are saved on each offer. Wording lives in `adRightsTerms` (`src/lib/key/ad-rights.ts`).
 - **Migration**: `drizzle/0024_key_ad_rights.sql` creates one new, empty table, `key_ad_rights`. Only adds, can run twice.
+
+## 14. Endcap week (Dec 28 2026)
+
+Ulta put Laurel Bath House endcaps in 76 stores. David emails creators a personal **fast pass**;
+they sign in with that email and are straight in.
+
+- **One end date**: `KEY_CONFIG.inStoreVideo.week.endsAt`. The countdown, the $250, the ad terms,
+  the 24-hour answer / paid-1-day-after-approval timing and the pass links (plus
+  `KEY_CONFIG.endcap.passGraceDays`) all read it. After it, the normal $200 terms come back.
+- **Endcap stores**: `src/lib/key/endcap-doors.ts` (store numbers from Ulta's POG export; every one is
+  on the door list). Finder: `/key/endcaps` (linked from Home, the in-store video step and the pass).
+- **Fast pass**: Back Room → **Endcap passes**: paste emails, get `email,link` (copy or CSV). Nothing
+  is emailed or saved. Links are HMAC-signed with a key derived from `CLERK_SECRET_KEY`. Opening
+  one and signing in with that email approves them through the normal paths (their application's
+  approval, or a house Key) and skips onboarding. Another email is turned away.
+- **In-store video step**: post link or uploaded video (mp4/mov, 200 MB, private Blob store under
+  `key-instore/<member id>/`; token route `/key/upload/instore`). The team plays it from Back Room →
+  Posts via `/key/video/…`. During the week a ticked ad-terms box is required (checked on the server);
+  the terms text, version, time and the creator's own link (for the ad's URL) are saved.
+- **Migration**: `drizzle/0025_key_endcap_week.sql` adds six empty, nullable columns to
+  `key_instore_videos`. Only adds, can run twice, changes no existing row.

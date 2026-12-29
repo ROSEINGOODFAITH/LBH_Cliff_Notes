@@ -144,12 +144,12 @@ test("it is a bonus, not a sale: Bottles Sold, rank and the pot do not move", ()
 
 test("this week only (David, Dec 27 2026): $250 and ad use until Sunday midnight Pacific, then $200 again by itself", () => {
   const during = inStoreOffer(new Date("2027-01-03T23:59:00-08:00"), false);
-  assert.deepEqual(during, { bonusCents: 25_000, coversAds: true });
+  assert.deepEqual(during, { bonusCents: 25_000, coversAds: true, answerWithin: "within 24 hours", payDaysAfterApproval: 1 });
   const fine = inStoreFinePrint(undefined, during).join(" ");
   assert.match(fine, /\$250 per approved video/);
   assert.match(fine, /The \$250 also covers us sharing your video on social and running it as an ad for 12 months\./);
   assert.doesNotMatch(fine, /Social only|\$200/);
   const after = inStoreOffer(new Date("2027-01-04T00:00:00-08:00"), false);
-  assert.deepEqual(after, { bonusCents: 20_000, coversAds: false });
+  assert.deepEqual(after, { bonusCents: 20_000, coversAds: false, answerWithin: "within 3 days", payDaysAfterApproval: null });
   assert.match(inStoreFinePrint(undefined, after).join(" "), /\$200 per approved video.*Social only/);
 });
