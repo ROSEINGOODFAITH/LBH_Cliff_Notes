@@ -36,7 +36,10 @@ export default async function EndcapsPage() {
           Find an <span className="k-it">endcap.</span>
         </h1>
         <p style={{ margin: 0, fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
-          We&apos;re in {ULTA_DOORS.length} Ulta stores, but only {ENDCAP_DOORS.length} of them have our endcap. These are the endcap stores.
+          We&apos;re in {ULTA_DOORS.length} Ulta stores, but only {ENDCAP_DOORS.length} of them have our endcap. These are the endcap stores.{" "}
+          <Link href="/key/submit?instore=1#instore" className="k-u" style={{ fontWeight: 600, color: "#1a1714" }}>
+            No endcap near you? Pick any Ulta →
+          </Link>
         </p>
 
         {live && (

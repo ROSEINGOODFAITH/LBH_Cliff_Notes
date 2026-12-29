@@ -147,7 +147,7 @@ export default async function PassPage({ params, searchParams }: { params: Promi
         </h1>
         <p style={{ margin: 0, fontSize: 18, lineHeight: "25px", fontWeight: 600, ...light }}>We&apos;re in {ULTA_DOORS.length} Ulta stores. {ENDCAP_DOORS.length} of them have our endcap this week.</p>
         <p style={{ margin: 0, fontSize: 16, lineHeight: "23px", ...light }}>
-          We pay <b>{inStoreBonusLabel(offer.bonusCents)} per approved video</b> of you next to our endcap, filmed inside the store.
+          We pay <b>{inStoreBonusLabel(offer.bonusCents)} per approved video</b> of you next to our endcap (or our shelf), filmed inside the store.
         </p>
       </div>
       {offer.coversAds && (
