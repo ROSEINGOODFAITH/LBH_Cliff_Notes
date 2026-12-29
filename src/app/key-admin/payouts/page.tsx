@@ -9,6 +9,7 @@ import { membersWithOwnRates } from "@/lib/key/prebuilt-store";
 import { ratesSummary } from "@/lib/key/rates";
 import { approvePayAllAction, markPaidAction, refreshBatchAction } from "../actions";
 import { Card, Empty, H2, KeyAdminShell, day } from "../admin-shell";
+import { PayoutEditor } from "../payout-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,9 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   ];
   const inviteCredit = rows.reduce((s, r) => s + r.inviteCreditCents, 0);
   const live = payoutsLive();
+  // Store credit only because they never picked anything (the default), and cash with nowhere to send it.
+  const neverChose = rows.filter((r) => r.neverChose);
+  const noHandle = rows.filter((r) => r.method !== "store_credit" && !r.payoutHandle);
   return (
     <KeyAdminShell active="/key-admin/payouts" eyebrow="Payouts" msg={sp.msg} title={<>Approve &amp; <span className="k-it">pay.</span></>}>
       <section className="a-card flex flex-wrap items-center justify-between" style={{ gap: 16, padding: "20px 22px" }}>
@@ -48,6 +52,17 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
           <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
             {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
           </span>
+          {neverChose.length || noHandle.length ? (
+            <span className="a-warn" style={{ fontSize: 13, fontWeight: 600 }}>
+              {[
+                neverChose.length ? `${neverChose.length} ${neverChose.length === 1 ? "member has" : "members have"} not chosen how to be paid: approving now pays them in store credit by default` : "",
+                noHandle.length ? `${noHandle.length} picked cash with nothing on file: pay by hand` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              . Set it below first if they told you.
+            </span>
+          ) : null}
         </div>
         <form action={approvePayAllAction}>
           <button type="submit" className="k-pill k-gold k-pill-gold" style={{ padding: "0 28px", width: "auto" }} disabled={!rows.length}>Approve &amp; pay all</button>
@@ -59,7 +74,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
           <Empty>Nothing payable right now.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ minWidth: 820 }}>
+            <table style={{ minWidth: 980 }}>
               <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Earnings</th><th className="a-num">Bonuses</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -68,7 +83,10 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                       {r.handle}
                       {ownRates.has(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</div> : null}
                     </td>
-                    <td>{METHOD[r.method] ?? r.method}</td>
+                    <td>
+                      {r.neverChose ? "Store credit (default)" : METHOD[r.method] ?? r.method}
+                      <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
+                    </td>
                     <td className={r.method !== "store_credit" && !r.payoutHandle ? "a-warn" : "a-mute"} style={{ fontSize: 13 }}>{r.method === "store_credit" ? r.email ?? "no email" : r.payoutHandle ?? "nothing on file — will be pay by hand"}</td>
                     <td className="a-num">
                       {formatMoney(r.commissionCents)}

@@ -7,9 +7,11 @@ import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
 import { IN_STORE_AGREE_LABEL, inStoreAdTerms, inStoreBonusLabel, inStoreDealChips, inStoreOffer, inStoreUsedLine } from "@/lib/key/instore";
 import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
+import { payoutState } from "@/lib/key/payout-choice";
 import { currentPost, getOrCreateDraftPost } from "@/lib/key/service";
 import { requireKeyMember } from "@/lib/key/session";
 import { EndcapWizard, type WizardDeal } from "./wizard";
+import "../payout/payout.css";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,8 @@ export default async function EndcapsPage({ searchParams }: { searchParams: Prom
   // Their post link, already pasted on Submit, is filled in for them (unless an in-store video already rides on that post).
   const postLink = post ? (post.tiktokLocked ? post.tiktokUrl : post.igLocked ? post.igUrl : null) : null;
   const initialLink = postLink && inStore?.live?.postId !== post?.id ? postLink : null;
+  // Not chosen how to be paid yet (a fast-pass creator is never asked at sign-up): one compact row, never in the way of sending.
+  const askPayout = payoutState(member).needsChoice;
   const deal: WizardDeal | null = week ? { chips: inStoreDealChips(linkRate), terms: inStoreAdTerms(linkRate, offer), agreeLabel: IN_STORE_AGREE_LABEL } : null;
   return (
     <KeyShell active="/key" loungeNew={lounge.count}>
@@ -68,6 +72,12 @@ export default async function EndcapsPage({ searchParams }: { searchParams: Prom
             {[approved ? `${approved} approved` : "", waiting ? `${waiting} with us` : ""].filter(Boolean).join(" · ")}. {inStoreUsedLine(used)}.
           </p>
         )}
+        {askPayout && used > 0 && (
+          <a href="/key/payout" className="p-nudge p-nudge-top k-tap">
+            <span>How should we pay you?</span>
+            <span className="p-go">Choose →</span>
+          </a>
+        )}
         {inStore?.lastDeclined?.declineReason && (
           <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
             <b>Last one wasn&apos;t approved, so not paid.</b> {inStore.lastDeclined.declineReason} You can send another.
@@ -85,6 +95,7 @@ export default async function EndcapsPage({ searchParams }: { searchParams: Prom
           used={used}
           max={max}
           bonus={bonus}
+          askPayout={askPayout}
         />
 
         <InStoreFinePrint label="The rules" />

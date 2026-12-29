@@ -3,13 +3,15 @@
 import { cookies, headers } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { KEY_CONFIG, type PayoutMethod } from "@/lib/key/config";
+import { KEY_CONFIG } from "@/lib/key/config";
+import { judgePayoutChoice } from "@/lib/key/payout-choice";
+import { savePayoutChoice } from "@/lib/key/payout-choice-service";
 import { isWellFormedToken, needsRequest } from "@/lib/key/invites";
 import { requestKeyFromInvite } from "@/lib/key/invite-request-service";
 import { parseHandleInput } from "@/lib/key/handles";
 import { normalizePostUrl, validatePostUrl } from "@/lib/key/vanity";
 import { appOrigin, getKeyUser, getMemberForUser, INVITE_COOKIE, requireKeyMember } from "@/lib/key/session";
-import { applyStorageKey, loungeStorageKey, recipientFor, safePut, UPLOAD_FAILED, type AdCheck, type ShipTo } from "@/lib/key/adapters";
+import { applyStorageKey, loungeStorageKey, safePut, UPLOAD_FAILED, type AdCheck, type ShipTo } from "@/lib/key/adapters";
 import { adSource, checkProofs, cleanPostUrl, cleanProofUrl, growTogetherTicked, hasHardProof } from "@/lib/key/filter";
 import { submitApplication } from "@/lib/key/filter-service";
 import { alertNewApplication } from "@/lib/key/apply-alert-service";
@@ -305,13 +307,10 @@ export async function saveCardAction(fd: FormData) {
   const { member } = await requireKeyMember();
   const section = s(fd, "section");
   if (section === "pay") {
-    const method = s(fd, "payoutMethod") as PayoutMethod | null;
-    const okMethod = method && (KEY_CONFIG.payouts.methods as readonly string[]).includes(method) ? method : (member.payoutMethod as PayoutMethod);
-    const dest = s(fd, "payoutHandle");
-    if (okMethod === "paypal" && dest && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dest)) redirect("/key/card?err=paypal");
-    // Venmo pays to a US phone or a Venmo @handle: refuse anything the payout would bounce (e.g. the old PayPal email left in the box).
-    if (okMethod === "venmo" && dest && !recipientFor("venmo", dest).ok) redirect("/key/card?err=venmo");
-    await updateMember(member.id, { payoutMethod: okMethod, payoutHandle: okMethod === "store_credit" ? member.payoutHandle : dest ?? member.payoutHandle });
+    // One set of rules for every place the payout choice is saved (payout-choice.ts); the save also marks it as chosen.
+    const verdict = judgePayoutChoice({ method: s(fd, "payoutMethod"), handle: s(fd, "payoutHandle"), current: member });
+    if (!verdict.ok) redirect(`/key/card?err=${verdict.error === "venmo" ? "venmo" : "paypal"}`);
+    await savePayoutChoice(member.id, verdict);
   } else if (section === "handles") {
     const tiktok = handle(s(fd, "tiktok"));
     const ig = handle(s(fd, "instagram"));

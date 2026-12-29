@@ -1,0 +1,27 @@
+/* THE KEY — the payout page only (/key/payout). Three big choices, one box, one button. */
+
+.key-app .p-opt { display: flex; align-items: center; gap: 14px; min-height: 84px; padding: 14px 16px; border-radius: 20px; background: var(--k-greige-2); color: #1a1714; cursor: pointer; box-shadow: inset 0 0 0 1px #cfc6b8; }
+.key-app .p-opt .p-disc { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 9999px; background: #141210; color: #e6c780; }
+.key-app .p-opt .p-name { font-size: 18px; line-height: 22px; font-weight: 600; }
+.key-app .p-opt .p-note { font-size: 13px; line-height: 18px; color: #4f4840; }
+.key-app .p-opt .p-worth { margin-left: auto; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key-app .p-opt .p-tick { display: none; flex-shrink: 0; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9999px; background: #e6c780; color: #0b0a09; }
+
+.key-app input:checked + .p-opt { background: #0b0a09; color: #f2e8d5; box-shadow: inset 0 0 0 1.5px #c39a4c, 0 0 22px rgba(255,212,130,.3); }
+.key-app input:checked + .p-opt .p-disc { background: #e6c780; color: #0b0a09; }
+.key-app input:checked + .p-opt .p-note { color: #cfc5b4; }
+.key-app input:checked + .p-opt .p-worth { color: #e6c780; }
+.key-app input:checked + .p-opt .p-tick { display: flex; }
+.key-app input:focus-visible + .p-opt { outline: 2px solid #c39a4c; outline-offset: 2px; }
+
+/* 16px so iPhone Safari does not zoom in on focus. */
+.key-app .p-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: #1a1714; }
+.key-app .p-field .k-input { height: 54px; border-radius: 14px; background: #fff; font-size: 16px; font-weight: 400; }
+.key-app .p-err { margin: 0; padding: 10px 14px; border-radius: 14px; background: #f3e2d8; font-size: 14px; line-height: 20px; font-weight: 600; color: #1a1714; }
+
+/* The compact "How should we pay you?" row on the endcap page. */
+.key-app .p-nudge { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border-radius: 16px; background: #0b0a09; color: #f2e8d5; box-shadow: inset 0 0 0 1.5px #c39a4c; font-size: 15px; font-weight: 600; text-decoration: none; }
+.key-app a.p-nudge, .key-app a.p-nudge:hover { color: #f2e8d5; text-decoration: none; }
+.key-app .p-nudge .p-go { margin-left: auto; color: #e6c780; white-space: nowrap; }
+/* The "Got it" screen carries its own copy of the row: never show the two at once. */
+.key-app main:has(section[aria-label="Video sent"]) .p-nudge-top { display: none; }

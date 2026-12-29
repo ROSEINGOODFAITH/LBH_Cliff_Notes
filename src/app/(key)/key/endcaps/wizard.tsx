@@ -37,7 +37,7 @@ type Step = 1 | 2 | 3;
  * phone straight to the private store while they carry on to step 3. The success screen is this
  * component's own state: a page refresh behind it (the counts on Home and here) cannot wipe it.
  */
-export function EndcapWizard({ memberId, postId, initialLink, initialStoreNum, startAny, week, deal, used, max, bonus }: { memberId: string; postId: string | null; initialLink?: string | null; initialStoreNum?: string | null; startAny?: boolean; week: boolean; deal: WizardDeal | null; used: number; max: number; bonus: string }) {
+export function EndcapWizard({ memberId, postId, initialLink, initialStoreNum, startAny, week, deal, used, max, bonus, askPayout }: { memberId: string; postId: string | null; initialLink?: string | null; initialStoreNum?: string | null; startAny?: boolean; week: boolean; deal: WizardDeal | null; used: number; max: number; bonus: string; /** They haven't chosen how to be paid: the "Got it" screen offers it (never required). */ askPayout?: boolean }) {
   const start = ultaDoor(initialStoreNum);
   const [picked, setPicked] = useState<UltaDoor | null>(start);
   const [step, setStep] = useState<Step>(start ? 2 : 1);
@@ -220,6 +220,12 @@ export function EndcapWizard({ memberId, postId, initialLink, initialStoreNum, s
               {done.used} of {done.max} paid videos used
             </span>
           </span>
+          {askPayout && (
+            <Link href="/key/payout" className="k-plain k-tap flex items-center" style={{ alignSelf: "stretch", gap: 12, minHeight: 56, marginTop: 6, padding: "8px 14px", borderRadius: 16, background: "#1c1915", boxShadow: "inset 0 0 0 1px #5a4a2c", fontSize: 15, fontWeight: 600, textAlign: "left", color: "#f2e8d5" }}>
+              <span>How should we pay you?</span>
+              <span style={{ marginLeft: "auto", color: "#e6c780", whiteSpace: "nowrap" }}>Choose →</span>
+            </Link>
+          )}
           {left > 0 ? (
             <button type="button" onClick={again} className="k-pill k-gold k-pill-gold k-tap" style={{ marginTop: 8 }}>
               Send another video

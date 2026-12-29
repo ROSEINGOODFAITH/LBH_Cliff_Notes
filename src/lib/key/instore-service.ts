@@ -201,8 +201,10 @@ export async function memberInStore(memberId: string, now = new Date()): Promise
  *    added. A reason is required.
  * Pressing twice decides once. Approving an already-approved request only
  * makes sure its bonus row exists (the insert is idempotent).
+ * The creator's "your video is approved" email is sent by reviewInStoreVideoAndEmail
+ * (instore-approved-email-service.ts), which is what the Back Room calls.
  */
-export async function reviewInStoreVideo(id: string, approve: boolean, by: string, reason: string | null, now = new Date()): Promise<{ ok: boolean; message: string }> {
+export async function reviewInStoreVideo(id: string, approve: boolean, by: string, reason: string | null, now = new Date()): Promise<{ ok: boolean; message: string; approvedNow?: boolean }> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, message: "Missing video." };
   if (!approve) {
     const why = (reason ?? "").replace(/\s+/g, " ").trim().slice(0, KEY_CONFIG.inStoreVideo.maxDeclineReasonChars);
@@ -240,14 +242,16 @@ export async function reviewInStoreVideo(id: string, approve: boolean, by: strin
     .returning({ id: keyAttributedOrders.id });
   const label = inStoreBonusLabel(row.bonusCents);
   const when = row.payDaysAfterApproval != null ? `It is ready for a payout batch in ${row.payDaysAfterApproval} day${row.payDaysAfterApproval === 1 ? "" : "s"} (endcap week terms).` : "It goes out with the next payout batch you sign off.";
-  if (inserted.length) return { ok: true, message: `Approved. ${label} added to their earnings. ${when}` };
-  return { ok: !fresh, message: fresh ? `Approved, but this video's ${label} was already in their earnings. Nothing more was added.` : `Already approved. The ${label} is in their earnings.` };
+  // `approvedNow` is true for exactly one call per video (the UPDATE above that flipped it to approved):
+  // the "your video is approved" email hangs on it, so a second press or "Add the bonus line" never sends again.
+  if (inserted.length) return { ok: true, approvedNow: fresh, message: `Approved. ${label} added to their earnings. ${when}` };
+  return { ok: !fresh, approvedNow: fresh, message: fresh ? `Approved, but this video's ${label} was already in their earnings. Nothing more was added.` : `Already approved. The ${label} is in their earnings.` };
 }
 
 /** Back Room: in-store videos, waiting first, then the latest decided. */
 export async function listInStoreVideos(now = new Date()) {
   const rows = await db
-    .select({ v: keyInstoreVideos, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo, postNumber: keyPosts.postNumber, tiktokUrl: keyPosts.tiktokUrl, igUrl: keyPosts.igUrl })
+    .select({ v: keyInstoreVideos, tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo, payoutMethod: keyMembers.payoutMethod, payoutHandle: keyMembers.payoutHandle, verified: keyMembers.verified, postNumber: keyPosts.postNumber, tiktokUrl: keyPosts.tiktokUrl, igUrl: keyPosts.igUrl })
     .from(keyInstoreVideos)
     .innerJoin(keyMembers, eq(keyInstoreVideos.memberId, keyMembers.id))
     .leftJoin(keyPosts, eq(keyInstoreVideos.postId, keyPosts.id))
@@ -272,7 +276,7 @@ export async function listInStoreVideos(now = new Date()) {
     /** Which of their spots this is ("video 3 of 5"): live videos in the order they were sent. */
     const liveOrder = theirs.filter((x) => isLiveInStore(x.status)).sort((a, z) => a.createdAt.getTime() - z.createdAt.getTime());
     const videoNo = isLiveInStore(r.v.status) ? liveOrder.findIndex((x) => x.id === r.v.id) + 1 : null;
-    return { v: r.v, handle: handleOf(r), memberNo: r.memberNo, postNumber: r.postNumber, tiktokUrl: r.tiktokUrl, igUrl: r.igUrl, money, payableOn: b && !b.payoutId ? new Date(b.orderedAt.getTime() + KEY_CONFIG.pendingHoldDays * 86_400_000) : null, videoNo, used: inStoreUsed(theirs), approvedCount: theirs.filter((x) => x.status === "approved").length };
+    return { v: r.v, handle: handleOf(r), memberNo: r.memberNo, payout: { payoutMethod: r.payoutMethod, payoutHandle: r.payoutHandle, verified: r.verified }, postNumber: r.postNumber, tiktokUrl: r.tiktokUrl, igUrl: r.igUrl, money, payableOn: b && !b.payoutId ? new Date(b.orderedAt.getTime() + KEY_CONFIG.pendingHoldDays * 86_400_000) : null, videoNo, used: inStoreUsed(theirs), approvedCount: theirs.filter((x) => x.status === "approved").length };
   });
 }
 

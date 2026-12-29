@@ -281,6 +281,23 @@ GET https://<this-app>/api/key/resolve?slug=jules/3    → { ok, slug, code: "JU
 It follows rotations (returns the new code) and reports an expired per-post code as
 `active: false` — then set the cart attribute but skip the discount.
 
+### The "your video is approved" email (Dec 29 2026)
+
+- When you press **Approve** on an in-store video (Back Room → Posts), the creator gets one email:
+  approved, the store, the amount, when it is paid, and three buttons to choose PayPal, Venmo or
+  store credit (+25%). Each button opens `/key/payout` in their account with that option picked.
+  They can also just reply with their PayPal email or Venmo @handle.
+- **Replies come to you**: Reply-To is `KEY_ALERT_EMAIL`, else the first team email in
+  `brand.config.ts` (the same address the owner alerts go to). Type what they reply with into
+  **Paid by → Set it for them** on the video's row, on Members & Keys, or on Payouts.
+- Sent **once per video**. Pressing Approve again or "Add the bonus line" never sends it again.
+  The row shows "Approval email sent" or why it was not. No migration: the send is logged in the
+  `events` table (`key.instore_approved_email`).
+- **It will not send** when `MOCK=1`, `KEY_EMAIL=off`, or Gmail is not set. `KEY_MOCK=1` does not
+  stop it (same as the approval email). A mail problem never fails or undoes the approval.
+- "No payout method yet" = they are on the store-credit default and never chose. A choice saved
+  from Dec 29 2026 on is stamped in `key_members.verified.payoutChosenAt` (no migration).
+
 ## 7. Payouts
 
 - Nothing sends without you pressing **Approve & pay all**.

@@ -9,6 +9,7 @@ import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
 import { changeMemberWord } from "@/lib/key/change-word-service";
+import { setMemberPayoutByTeam } from "@/lib/key/payout-choice-service";
 import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
 import { notNowMessage } from "@/lib/key/filter";
 import { fixApplicantEmail, fixEmailMessage } from "@/lib/key/fix-email-service";
@@ -324,6 +325,20 @@ export async function changeCodeAction(fd: FormData) {
   revalidatePath("/key-admin/members");
   revalidatePath("/key-admin/codes");
   go("/key-admin/members", res.message);
+}
+
+/**
+ * Set a creator's payout method and handle for them (they replied to the "your video is approved" email with it).
+ * On the in-store video row, Members & Keys and Payouts. Same rules as the creator's own form.
+ */
+export async function setMemberPayoutAction(fd: FormData) {
+  await who();
+  const id = rowId(fd);
+  const asked = s(fd, "back");
+  const back = asked === "/key-admin/members" || asked === "/key-admin/payouts" ? asked : "/key-admin/posts";
+  const res = !id ? { message: "Missing member." } : await setMemberPayoutByTeam(id, s(fd, "payoutMethod"), s(fd, "payoutHandle"));
+  for (const p of ["/key-admin/posts", "/key-admin/members", "/key-admin/payouts"]) revalidatePath(p);
+  go(back, res.message);
 }
 
 export async function memberStatusAction(fd: FormData) {

@@ -2,10 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireTeamMember } from "@/lib/auth";
-import { reviewInStoreVideo } from "@/lib/key/instore-service";
+import { reviewInStoreVideoAndEmail } from "@/lib/key/instore-approved-email-service";
 
-/** Back Room: approve or decline one in-store video. Approving adds the bonus to the creator's earnings; nothing is paid here. */
+/**
+ * Back Room: approve or decline one in-store video. Approving adds the bonus to the creator's earnings; nothing is paid here.
+ * The first approval of a video also emails the creator ("your video is approved", with their payout options),
+ * after this response (never in the way of the click, and a mail problem never fails the approval).
+ */
 export async function reviewInStoreVideoAction(fd: FormData) {
   const by = (await requireTeamMember()).email ?? "team";
   const str = (k: string) => {
@@ -16,7 +21,7 @@ export async function reviewInStoreVideoAction(fd: FormData) {
   // `id` property, and React then drops the pressed button's name/value (Approve vs Decline)
   // from the submitted data.
   const id = str("videoId");
-  const res = id ? await reviewInStoreVideo(id, str("decision") === "approve", by, str("reason")) : { message: "Missing video." };
+  const res = id ? await reviewInStoreVideoAndEmail(id, str("decision") === "approve", by, str("reason"), { defer: (task) => after(task) }) : { message: "Missing video." };
   revalidatePath("/key-admin/posts");
   revalidatePath("/key-admin/payouts");
   redirect(`/key-admin/posts?msg=${encodeURIComponent(res.message)}`);

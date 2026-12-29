@@ -23,6 +23,7 @@ import { keyDay, keyIsoDay, pacificTime, startOfKeyMonth } from "./time";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
 import { scheduleBonusResults } from "./lounge-service";
 import { INVITE_BONUS_KIND, isLegacyCreditBonus } from "./invite-bonus";
+import { payoutState } from "./payout-choice";
 
 /** The business time zone as a SQL literal (from config, checked, never user input): Command Center days are Pacific days. */
 const KEY_ZONE = /^[A-Za-z_]+(?:\/[A-Za-z_+-]+)*$/.test(KEY_CONFIG.timeZone) ? KEY_CONFIG.timeZone : "America/Los_Angeles";
@@ -268,6 +269,10 @@ export interface PayoutPreviewRow {
   name: string | null;
   method: PayoutMethod;
   payoutHandle: string | null;
+  /** Store credit only because they never chose (the untouched default), not because they picked it. See payout-choice.ts. */
+  neverChose: boolean;
+  /** key_members.verified as stored (carries the "payout chosen" stamp), for the Back Room's payout form. */
+  verified: unknown;
   commissionCents: number;
   salesNetCents: number;
   bonusCents: number;
@@ -302,7 +307,7 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
   const get = (id: string) => {
     let r = acc.get(id);
     if (!r) {
-      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [], inviteCashCents: 0, inviteCreditCents: 0, inviteItems: [] };
+      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, neverChose: false, verified: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [], inviteCashCents: 0, inviteCreditCents: 0, inviteItems: [] };
       acc.set(id, r);
     }
     return r;
@@ -334,6 +339,8 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     r.name = m.name;
     r.method = m.payoutMethod as PayoutMethod;
     r.payoutHandle = m.payoutHandle;
+    r.verified = m.verified;
+    r.neverChose = payoutState(m).why === "never_chose";
   }
   return [...acc.values()]
     .map((r) => {

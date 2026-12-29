@@ -28,6 +28,8 @@ export interface KeyEmailMessage {
   subject: string;
   text: string;
   html: string;
+  /** Optional: replies go here instead of the sending mailbox (the "your video is approved" email: the owner's address). */
+  replyTo?: string;
 }
 
 export type KeyEmailResult = { sent: true; ref: string | null } | { sent: false; reason: string };
@@ -272,7 +274,7 @@ export const realKeyEmail: KeyEmailAdapter = {
         const t = setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "KeyEmailTimeout" })), SEND_TIMEOUT_MS);
         (t as { unref?: () => void }).unref?.();
       });
-      const sent = await Promise.race([sendEmail({ to: msg.to, subject: msg.subject, body: msg.text, html: msg.html, fromName: APPROVAL_EMAIL_FROM_NAME }), timeout]);
+      const sent = await Promise.race([sendEmail({ to: msg.to, subject: msg.subject, body: msg.text, html: msg.html, fromName: APPROVAL_EMAIL_FROM_NAME, ...(msg.replyTo ? { replyTo: msg.replyTo } : {}) }), timeout]);
       return { sent: true, ref: sent?.id ?? null };
     } catch (e) {
       return { sent: false, reason: emailFailureReason(e) };

@@ -13,6 +13,7 @@ import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-action
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
 import { StorefrontClashWarning } from "../storefront-clash";
 import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
+import { PayoutEditor } from "../payout-editor";
 import { SubmitOnce } from "@/components/key/key-client";
 
 export const dynamic = "force-dynamic";
@@ -49,8 +50,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         <Empty>No members yet. Invite someone from the Waitlist tab.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 1260 }}>
-            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th>Their rate</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
+          <table style={{ minWidth: 1460 }}>
+            <thead><tr><th>Member</th><th>Link</th><th>Joined</th><th className="a-num">Lifetime bottles</th><th>VIP box</th><th>Their rate</th><th>Paid by</th><th className="a-num">Keys</th><th>Grant Keys</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map((m) => {
                 const built = pre.byMember.get(m.id);
@@ -122,6 +123,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     <div className={r.linkIsOwn || r.ultaIsOwn ? "a-gold" : "a-dim"} style={{ fontSize: 12, paddingTop: 4 }}>
                       {r.linkIsOwn || r.ultaIsOwn ? `Own rate: ${rateLabel(r.link)} link · ${rateLabel(r.ulta)} Ulta` : "Standard"}
                     </div>
+                  </td>
+                  <td style={{ minWidth: 190 }}>
+                    {/* The key puts the saved choice back in the form after a save or a refused one (the message changes). */}
+                    <PayoutEditor key={sp.msg ?? ""} memberId={m.id} handle={m.handle} member={m} back="/key-admin/members" />
                   </td>
                   <td className="a-num a-gold">{m.keysAvailable}</td>
                   <td>

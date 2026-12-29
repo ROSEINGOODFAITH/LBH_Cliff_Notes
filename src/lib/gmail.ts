@@ -102,6 +102,8 @@ export interface OutgoingEmail {
   html?: string;
   /** Optional display name for the From line (only used when GMAIL_SENDER is set). */
   fromName?: string;
+  /** Optional Reply-To: where a reply to this email goes instead of the sending mailbox. */
+  replyTo?: string;
   threadId?: string;
   inReplyTo?: string; // RFC822 Message-ID of the message being replied to
 }
@@ -122,6 +124,7 @@ export function buildMime(opts: OutgoingEmail, from: string, boundary = `lbh_${D
       `From: ${from}`,
       `To: ${opts.to}`,
       `Subject: ${opts.subject}`,
+      opts.replyTo ? `Reply-To: ${oneLine(opts.replyTo)}` : null,
       opts.inReplyTo ? `In-Reply-To: ${opts.inReplyTo}` : null,
       opts.inReplyTo ? `References: ${opts.inReplyTo}` : null,
       "MIME-Version: 1.0",
@@ -136,6 +139,7 @@ export function buildMime(opts: OutgoingEmail, from: string, boundary = `lbh_${D
     fromLine ? `From: ${fromLine}` : null,
     `To: ${oneLine(opts.to)}`,
     `Subject: ${headerText(oneLine(opts.subject))}`,
+    opts.replyTo ? `Reply-To: ${oneLine(opts.replyTo)}` : null,
     opts.inReplyTo ? `In-Reply-To: ${oneLine(opts.inReplyTo)}` : null,
     opts.inReplyTo ? `References: ${oneLine(opts.inReplyTo)}` : null,
     "MIME-Version: 1.0",
