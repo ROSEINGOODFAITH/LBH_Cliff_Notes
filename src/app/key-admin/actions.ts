@@ -8,6 +8,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { parseQuarter } from "@/lib/key/bonus";
 import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
+import { changeMemberWord } from "@/lib/key/change-word-service";
 import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
 import { notNowMessage } from "@/lib/key/filter";
 import { fixApplicantEmail, fixEmailMessage } from "@/lib/key/fix-email-service";
@@ -312,6 +313,17 @@ export async function grantKeysAction(fd: FormData) {
   const next = id && Number.isFinite(grant) && grant !== 0 && Math.abs(grant) <= 100 ? await grantKeys(id, grant) : null;
   revalidatePath("/key-admin/members");
   go("/key-admin/members", next === null ? "Enter how many Keys to grant." : `Done — they now have ${next} ${next === 1 ? "Key" : "Keys"}.`);
+}
+
+/** Members & Keys → Change code: a new word + main code for a creator who is already in. Their old one keeps working and paying. */
+export async function changeCodeAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const word = s(fd, "word");
+  const res = !id ? { message: "Missing member." } : !word ? { message: "Type the new code." } : await changeMemberWord(id, word, by);
+  revalidatePath("/key-admin/members");
+  revalidatePath("/key-admin/codes");
+  go("/key-admin/members", res.message);
 }
 
 export async function memberStatusAction(fd: FormData) {

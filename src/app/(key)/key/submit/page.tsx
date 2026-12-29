@@ -7,7 +7,7 @@ import { currentPost, getDrop, getOrCreateDraftPost, getPostLink, postStats } fr
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { memberPostByNumber } from "@/lib/key/posts-service";
 import type { AdCheck } from "@/lib/key/adapters";
-import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
+import { displayLink, fullLink, receiptLink, wordOfSlug } from "@/lib/key/vanity";
 import { newPostLinkAction } from "../actions";
 import { PostField } from "./post-field";
 import { GuideIcon, IconDisc } from "@/components/key/guide-icons";
@@ -41,7 +41,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
   const [link, stats, drop, lounge, inStore] = await Promise.all([getPostLink(post), postStats(post.id), post.dropId ? getDrop(post.dropId) : Promise.resolve(null), loungeUnread(member), memberInStore(member.id)]);
   const declineReason = inStore.lastDeclined?.declineReason ?? null;
   const inStoreView = { status: inStore.live ? (inStore.live.status === "approved" ? "approved" : "requested") : inStore.lastDeclined ? "declined" : "none", used: inStore.used, max: inStore.max } as const;
-  const word = member.vanity ?? "";
+  const word = wordOfSlug(link?.slug, member.vanity ?? ""); // the post's own link keeps the word it was made with
   const offer = inStoreOffer(new Date());
   const checks = (post.adCheck ?? {}) as Record<string, AdCheck>;
   const fetched = [checks.tiktok, checks.instagram].find((c) => c && c.caption) ?? null;

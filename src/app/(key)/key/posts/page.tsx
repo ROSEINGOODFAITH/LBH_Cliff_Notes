@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/key/money";
 import { requireKeyMember } from "@/lib/key/session";
 import { keyDay } from "@/lib/key/time";
 import { loungeUnread } from "@/lib/key/lounge-service";
-import { displayLink, fullLink, receiptLink } from "@/lib/key/vanity";
+import { displayLink, fullLink, receiptLink, wordOfSlug } from "@/lib/key/vanity";
 import { canEndLink, canResumeLink, captionSnippet, mainIsBest, POST_STATE_LABEL, POSTS_PAGE_SIZE, postDay, postLinkState, postsHref, postsView, REVIEW_STEPS, reviewStage, reviewStepState, safePostUrl, type PostsView } from "@/lib/key/posts";
 import { listMemberPostRows, memberPostByNumber, memberPostsOverview, type MemberPostRow, type PostSplit, type PostStats } from "@/lib/key/posts-service";
 import { mainLink, type KeyLink } from "@/lib/key/service";
@@ -524,7 +524,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <section aria-label={view.tab === "live" ? "Main link and live posts" : "Main link and all posts"} className="p-list">
             {word && <MainRow word={word} link={main} stats={over.main.stats} split={over.main.split} best={mainBest} now={now} open={sp.open === "main"} />}
             {rows.map((r) => (
-              <PostRow key={r.post.id} row={mainBest ? { ...r, best: false } : r} word={word} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
+              <PostRow key={r.post.id} row={mainBest ? { ...r, best: false } : r} word={wordOfSlug(r.link?.slug, word)} view={view} now={now} open={sp.open === String(r.post.postNumber)} />
             ))}
           </section>
         )}

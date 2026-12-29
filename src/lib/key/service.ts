@@ -79,6 +79,17 @@ export async function getMemberByVanity(word: string): Promise<KeyMember | null>
   return m ?? null;
 }
 
+/**
+ * Whose page is this word? Their word now, else a word they had before the team changed it (their
+ * link rows keep it). wordTaken never gives an earlier word to anyone else, so it can only be theirs.
+ */
+export async function getMemberByWord(word: string): Promise<KeyMember | null> {
+  const now = await getMemberByVanity(word);
+  if (now) return now;
+  const [l] = await db.select({ memberId: keyLinks.memberId }).from(keyLinks).where(and(eq(keyLinks.slug, word.toLowerCase()), isNull(keyLinks.postNumber))).orderBy(desc(keyLinks.createdAt)).limit(1);
+  return l ? getMemberById(l.memberId) : null;
+}
+
 export async function getMemberById(id: string): Promise<KeyMember | null> {
   const [m] = await db.select().from(keyMembers).where(eq(keyMembers.id, id)).limit(1);
   return m ?? null;
@@ -234,7 +245,7 @@ export async function issueLink(v: { memberId: string; slug: string; code: strin
 export async function wordTaken(word: string, exceptMemberId: string): Promise<boolean> {
   const [m] = await db.select({ id: keyMembers.id }).from(keyMembers).where(and(eq(keyMembers.vanity, word), ne(keyMembers.id, exceptMemberId))).limit(1);
   if (m) return true;
-  const [l] = await db.select({ id: keyLinks.id }).from(keyLinks).where(and(eq(keyLinks.code, codeFor(word)), ne(keyLinks.memberId, exceptMemberId))).limit(1);
+  const [l] = await db.select({ id: keyLinks.id }).from(keyLinks).where(and(or(eq(keyLinks.code, codeFor(word)), eq(keyLinks.slug, slugFor(word))), ne(keyLinks.memberId, exceptMemberId))).limit(1);
   if (l) return true;
   // Set aside for a pre-built account, or it would run into someone's carried-over code.
   return wordSetAside(word, exceptMemberId);

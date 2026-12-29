@@ -2,7 +2,7 @@ import "./receipt.css";
 import { Cap, KeyShell, Notice } from "@/components/key/key-ui";
 import { KEY_CONFIG, scentImage } from "@/lib/key/config";
 import { receiptPageOpen, receiptPostNumber } from "@/lib/key/receipts";
-import { getMemberByVanity } from "@/lib/key/service";
+import { getMemberByWord } from "@/lib/key/service";
 import { submitReceiptAction } from "./actions";
 import { ReceiptDropForm } from "./receipt-form";
 
@@ -46,7 +46,7 @@ export default async function ReceiptDropPage({ params, searchParams }: { params
   const sp = await searchParams;
   const word = raw.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20);
   const post = receiptPostNumber(n ?? sp.p);
-  const member = word.length >= 3 ? await getMemberByVanity(word) : null;
+  const member = word.length >= 3 ? await getMemberByWord(word) : null;
   const name = member ? (member.name?.split(/\s+/)[0] ?? `@${member.tiktokHandle ?? member.igHandle ?? word}`) : null;
 
   // A paused creator's page still takes the shopper's receipt (it goes to David's review, never auto-approved).
