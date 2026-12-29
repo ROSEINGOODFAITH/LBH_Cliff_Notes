@@ -3,6 +3,7 @@ import { BackLink, Cap, KeyShell } from "@/components/key/key-ui";
 import { Countdown } from "@/components/key/countdown";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
+import { ULTA_DOORS } from "@/lib/key/ulta-doors";
 import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
 import { memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
@@ -32,6 +33,9 @@ export default async function EndcapsPage() {
         <h1 className="k-ser" style={{ fontSize: 42, lineHeight: "44px" }}>
           Find an <span className="k-it">endcap.</span>
         </h1>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
+          We&apos;re in {ULTA_DOORS.length} Ulta stores, but only {ENDCAP_DOORS.length} of them have our endcap. These are the endcap stores.
+        </p>
 
         {week ? (
           <section aria-label="Time left" className="flex flex-col" style={{ gap: 10, padding: "14px 16px", borderRadius: 20, background: "#0b0a09", color: "#f2e8d5" }}>

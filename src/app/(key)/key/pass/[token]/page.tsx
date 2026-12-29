@@ -7,6 +7,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { maskEmail, passSecret, verifyPass } from "@/lib/key/endcap-pass";
 import { enterWithPass } from "@/lib/key/endcap-pass-service";
 import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
+import { ULTA_DOORS } from "@/lib/key/ulta-doors";
 import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
 import { rateLabel } from "@/lib/key/rates";
 import { appOrigin, getKeyUser, getMemberForUser } from "@/lib/key/session";
@@ -144,7 +145,7 @@ export default async function PassPage({ params, searchParams }: { params: Promi
         <h1 className="k-ser" style={{ ...light, fontSize: 52, lineHeight: "52px" }}>
           You&apos;re <span className="k-it">in.</span>
         </h1>
-        <p style={{ margin: 0, fontSize: 18, lineHeight: "25px", fontWeight: 600, ...light }}>We&apos;re on endcaps in {ENDCAP_DOORS.length} Ulta stores.</p>
+        <p style={{ margin: 0, fontSize: 18, lineHeight: "25px", fontWeight: 600, ...light }}>We&apos;re in {ULTA_DOORS.length} Ulta stores. {ENDCAP_DOORS.length} of them have our endcap this week.</p>
         <p style={{ margin: 0, fontSize: 16, lineHeight: "23px", ...light }}>
           We pay <b>{inStoreBonusLabel(offer.bonusCents)} per approved video</b> of you next to our endcap, filmed inside the store.
         </p>
