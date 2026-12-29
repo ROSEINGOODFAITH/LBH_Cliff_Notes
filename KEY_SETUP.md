@@ -192,6 +192,11 @@ Codes: per-post codes (JULES3) stop 30 days after they're made. In **Back Room �
 can disable any code (no credit from that moment) or rotate it (old code off, new code on the
 same link). Tap a code to see its daily use and where a spike starts.
 
+**Change a creator's code** (Dec 2026): Back Room → Members & Keys → **Change code** gives a creator
+who is already in a new word and main code. The old code, the old link, their per-post codes and the
+old `/r/word` receipt link keep working and keep paying them, and nobody else can take the old word.
+To stop the old code, disable it in Codes. Creators can't change it themselves once they are in.
+
 Refunds: a refund takes back the commission and the bottles. If the sale was already paid,
 it comes out of the creator's next earnings. If the sale was held, the refund is held with it.
 

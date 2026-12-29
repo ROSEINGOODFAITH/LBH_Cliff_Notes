@@ -6,7 +6,8 @@ import { PendingSignups, isPendingSignup } from "../pending-signups";
 import { SIMPLE_AFFILIATE_DONE_LABEL, SIMPLE_AFFILIATE_REMINDER, movedState } from "@/lib/key/prebuilt";
 import { prebuildMaps } from "@/lib/key/prebuilt-store";
 import { memberRates, rateInputValue, rateLabel } from "@/lib/key/rates";
-import { grantKeysAction, memberStatusAction, vipAction } from "../actions";
+import { changeCodeAction, grantKeysAction, memberStatusAction, vipAction } from "../actions";
+import { earlierWords } from "@/lib/key/change-word-service";
 import { daysLeftToSell, earnedOrGivenVip, pauseClockRuns } from "@/lib/key/filter";
 import { memberRatesAction, simpleAffiliateDoneAction } from "../prebuilt-actions";
 import { AddCreatorLink, PrebuiltTags } from "../prebuilt-tags";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, boxes, pre, wait] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps(), listWaitlist()]);
+  const [rows, boxes, pre, wait, earlier] = await Promise.all([listMembers(), vipBoxByMember(), prebuildMaps(), listWaitlist(), earlierWords()]);
   const pending = wait.filter(isPendingSignup);
   const std = { link: rateLabel(KEY_CONFIG.commissionRate), ulta: rateLabel(KEY_CONFIG.ultaReceiptCommissionRate) };
   const goal = KEY_CONFIG.path.vipBoxUnlockBottles;
@@ -86,7 +87,21 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                       </div>
                     )}
                   </td>
-                  <td className="a-mute k-mono" style={{ fontSize: 12 }}>{m.vanity ? `/${m.vanity}` : "—"}</td>
+                  <td className="a-mute k-mono" style={{ fontSize: 12 }}>
+                    {m.vanity ? `/${m.vanity}` : "—"}
+                    {earlier.get(m.id)?.map((w) => <div key={w} className="a-dim" style={{ fontSize: 11, paddingTop: 3 }}>/{w} still works</div>)}
+                    {m.vanity && (m.status === "active" || m.status === "paused") && (
+                      <details style={{ paddingTop: 6 }}>
+                        <summary style={{ cursor: "pointer" }} aria-label={`Change code for ${m.handle}`}>Change code</summary>
+                        <form action={changeCodeAction} className="flex flex-col" style={{ gap: 8, paddingTop: 8, width: 190 }}>
+                          <input type="hidden" name="rowId" value={m.id} />
+                          <input className="a-input a-input-sm" name="word" required minLength={3} maxLength={20} pattern="[A-Za-z]{3,20}" title="3 to 20 letters, no numbers" autoComplete="off" placeholder="New code, letters only" aria-label={`New code for ${m.handle}`} />
+                          <span className="a-dim" style={{ fontSize: 11, lineHeight: "15px" }}>Sets their code and link. The old ones keep working and keep paying them.</span>
+                          <SubmitOnce className="a-btn a-btn-gold">Change</SubmitOnce>
+                        </form>
+                      </details>
+                    )}
+                  </td>
                   <td className="a-mute" style={{ fontSize: 13 }}>{day(m.joinedAt)}</td>
                   <td className="a-num">{m.lifetimeBottles.toLocaleString("en-US")}</td>
                   <td className="a-mute" style={{ fontSize: 13, whiteSpace: "nowrap" }}>{vip(m.id, m.lifetimeBottles)}</td>

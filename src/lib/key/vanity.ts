@@ -62,6 +62,11 @@ export function slugFor(word: string, postNumber?: number | null): string {
   return postNumber ? `${word}/${postNumber}` : word;
 }
 
+/** The word a link was made with ("jules/3" → "jules"). A post keeps its own link when the creator's word changes later. */
+export function wordOfSlug(slug: string | null | undefined, fallback: string): string {
+  return slug?.split("/")[0] || fallback;
+}
+
 export function displayLink(word: string, postNumber?: number | null): string {
   return `${KEY_CONFIG.storefrontHost}/${slugFor(word, postNumber)}`;
 }

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { mergeReceiptFields, ocr, receiptStorageKey, safePut, UPLOAD_FAILED } from "@/lib/key/adapters";
 import { checkReceiptDrop, receiptPageOpen, receiptPostNumber } from "@/lib/key/receipts";
-import { getMemberByVanity } from "@/lib/key/service";
+import { getMemberByWord } from "@/lib/key/service";
 import { submitReceipt } from "@/lib/key/sales-service";
 
 const s = (fd: FormData, k: string) => {
@@ -33,7 +33,7 @@ export async function submitReceiptAction(fd: FormData) {
   const word = (s(fd, "word") ?? "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 20);
   const postNumber = receiptPostNumber(s(fd, "post"));
   const base = `/r/${encodeURIComponent(word)}${postNumber ? `/${postNumber}` : ""}`;
-  const member = await getMemberByVanity(word);
+  const member = await getMemberByWord(word);
   // Paused creators too: submitReceipt holds it for David ("Creator paused"), the shopper sees the usual thanks.
   if (!member || !receiptPageOpen(member.status)) redirect(`${base}?err=creator`);
 

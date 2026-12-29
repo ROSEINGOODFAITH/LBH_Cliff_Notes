@@ -190,12 +190,12 @@ export const prebuiltStore: PrebuiltStore = {
     const who = { tiktokHandle: keyMembers.tiktokHandle, igHandle: keyMembers.igHandle, vanity: keyMembers.vanity, memberNo: keyMembers.memberNo };
     const [m] = await db.select(who).from(keyMembers).where(eq(sql`lower(${keyMembers.vanity})`, w)).limit(1);
     if (m) return { label: label(m), pending: false };
-    // The code the word makes, or a carried-over code that looks like one of the word's per-post codes.
+    // The code the word makes, a link word someone had before, or a carried-over code that looks like one of the word's per-post codes.
     const [link] = await db
       .select(who)
       .from(keyLinks)
       .innerJoin(keyMembers, eq(keyLinks.memberId, keyMembers.id))
-      .where(or(eq(sql`upper(${keyLinks.code})`, WORD), and(sql`${keyLinks.carriedFrom} is not null`, sql`upper(${keyLinks.code}) ~ ${perPost}`)))
+      .where(or(eq(sql`upper(${keyLinks.code})`, WORD), eq(keyLinks.slug, w), and(sql`${keyLinks.carriedFrom} is not null`, sql`upper(${keyLinks.code}) ~ ${perPost}`)))
       .limit(1);
     if (link) return { label: label(link), pending: false };
     return pendingOwner(or(eq(sql`lower(${keyPrebuilds.presetWord})`, w), eq(sql`upper(${keyPrebuilds.presetCode})`, WORD), sql`upper(${keyPrebuilds.presetCode}) ~ ${perPost}`), exceptEmail);
