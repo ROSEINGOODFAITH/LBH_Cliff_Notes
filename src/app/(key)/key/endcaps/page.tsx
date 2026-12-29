@@ -5,7 +5,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { ENDCAP_DOORS, ENDCAP_HOOKS, ENDCAP_MUST_HAVES } from "@/lib/key/endcap-doors";
 import { ULTA_DOORS } from "@/lib/key/ulta-doors";
 import { inStoreAdLinkLine, inStoreBonusLabel, inStoreOffer, weekEndsLabel } from "@/lib/key/instore";
-import { memberLinkRateLabel } from "@/lib/key/instore-service";
+import { memberInStore, memberLinkRateLabel } from "@/lib/key/instore-service";
 import { loungeUnread } from "@/lib/key/lounge-service";
 import { requireKeyMember } from "@/lib/key/session";
 import { EndcapFinder } from "./finder";
@@ -22,7 +22,9 @@ export default async function EndcapsPage() {
   const now = new Date();
   const offer = inStoreOffer(now);
   const week = offer.coversAds;
-  const lounge = await loungeUnread(member);
+  const [lounge, inStore] = await Promise.all([loungeUnread(member), memberInStore(member.id, now).catch(() => null)]);
+  /** One paid in-store video per creator: once theirs is approved (or waiting), say so instead of asking for another. */
+  const live = inStore?.live?.status === "approved" ? "approved" : inStore?.live?.status === "requested" ? "requested" : null;
   return (
     <KeyShell active="/key" loungeNew={lounge.count}>
       <main className="flex flex-1 flex-col" style={{ padding: "20px 24px 26px", gap: 16 }}>
@@ -36,6 +38,12 @@ export default async function EndcapsPage() {
         <p style={{ margin: 0, fontSize: 15, lineHeight: "21px", color: "#3a342d" }}>
           We&apos;re in {ULTA_DOORS.length} Ulta stores, but only {ENDCAP_DOORS.length} of them have our endcap. These are the endcap stores.
         </p>
+
+        {live && (
+          <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 14, background: "#f3e2d8", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "#1a1714" }}>
+            {live === "approved" ? `Your in-store video is approved. The ${inStoreBonusLabel(inStore?.live?.bonusCents)} is yours. It's one paid video per creator.` : "Your in-store video is with us. We'll get back to you."}
+          </p>
+        )}
 
         {week ? (
           <section aria-label="Time left" className="flex flex-col" style={{ gap: 10, padding: "14px 16px", borderRadius: 20, background: "#0b0a09", color: "#f2e8d5" }}>
@@ -79,12 +87,12 @@ export default async function EndcapsPage() {
         <p role="note" style={{ margin: 0, padding: "12px 14px", borderRadius: 14, background: "#f5f1ea", fontSize: 14, lineHeight: "20px", color: "#1a1714" }}>
           <b>No endcap near you, but open to an Ulta video?</b> Film next to our shelf at any Ulta that carries us. Same {inStoreBonusLabel(offer.bonusCents)} per approved video.
         </p>
-        <Link href="/key/submit#instore" className="k-plain k-u flex items-center justify-center" style={{ minHeight: 44, fontSize: 14, fontWeight: 600, color: "#1a1714" }}>
+        <Link href="/key/submit?instore=1#instore" className="k-plain k-u flex items-center justify-center" style={{ minHeight: 44, fontSize: 14, fontWeight: 600, color: "#1a1714" }}>
           No endcap near me. Pick any Ulta →
         </Link>
 
-        <Link href="/key/submit#instore" className="k-pill" style={{ marginTop: 6 }}>
-          Send your video
+        <Link href="/key/submit?instore=1#instore" className="k-pill" style={{ marginTop: 6 }}>
+          {live ? "See your in-store video" : "Send your video"}
         </Link>
       </main>
     </KeyShell>

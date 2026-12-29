@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useMemo, useRef, useState, type ReactNode } from "react";
 import { Countdown } from "@/components/key/countdown";
 import { ENDCAP_HOOKS, ENDCAP_MUST_HAVES, isEndcapStore } from "@/lib/key/endcap-doors";
-import { checkVideoFile, instoreVideoPath, VIDEO_FILE_PROBLEM } from "@/lib/key/instore-upload";
+import { checkVideoFile, instoreVideoPath, VIDEO_FILE_PROBLEM, videoContentType } from "@/lib/key/instore-upload";
 import { searchUltaDoors, ultaDoor, type UltaDoor } from "@/lib/key/ulta-doors";
 import { requestInStoreVideoAction, type InStoreFormState } from "./instore-actions";
 
@@ -41,10 +41,10 @@ const small = { fontSize: 13, lineHeight: "18px", color: "#3a342d" } as const;
  * sent it shows where the request stands. `icon`, `findStore` and `finePrint`
  * are rendered on the server and passed in.
  */
-export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initialStore, week, view, bonus, adNote, answerWithin, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; memberId: string; initialStore?: string | null; week: InStoreWeek | null; view: InStoreView; bonus: string; adNote: string; answerWithin: string; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
+export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initialStore, startOpen, week, view, bonus, adNote, answerWithin, icon, findStore, finePrint }: { postId: string; postNumber: number; postHasLink: boolean; memberId: string; initialStore?: string | null; startOpen?: boolean; week: InStoreWeek | null; view: InStoreView; bonus: string; adNote: string; answerWithin: string; icon: ReactNode; findStore: ReactNode; finePrint: ReactNode }) {
   const [state, action, pending] = useActionState<InStoreFormState | null, FormData>(requestInStoreVideoAction, null);
   const start = ultaDoor(initialStore);
-  const [on, setOn] = useState(Boolean(start));
+  const [on, setOn] = useState(Boolean(start) || Boolean(startOpen));
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<UltaDoor | null>(start);
   const [agreed, setAgreed] = useState(false);
@@ -70,14 +70,15 @@ export function InStoreVideo({ postId, postNumber, postHasLink, memberId, initia
       const blob = await put(instoreVideoPath(memberId, file.name), file, {
         access: "private",
         handleUploadUrl: "/key/upload/instore",
-        contentType: file.type || undefined,
+        contentType: videoContentType(file),
         multipart: file.size > 20 * 1024 * 1024,
         onUploadProgress: (p) => setUpload({ pct: Math.round(p.percentage) }),
       });
       setVideo({ path: blob.pathname, name: file.name });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
-      const plain = ["Sign in first.", "That upload isn't allowed.", "Upload isn't working right now. Paste your post link instead."].find((p) => msg.includes(p));
+      // The blob client hides our route's reason behind "retrieve the client token": that means the upload couldn't start here.
+      const plain = /client token/i.test(msg) ? "Upload isn't working right now. Paste your post link instead." : null;
       setUploadErr(plain ?? "Upload didn't work. Try again, or paste your post link.");
       if (fileRef.current) fileRef.current.value = "";
     } finally {

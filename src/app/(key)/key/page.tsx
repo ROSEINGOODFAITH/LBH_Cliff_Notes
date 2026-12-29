@@ -28,6 +28,7 @@ import { adRightsWaitingOnMember } from "@/lib/key/ad-rights-service";
 import { Countdown } from "@/components/key/countdown";
 import { ENDCAP_DOORS } from "@/lib/key/endcap-doors";
 import { inStoreBonusLabel, inStoreOffer } from "@/lib/key/instore";
+import { memberInStore } from "@/lib/key/instore-service";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,8 @@ export default async function KeyHome() {
   const now = new Date();
   /** Offers to buy one of their videos as an ad that still need an answer or a file. */
   const adOffers = await adRightsWaitingOnMember(member.id);
+  /** Their one paid in-store video is already approved: the endcap card would ask for a video we can't pay for. */
+  const inStoreDone = inStoreOffer(now).coversAds ? (await memberInStore(member.id, now).catch(() => null))?.live?.status === "approved" : false;
   const q = quarterOf(now);
   const isTrial = member.vip === false && Boolean(member.trialCode);
   const [split, lifetime, earnings, board, pot, lounge, latest, posts, main, trialEnds, held] = await Promise.all([
@@ -124,7 +127,7 @@ export default async function KeyHome() {
           <VipBanner title={vipBanner.title} scentHref={vipBanner.scentHref} button={KEY_CONFIG.vip.pickScentButton} />
         ) : null}
         {/* The endcap week (until KEY_CONFIG.inStoreVideo.week.endsAt): the finder, up top while it runs. */}
-        {inStoreOffer(now).coversAds && (
+        {inStoreOffer(now).coversAds && !inStoreDone && (
           <Link id="h-endcaps" href="/key/endcaps" className="k-plain flex items-center" style={{ gap: 12, minHeight: 64, padding: "10px 14px", borderRadius: 18, background: "#0b0a09", border: "1px solid rgba(230,199,128,.45)", color: "#f2e8d5" }}>
             <span className="flex flex-1 flex-col" style={{ gap: 2, minWidth: 0 }}>
               <span style={{ fontSize: 15, fontWeight: 600 }}>Endcaps in {ENDCAP_DOORS.length} Ulta stores</span>

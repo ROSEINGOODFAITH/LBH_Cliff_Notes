@@ -32,7 +32,7 @@ function StepNo({ n, dark }: { n: number; dark?: boolean }) {
 }
 
 /** Submit ("Add your post"): the same three steps as Home's Start here — copy this post's link, post it, paste the post link — then what the post earns. */
-export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string; store?: string }> }) {
+export default async function SubmitPage({ searchParams }: { searchParams: Promise<{ post?: string; store?: string; instore?: string }> }) {
   const { member } = await requireKeyMember();
   const sp = await searchParams;
   const post = (await memberPostByNumber(member.id, sp.post)) ?? (await currentPost(member.id)) ?? (await getOrCreateDraftPost(member));
@@ -129,6 +129,7 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
           postHasLink={anyLocked}
           memberId={member.id}
           initialStore={typeof sp.store === "string" ? sp.store.slice(0, 10) : null}
+          startOpen={sp.instore === "1"}
           week={week}
           view={inStoreView}
           bonus={inStoreBonusLabel(inStore.live?.bonusCents)}

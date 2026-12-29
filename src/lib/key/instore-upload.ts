@@ -38,6 +38,18 @@ export function checkVideoFile(f: { name: string; type: string; size: number }, 
   return { ok: true };
 }
 
+/**
+ * The content type to upload with. iPhones sometimes hand over a .MOV with no type at all;
+ * then it comes from the extension, so the blob store (video/* only) and the submit check
+ * (contentType starts with video/) both see a video.
+ */
+export function videoContentType(f: { name: string; type: string }): string {
+  const type = (f.type ?? "").toLowerCase();
+  if (type.startsWith("video/")) return type;
+  const e = ext(f.name);
+  return e === "mov" ? "video/quicktime" : e === "m4v" ? "video/x-m4v" : "video/mp4";
+}
+
 /** The upload path the phone asks for: key-instore/<member id>/<safe file name>. */
 export function instoreVideoPath(memberId: string, fileName: string): string {
   const e = ext(fileName);

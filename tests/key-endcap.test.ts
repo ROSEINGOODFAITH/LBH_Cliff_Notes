@@ -11,7 +11,7 @@ import { KEY_CONFIG } from "../src/lib/key/config";
 import { ENDCAP_DOORS, ENDCAP_SOURCE, ENDCAP_STORE_NUMS, cityLabel, endcapMissingFromDoors, findEndcapStores, isEndcapStore } from "../src/lib/key/endcap-doors";
 import { isWellFormedPass, maskEmail, parsePassEmails, passCsv, passEmailMatches, passExpiry, passLink, passSecret, passTokenFromPath, signPass, verifyPass } from "../src/lib/key/endcap-pass";
 import { IN_STORE_REFUSAL, IN_STORE_RULES, inStoreAdTerms, inStoreBonusLedgerRow, inStoreFinePrint, inStoreOffer, judgeInStoreRequest, weekEndsLabel } from "../src/lib/key/instore";
-import { checkVideoFile, instoreVideoPath, isInstoreVideoPath, isMemberVideoPath, uploadTokenRules } from "../src/lib/key/instore-upload";
+import { checkVideoFile, instoreVideoPath, isInstoreVideoPath, isMemberVideoPath, uploadTokenRules, videoContentType } from "../src/lib/key/instore-upload";
 import { isPending } from "../src/lib/key/money";
 import { timeLeft } from "../src/lib/key/countdown";
 import { ULTA_DOORS, ultaDoor } from "../src/lib/key/ulta-doors";
@@ -205,6 +205,20 @@ test("upload checks: videos only (.mp4 / .mov), up to 1 GB", () => {
   assert.deepEqual(checkVideoFile({ name: "notes.txt", type: "", size: MB }), { ok: false, problem: "not_video" });
   assert.deepEqual(checkVideoFile({ name: "big.mp4", type: "video/mp4", size: 1024 * MB + 1 }), { ok: false, problem: "too_big" });
   assert.deepEqual(checkVideoFile({ name: "empty.mp4", type: "video/mp4", size: 0 }), { ok: false, problem: "empty" });
+});
+
+test("upload content type: an iPhone .MOV with no type still uploads as a video", () => {
+  assert.equal(videoContentType({ name: "IMG_0001.MOV", type: "" }), "video/quicktime");
+  assert.equal(videoContentType({ name: "clip.m4v", type: "" }), "video/x-m4v");
+  assert.equal(videoContentType({ name: "clip.mp4", type: "" }), "video/mp4");
+  assert.equal(videoContentType({ name: "IMG_0001.MOV", type: "video/quicktime" }), "video/quicktime");
+  assert.equal(videoContentType({ name: "clip.webm", type: "video/webm" }), "video/webm");
+});
+
+test("routes: the endcap page's 'any Ulta' and 'Send your video' links open the in-store step", () => {
+  const page = readFileSync("src/app/(key)/key/endcaps/page.tsx", "utf8");
+  assert.ok(!page.includes('href="/key/submit#instore"'));
+  assert.equal(page.split('href="/key/submit?instore=1#instore"').length - 1, 2);
 });
 
 test("upload tokens: signed-in members only, only their own folder, only video/*", () => {
