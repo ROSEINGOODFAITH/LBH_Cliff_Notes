@@ -103,8 +103,7 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
   const used = shown ? shown.invite.status === "used" || Boolean(shown.invite.usedAt) : false;
   const emailOff = keyEmailLive() ? null : keyEmailOffReason();
   return (
-    <KeyAdminShell active="/key-admin/waitlist" eyebrow="Waitlist" msg={sp.msg} title={<>The <span className="k-it">door.</span></>}>
-      <AddCreatorLink />
+    <KeyAdminShell active="/key-admin/waitlist" eyebrow="Review" msg={sp.msg} title={<>Join <span className="k-it">requests.</span></>}>
       {emailOff && (
         <div role="note" className="a-card a-dim" style={{ padding: "12px 18px", fontSize: 13, borderRadius: 14 }}>
           Approval emails are off: {emailOff} Approve still makes the link — copy it and send it yourself.
@@ -127,7 +126,6 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
           </span>
         </Card>
       )}
-      <SuspectedSpam rows={spam.rows} archived={spam.archived} />
       {(joinedCount > 0 || pendingCount > 0) && (
         <div className="a-dim" style={{ fontSize: 13 }}>
           {[pendingCount ? `${pendingCount} approved, not signed up yet` : "", joinedCount ? `${joinedCount} joined` : ""].filter(Boolean).join(" · ")}: in <a href="/key-admin/members">Members &amp; Keys</a>.
@@ -136,75 +134,80 @@ export default async function WaitlistPage({ searchParams }: { searchParams: Pro
       {!rows.length ? (
         <Empty>Nobody waiting for a decision.</Empty>
       ) : (
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 1100 }}>
-            <thead><tr><th>Handle</th><th>Proof</th><th>Email</th><th>Asked</th><th>Status</th><th className="a-num">Action</th></tr></thead>
-            <tbody>
-              {rows.map((w) => (
-                <tr key={w.id}>
-                  <td>
-                    <div className="flex flex-wrap" style={{ gap: "2px 14px" }}>
-                      {w.tiktokHandle && <a href={`https://www.tiktok.com/@${w.tiktokHandle}`} target="_blank" rel="noreferrer">TikTok @{w.tiktokHandle}</a>}
-                      {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
-                      {!w.tiktokHandle && !w.igHandle && "—"}
-                    </div>
-                    {inviters.get(w.id) && (
-                      <span className="a-tag a-tag-gold" style={{ display: "inline-block", marginTop: 6 }}>
-                        Invited by {inviters.get(w.id)!.handle}
-                      </span>
-                    )}
-                    <PrebuiltTags pre={pre.byWaitlist.get(w.id)} href={w.inviteId ? `/key-admin/add-creator?invite=${w.inviteId}` : undefined} />
-                  </td>
-                  <td>
-                    {inviters.get(w.id) && w.proofCount == null ? <span className="a-dim" style={{ fontSize: 12 }}>Asked with a member&apos;s Key · no proofs asked</span> : <Proofs w={w} />}
-                    {normalizeHandle(w.tiktokHandle) && (
-                      <div style={{ paddingTop: 6 }}>
-                        <Audience check={audience.get(normalizeHandle(w.tiktokHandle))} />
-                      </div>
-                    )}
-                  </td>
-                  <td className="a-mute" style={{ fontSize: 13 }}>{w.email}</td>
-                  <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
-                  <td className={w.status === "new" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>{w.status}</td>
-                  <td className="a-num">
-                    {w.status === "trial" ? (
-                      <div className="flex flex-col items-end" style={{ gap: 4, fontSize: 12 }}>
-                        <span className="a-tag">{w.notNowTrial ? "Trial · from Not now" : "Trial · skipped all proof"}</span>
-                        <span className="a-mute k-mono">{w.trialCode ?? "no trial code"}</span>
-                        {w.trialCodeNote && <span className="a-warn" style={{ maxWidth: 220, textAlign: "right" }}>{w.trialCodeNote}</span>}
-                        <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
-                        <form action={spamAction}>
-                          <input type="hidden" name="rowId" value={w.id} />
-                          <button type="submit" name="op" value="mark" className="a-btn" style={{ marginTop: 4 }} title="Switches their trial code off in Shopify, retires their unused trial link, and moves them to Suspected spam">
-                            Mark spam
-                          </button>
-                        </form>
-                      </div>
-                    ) : (
-                    <form action={waitlistAction} className="flex justify-end" style={{ gap: 8 }}>
+        <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 14 }} aria-label="Waiting for your decision">
+          {rows.map((w) => {
+            const inviter = inviters.get(w.id);
+            const handle = normalizeHandle(w.tiktokHandle);
+            return (
+              <li key={w.id} className="b-item">
+                <div className="flex flex-col" style={{ gap: 6 }}>
+                  <div className="flex flex-wrap items-baseline" style={{ gap: "2px 14px" }}>
+                    {w.tiktokHandle && <a className="b-who" href={`https://www.tiktok.com/@${w.tiktokHandle}`} target="_blank" rel="noreferrer">@{w.tiktokHandle}</a>}
+                    {w.igHandle && <a className={w.tiktokHandle ? undefined : "b-who"} href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">{w.tiktokHandle ? `Instagram @${w.igHandle}` : `@${w.igHandle}`}</a>}
+                    {!w.tiktokHandle && !w.igHandle && <span className="b-who">No handle</span>}
+                  </div>
+                  <span className="a-mute" style={{ fontSize: 14 }}>
+                    {w.tiktokHandle ? "TikTok" : w.igHandle ? "Instagram" : ""}
+                    {w.tiktokHandle || w.igHandle ? " · " : ""}asked {day(w.createdAt)}
+                  </span>
+                  {inviter && (
+                    <span className="a-tag a-tag-gold" style={{ alignSelf: "flex-start" }}>
+                      Invited by {inviter.handle}
+                    </span>
+                  )}
+                  <PrebuiltTags pre={pre.byWaitlist.get(w.id)} href={w.inviteId ? `/key-admin/add-creator?invite=${w.inviteId}` : undefined} />
+                </div>
+                <div className="b-shot-lg">{inviter && w.proofCount == null ? <span className="a-dim" style={{ fontSize: 13 }}>Asked with a member&apos;s Key · no proofs asked</span> : <Proofs w={w} />}</div>
+                {handle && <Audience check={audience.get(handle)} />}
+                {w.status === "trial" ? (
+                  <div className="flex flex-col" style={{ gap: 6, fontSize: 13 }}>
+                    <span className="a-tag" style={{ alignSelf: "flex-start" }}>{w.notNowTrial ? "Trial · from Not now" : "Trial · skipped all proof"}</span>
+                    <span className="a-mute k-mono">{w.trialCode ?? "no trial code"}</span>
+                    {w.trialCodeNote && <span className="a-warn">{w.trialCodeNote}</span>}
+                    <span className="a-dim">{w.joined ? "Joined · in Members & Keys" : "Not signed up yet"}</span>
+                    <form action={spamAction}>
                       <input type="hidden" name="rowId" value={w.id} />
-                      <input type="hidden" name="current" value={w.inviteId ?? ""} />
-                      {!w.joined && <button type="submit" name="op" value="invite" className="a-btn a-btn-gold">{w.status === "invited" ? "Resend" : "Approve"}</button>}
-                      {w.status === "new" && (
-                        <button type="submit" name="op" value="decline" className="a-btn" title="Sends them the trial: the one-use $39 code and their link">
-                          Not now → trial
-                        </button>
-                      )}
+                      <button type="submit" name="op" value="mark" className="a-btn" style={{ marginTop: 4 }} title="Switches their trial code off in Shopify, retires their unused trial link, and moves them to Suspected spam">
+                        Mark spam
+                      </button>
                     </form>
+                  </div>
+                ) : (
+                  <form action={waitlistAction} className="b-actions">
+                    <input type="hidden" name="rowId" value={w.id} />
+                    <input type="hidden" name="current" value={w.inviteId ?? ""} />
+                    {!w.joined && (
+                      <button type="submit" name="op" value="invite" className="b-btn b-btn-yes" aria-label={`${w.status === "invited" ? "Resend" : "Approve"}: ${w.tiktokHandle ?? w.igHandle ?? w.email}`}>
+                        {w.status === "invited" ? "Resend" : "Approve"}
+                      </button>
                     )}
-                    {w.status === "invited" && (
-                      <div className="a-dim" style={{ fontSize: 12, paddingTop: 4 }}>
-                        {w.joined ? "Joined" : w.emailStatus === "sent" ? "Key emailed" : "Key not emailed"}
-                        {!w.joined && w.inviteExpiresAt && w.inviteExpiresAt.getTime() <= Date.now() ? " · link expired" : ""}
-                      </div>
+                    {w.status === "new" && (
+                      <button type="submit" name="op" value="decline" className="b-btn" title="Sends them the trial: the one-use $39 code and their link">
+                        Not now → trial
+                      </button>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </form>
+                )}
+                {w.status === "invited" && (
+                  <div className="a-dim" style={{ fontSize: 13 }}>
+                    {w.joined ? "Joined" : w.emailStatus === "sent" ? "Key emailed" : "Key not emailed"}
+                    {!w.joined && w.inviteExpiresAt && w.inviteExpiresAt.getTime() <= Date.now() ? " · link expired" : ""}
+                  </div>
+                )}
+                <details className="b-more">
+                  <summary>Details</summary>
+                  <div className="b-more-body">
+                    <span>{w.email}</span>
+                    {w.status === "new" && <span className="a-mute">Approve emails them their Key. “Not now” sends the trial instead: a one-use code and their link.</span>}
+                  </div>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
       )}
+      <SuspectedSpam rows={spam.rows} archived={spam.archived} />
+      <AddCreatorLink />
     </KeyAdminShell>
   );
 }
@@ -228,7 +231,7 @@ function SuspectedSpam({ rows, archived }: { rows: SpamRow[]; archived: number }
         <Empty>Nothing held.</Empty>
       ) : (
         <div style={{ overflowX: "auto", paddingTop: 10 }}>
-          <table style={{ minWidth: 1000 }}>
+          <table className="b-stack" style={{ minWidth: 1000 }}>
             <thead><tr><th>Handle</th><th>Email</th><th>Why held</th><th>Asked</th><th className="a-num">Action</th></tr></thead>
             <tbody>
               {rows.map((w) => (
@@ -240,7 +243,7 @@ function SuspectedSpam({ rows, archived }: { rows: SpamRow[]; archived: number }
                     <div className="a-dim" style={{ fontSize: 12 }}>{proofBadge(w.proofCount) ?? ""}</div>
                   </td>
                   <td className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>{w.email}</td>
-                  <td style={{ fontSize: 12, maxWidth: 280 }}>
+                  <td style={{ fontSize: 12, maxWidth: 280 }} data-label="Why held">
                     {w.reasons.length ? w.reasons.map((r) => <div key={r}>{spamReasonLabel(r)}</div>) : <span className="a-dim">—</span>}
                     {w.trialAt && <div className="a-warn">{w.trialCodeNote ?? "Was a trial; code switched off."}</div>}
                   </td>

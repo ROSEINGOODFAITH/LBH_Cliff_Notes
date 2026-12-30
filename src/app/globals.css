@@ -348,6 +348,110 @@ html:has(.key-app .k-fixed), html:has(.key-app .k-fixed) body { height: 100%; ov
 .key-admin input:checked + .a-pick { border-color: #e6c780; background: #1a1714; }
 .key-admin input:focus-visible + .a-pick { outline: 2px solid #e6c780; outline-offset: 2px; }
 
+/* ---- Back Room shell (Dec 30 2026): five tabs. Bottom bar on a phone, left rail from 900px. ---- */
+.key-admin .b-shell { min-height: 100vh; }
+.key-admin .b-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; max-width: 720px; margin: 0 auto; padding: 18px 16px calc(104px + env(safe-area-inset-bottom)); }
+.key-admin .b-nav { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: flex; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: rgba(11,10,9,.96); border-top: 1px solid #2a2622; }
+.key-admin .b-brand { display: none; }
+.key-admin a.b-tab, .key-admin a.b-tab:hover { position: relative; flex: 1 1 0; min-width: 0; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 14px; color: #a69c8c; font-size: 11px; font-weight: 500; text-decoration: none; }
+.key-admin a.b-tab[aria-current="page"], .key-admin a.b-tab[aria-current="page"]:hover { color: #e6c780; }
+.key-admin a.b-tab:focus-visible, .key-admin a.b-todo:focus-visible, .key-admin a.b-row:focus-visible { outline: 2px solid #e6c780; outline-offset: 2px; }
+.key-admin .b-badge { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 19px; height: 19px; box-sizing: border-box; padding: 0 5px; border-radius: 9999px; background: #e6c780; color: #1a1206; font-size: 11px; line-height: 19px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.key-admin .b-title { font-size: 38px; line-height: 1; margin: 0; }
+.key-admin a.b-back, .key-admin a.b-back:hover { display: inline-flex; align-items: center; min-height: 36px; color: #e6c780; font-size: 15px; text-decoration: none; }
+.key-admin .b-subs { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
+.key-admin .b-subs::-webkit-scrollbar { display: none; }
+.key-admin .b-subs .a-chip { flex: none; height: 40px; font-size: 14px; white-space: nowrap; }
+/* The tab's own pages: equal-width, always all in view (no sideways scroll to find the one you are on). */
+.key-admin .b-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; overflow: visible; }
+.key-admin .b-seg .a-chip { justify-content: center; padding: 0 4px; font-size: 13px; }
+.key-admin .b-seg .b-subcount { margin-left: 5px; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; font-size: 11px; }
+.key-admin .b-subcount { margin-left: 8px; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 9999px; background: #e6c780; color: #1a1206; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center; }
+.key-admin a.a-chip[aria-current="true"] .b-subcount { background: #1a1206; color: #e6c780; }
+.key-admin .b-msg { padding: 14px 16px; border-radius: 16px; background: #1d1a14; box-shadow: inset 0 0 0 1px #6b5526; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+.key-admin .b-info { font-size: 14px; }
+.key-admin .b-info > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: #a69c8c; font-size: 13px; }
+.key-admin .b-info-i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; border: 1px solid #5a5148; font-size: 12px; font-style: italic; font-family: Georgia, serif; }
+.key-admin .b-info-body { padding: 8px 0 2px; color: #a69c8c; font-size: 14px; line-height: 21px; max-width: 640px; }
+/* Home: the "Needs you" list. One big row per job that has something waiting. */
+.key-admin .b-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.key-admin a.b-todo, .key-admin a.b-todo:hover { display: flex; align-items: center; gap: 16px; min-height: 84px; box-sizing: border-box; padding: 14px 16px 14px 18px; border-radius: 22px; background: #141210; box-shadow: inset 0 0 0 1px #3a2f1c; color: #f2e8d5; text-decoration: none; }
+.key-admin .b-todo-n { flex: none; min-width: 54px; font-size: 44px; line-height: 1; color: #e6c780; text-align: center; font-variant-numeric: tabular-nums; }
+.key-admin .b-todo-n.b-money { min-width: 0; font-size: 34px; }
+.key-admin .b-todo-t { display: block; font-size: 18px; line-height: 23px; font-weight: 600; }
+.key-admin .b-todo-s { display: block; font-size: 14px; line-height: 19px; color: #a69c8c; }
+.key-admin .b-chev { flex: none; margin-left: auto; color: #8f8576; }
+.key-admin .b-urgent { box-shadow: inset 0 0 0 1px #6b3a2e; }
+.key-admin .b-calm { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; border-radius: 22px; background: #141210; box-shadow: inset 0 0 0 1px #3a2f1c; text-align: center; }
+.key-admin .b-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.key-admin .b-num { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; background: #141210; }
+.key-admin .b-num b { font-family: "Instrument Serif", serif; font-weight: 400; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+.key-admin .b-num span { font-size: 13px; line-height: 17px; color: #a69c8c; }
+.key-admin .b-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #a69c8c; margin: 0; }
+/* More: a plain menu. */
+.key-admin a.b-row, .key-admin a.b-row:hover { display: flex; align-items: center; gap: 12px; min-height: 64px; box-sizing: border-box; padding: 10px 14px 10px 18px; border-top: 1px solid #2a2622; color: #f2e8d5; text-decoration: none; }
+.key-admin .b-menu { border-radius: 22px; background: #141210; box-shadow: inset 0 0 0 1px #3a2f1c; overflow: hidden; }
+.key-admin .b-menu > a.b-row:first-child { border-top: 0; }
+/* Review cards: one thing per card, the main thing big, two big buttons, the rest behind Details. */
+.key-admin .b-item { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px; border-radius: 22px; background: #141210; box-shadow: inset 0 0 0 1px #3a2f1c; overflow-wrap: anywhere; }
+.key-admin .b-item-done { padding: 14px 18px; gap: 8px; background: none; box-shadow: inset 0 0 0 1px #2a2622; }
+.key-admin .b-who { font-size: 22px; line-height: 27px; font-weight: 600; }
+.key-admin .b-big { font-family: "Instrument Serif", serif; font-size: 44px; line-height: 1; color: #e6c780; font-variant-numeric: tabular-nums; }
+.key-admin .b-ctx { font-size: 15px; line-height: 21px; color: #cfc5b4; }
+.key-admin .b-video { display: block; width: 100%; height: min(52vh, 440px); border-radius: 16px; background: #000; object-fit: contain; }
+.key-admin a.b-watch, .key-admin a.b-watch:hover { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 96px; border-radius: 16px; background: #0b0a09; box-shadow: inset 0 0 0 1px #3a342d; color: #e6c780; font-size: 17px; font-weight: 600; text-decoration: none; }
+.key-admin .b-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.key-admin .b-actions > form, .key-admin .b-actions > details { min-width: 0; }
+.key-admin .b-actions > details[open] { grid-column: 1 / -1; }
+.key-admin .b-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; box-sizing: border-box; padding: 6px 16px; border: 1.5px solid #5a5148; border-radius: 9999px; background: none; color: #f2e8d5; font: inherit; font-size: 16px; font-weight: 600; line-height: 20px; text-align: center; cursor: pointer; }
+.key-admin .b-btn-yes { border-color: #e6c780; background: #e6c780; color: #1a1206; }
+.key-admin .b-btn:disabled { opacity: .45; cursor: not-allowed; }
+.key-admin .b-btn:focus-visible, .key-admin summary.b-btn:focus-visible { outline: 2px solid #f3dc9c; outline-offset: 2px; }
+.key-admin .b-more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: #e6c780; font-size: 14px; }
+.key-admin .b-more > summary::after { content: "›"; display: inline-block; transform: rotate(90deg); font-size: 16px; }
+.key-admin .b-more[open] > summary::after { transform: rotate(-90deg); }
+.key-admin .b-more-body { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 2px; font-size: 14px; line-height: 20px; color: #cfc5b4; }
+.key-admin .b-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 16px; }
+.key-admin .b-kv > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; }
+.key-admin .b-kv > div > span:first-child { font-size: 12px; color: #8f8576; }
+.key-admin .b-shot-lg .a-shot { width: 112px; height: 150px; border-radius: 12px; }
+@media (max-width: 720px) {
+  /* iPhone Safari zooms the page when a field's text is under 16px. */
+  .key-admin .a-input, .key-admin .a-input-sm { font-size: 16px; }
+  .key-admin .a-btn { min-height: 44px; padding: 0 16px; font-size: 13px; }
+  .key-admin .a-btn-sm { min-height: 40px; font-size: 12px; }
+  .key-admin .a-card { padding: 18px; }
+  /* Tables marked b-stack become one card per row; each cell carries its column name in data-label. */
+  .key-admin table.b-stack, .key-admin table.b-stack > tbody, .key-admin table.b-stack > tbody > tr, .key-admin table.b-stack > tbody > tr > td { display: block; width: auto; }
+  .key-admin table.b-stack { min-width: 0 !important; }
+  .key-admin table.b-stack > thead { display: none; }
+  .key-admin table.b-stack > tbody > tr { margin-bottom: 12px; padding: 14px 16px; border-radius: 18px; background: #141210; box-shadow: inset 0 0 0 1px #3a2f1c; }
+  .key-admin .a-card table.b-stack > tbody > tr { background: #0b0a09; }
+  .key-admin table.b-stack > tbody > tr > td { padding: 6px 0; border: 0; text-align: left !important; max-width: none !important; overflow-wrap: anywhere; }
+  .key-admin table.b-stack > tbody > tr > td:empty { display: none; }
+  .key-admin table.b-stack > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 12px; color: #8f8576; }
+  .key-admin table.b-stack form { justify-content: flex-start !important; }
+}
+@media (min-width: 900px) {
+  .key-admin .b-main { max-width: 1264px; box-sizing: border-box; margin: 0; padding: 36px 48px 64px 296px; gap: 26px; }
+  .key-admin .b-nav { top: 0; right: auto; width: 248px; box-sizing: border-box; flex-direction: column; gap: 4px; padding: 28px 16px; border-top: 0; border-right: 1px solid #2a2622; }
+  .key-admin a.b-brand { display: flex; align-items: center; gap: 12px; padding: 0 10px 22px; text-decoration: none; }
+  .key-admin a.b-brand > span { font-size: 12px; white-space: nowrap; }
+  .key-admin a.b-tab, .key-admin a.b-tab:hover { flex: none; flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 50px; padding: 0 14px; font-size: 16px; }
+  .key-admin a.b-tab[aria-current="page"] { background: #1d1a14; }
+  .key-admin .b-badge { position: static; margin-left: auto; min-width: 24px; height: 24px; line-height: 24px; font-size: 13px; }
+  .key-admin .b-title { font-size: 48px; }
+  .key-admin .b-subs { margin: 0; padding: 2px 0; }
+  .key-admin .b-seg { display: flex; gap: 8px; }
+  .key-admin .b-seg .a-chip { padding: 0 16px; font-size: 14px; }
+  .key-admin .b-nums { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .key-admin .b-item { padding: 22px; }
+  .key-admin .b-item-split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .key-admin .b-item-split > .b-item-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .key-admin .b-video { height: 460px; }
+}
+@media (max-width: 899px) { .key-admin .b-item-split > .b-item-side { display: contents; } }
+
 @keyframes kpulse { 50% { opacity: .35; } }
 @keyframes kpop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes kdraw { to { stroke-dashoffset: 0; } }

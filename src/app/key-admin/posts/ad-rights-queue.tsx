@@ -1,7 +1,7 @@
 import { KEY_CONFIG } from "@/lib/key/config";
 import { adRightsPrice } from "@/lib/key/ad-rights";
 import { listAdRights } from "@/lib/key/ad-rights-service";
-import { H2, day, no4 } from "../admin-shell";
+import { Info, day, no4 } from "../admin-shell";
 import { adRightsAction } from "./ad-rights-actions";
 
 /** On a post's row: name a price and offer it to the creator. */
@@ -24,10 +24,13 @@ export async function AdRightsQueue() {
   const waiting = rows.filter((x) => x.r.status === "accepted" && x.r.fileUrl).length;
   return (
     <section aria-label="Ad rights" className="flex flex-col" style={{ gap: 14 }}>
-      <H2 sub="They accept and send the file · you check it · the price joins their next payout">
-        Ad <span className="k-it">rights</span>
-        {waiting ? <span className="a-warn" style={{ fontFamily: "Geist, sans-serif", fontSize: 14, marginLeft: 10 }}>{waiting} to check</span> : null}
-      </H2>
+      <h2 className="b-h">
+        <span>
+          Ad rights
+          {waiting ? <span className="a-gold"> · {waiting} to check</span> : null}
+        </span>
+      </h2>
+      <Info label="How ad rights work">They accept and send the file · you check it · the price joins their next payout</Info>
       <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 12 }}>
         {rows.map(({ r, handle, memberNo, postNumber, tiktokUrl, igUrl, payoutId, ledgerId }) => (
           <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", padding: "18px 20px", overflowWrap: "anywhere" }}>

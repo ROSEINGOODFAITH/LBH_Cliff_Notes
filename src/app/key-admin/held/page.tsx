@@ -5,7 +5,7 @@ import { holdReasonLabel } from "@/lib/key/leak";
 import { formatMoney } from "@/lib/key/money";
 import { codeUsage, heldSalesCount, listHeldSales } from "@/lib/key/sales-service";
 import { reviewHeldAction } from "../actions";
-import { Card, Empty, H2, KeyAdminShell, day, no4 } from "../admin-shell";
+import { Card, Empty, H2, Info, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -66,17 +66,17 @@ export default async function HeldPage({ searchParams }: { searchParams: Promise
   const [rows, count] = await Promise.all([listHeldSales(), heldSalesCount()]);
   const code = sp.code && /^[A-Z0-9]{3,30}$/.test(sp.code) ? sp.code : null;
   return (
-    <KeyAdminShell active="/key-admin/held" eyebrow="Leaked-code protection" msg={sp.msg} badges={{ "/key-admin/held": count }} title={<>Held <span className="k-it">sales.</span></>}>
-      <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
+    <KeyAdminShell active="/key-admin/held" eyebrow="Review" msg={sp.msg} badges={{ "/key-admin/held": count }} title={<>Held <span className="k-it">sales.</span></>}>
+      <Info label="Why a sale gets held">
         The code gives the discount, the link gives the credit. Orders that came through a creator&apos;s link are credited automatically. Code-only orders are credited too, unless they look like a leak: the shopper came from a coupon site, or the code is suddenly being used far more than normal. Those wait here. Nothing held counts toward bottles, earnings, the leaderboard or the bonus until you approve it.
-      </p>
+      </Info>
       <section className="flex flex-col" style={{ gap: 12 }}>
-        <H2 sub={`${rows.length} waiting`}>The <span className="k-it">queue</span></H2>
+        <h2 className="b-h">{rows.length} waiting</h2>
         {!rows.length ? (
           <Empty>Nothing held. Every recent sale was credited.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ minWidth: 900 }}>
+            <table className="b-stack" style={{ minWidth: 900 }}>
               <thead>
                 <tr>
                   <th>Order</th>
@@ -97,18 +97,18 @@ export default async function HeldPage({ searchParams }: { searchParams: Promise
                       {sale.orderName ?? `#${sale.externalId}`}
                       <div className="a-dim" style={{ fontSize: 12 }}>{day(sale.orderedAt)}</div>
                     </td>
-                    <td>{no4(memberNo)} · {handle}</td>
-                    <td>{sale.code ? <Link href={`/key-admin/held?code=${sale.code}#usage`}>{sale.code}</Link> : "—"}</td>
-                    <td className="a-warn" style={{ fontSize: 13 }}>{reasons.map((r, i) => <div key={i}>{holdReasonLabel(r)}</div>)}</td>
-                    <td className="a-mute" style={{ fontSize: 12, maxWidth: 220, overflowWrap: "anywhere" }}>{sale.referrer ?? sale.landingSite ?? "unknown"}</td>
-                    <td className="a-num">{sale.bottles}</td>
-                    <td className="a-num">{formatMoney(sale.netCents)}</td>
-                    <td className="a-num">{formatMoney(sale.commissionCents)}</td>
+                    <td data-label="Creator">{no4(memberNo)} · {handle}</td>
+                    <td data-label="Code">{sale.code ? <Link href={`/key-admin/held?code=${sale.code}#usage`}>{sale.code}</Link> : "—"}</td>
+                    <td data-label="Why it was held" className="a-warn" style={{ fontSize: 13 }}>{reasons.map((r, i) => <div key={i}>{holdReasonLabel(r)}</div>)}</td>
+                    <td data-label="Came from" className="a-mute" style={{ fontSize: 12, maxWidth: 220, overflowWrap: "anywhere" }}>{sale.referrer ?? sale.landingSite ?? "unknown"}</td>
+                    <td data-label="Bottles" className="a-num">{sale.bottles}</td>
+                    <td data-label="Sale" className="a-num">{formatMoney(sale.netCents)}</td>
+                    <td data-label="They would earn" className="a-num">{formatMoney(sale.commissionCents)}</td>
                     <td className="a-num">
                       <form action={reviewHeldAction} className="flex justify-end" style={{ gap: 8 }}>
                         <input type="hidden" name="rowId" value={sale.id} />
-                        <button className="a-btn a-btn-gold" name="decision" value="approve" type="submit" aria-label={`Approve ${sale.orderName ?? sale.externalId}: credit ${handle}`}>Approve</button>
-                        <button className="a-btn a-btn-warn" name="decision" value="reject" type="submit" aria-label={`Reject ${sale.orderName ?? sale.externalId}: no credit`}>Reject</button>
+                        <button className="a-btn a-btn-gold a-btn-lg" name="decision" value="approve" type="submit" aria-label={`Approve ${sale.orderName ?? sale.externalId}: credit ${handle}`}>Count it</button>
+                        <button className="a-btn a-btn-lg" name="decision" value="reject" type="submit" aria-label={`Reject ${sale.orderName ?? sale.externalId}: no credit`}>Don&apos;t count</button>
                       </form>
                     </td>
                   </tr>

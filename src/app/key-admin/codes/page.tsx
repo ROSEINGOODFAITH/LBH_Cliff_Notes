@@ -4,7 +4,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { codesOverview } from "@/lib/key/sales-service";
 import { rateLabel } from "@/lib/key/rates";
 import { codeAction } from "../actions";
-import { Empty, KeyAdminShell, day, no4 } from "../admin-shell";
+import { Empty, Info, KeyAdminShell, day, no4 } from "../admin-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +16,10 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
   const q = (sp.q ?? "").trim().toUpperCase();
   const rows = all.filter((r) => (sp.show === "all" || r.state === "active" || r.recent.total > 0) && (!q || r.link.code.includes(q) || r.handle.toUpperCase().includes(q)));
   return (
-    <KeyAdminShell active="/key-admin/codes" eyebrow="Codes" msg={sp.msg} title={<>Disable or <span className="k-it">rotate.</span></>}>
-      <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
+    <KeyAdminShell active="/key-admin/codes" eyebrow="People" msg={sp.msg} title={<>Codes.</>}>
+      <Info label="Disable or rotate: what's the difference">
         <b style={{ color: "#f2e8d5" }}>Disable</b> switches a code off: no discount, and no credit from that moment. <b style={{ color: "#f2e8d5" }}>Rotate</b> switches the old code off and gives the same link a new code, so the creator keeps earning through their link. Per-post codes stop on their own {KEY_CONFIG.codes.perPostExpiryDays} days after they were made.
-      </p>
+      </Info>
       {rows.some((r) => r.link.carriedFrom) && (
         <p className="a-mute" style={{ fontSize: 14, maxWidth: 760, lineHeight: "21px" }}>
           <b style={{ color: "#f2e8d5" }}>Carried over</b> marks a code a creator already used before The Key. The Key credits its sales but never creates, changes or switches it off in Shopify: Disable and Rotate only stop its credit here, and its discount keeps working at checkout until you switch it off in Shopify.
@@ -39,7 +39,7 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
         <Empty>No codes match.</Empty>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ minWidth: 980 }}>
+          <table className="b-stack" style={{ minWidth: 980 }}>
             <thead>
               <tr>
                 <th>Code</th>
@@ -60,12 +60,12 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
                     <Link href={`/key-admin/held?code=${link.code}#usage`}>{link.code}</Link>
                     {link.carriedFrom && <div className="a-gold" style={{ fontSize: 11, fontWeight: 600 }}>Carried over{link.carriedFrom === "simple_affiliate" ? " · from Simple Affiliate" : ""}</div>}
                   </td>
-                  <td className="a-mute k-mono" style={{ fontSize: 12 }}>/{link.slug}</td>
-                  <td>{no4(memberNo)} · {handle}</td>
-                  <td className={state === "active" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>
+                  <td data-label="Link" className="a-mute k-mono" style={{ fontSize: 12 }}>/{link.slug}</td>
+                  <td data-label="Creator">{no4(memberNo)} · {handle}</td>
+                  <td data-label="State" className={state === "active" ? "a-gold" : "a-mute"} style={{ fontSize: 13 }}>
                     {state === "active" ? (link.expiresAt ? `Live until ${day(link.expiresAt)}` : "Live") : state === "expired" ? `Expired ${day(link.expiresAt)}` : `${link.disabledReason === "rotated" ? "Rotated" : "Disabled"} ${day(link.disabledAt)}`}
                   </td>
-                  <td className="a-mute" style={{ fontSize: 12 }}>
+                  <td data-label="In Shopify" className="a-mute" style={{ fontSize: 12 }}>
                     {link.carriedFrom ? (
                       <>
                         already there · not made by The Key
@@ -78,9 +78,9 @@ export default async function CodesPage({ searchParams }: { searchParams: Promis
                       "not yet"
                     )}
                   </td>
-                  <td className="a-num">{recent.total}</td>
-                  <td className="a-num">{recent.codeOnly}</td>
-                  <td className={`a-num ${recent.held ? "a-warn" : ""}`}>{recent.held || "—"}</td>
+                  <td data-label="Orders" className="a-num">{recent.total}</td>
+                  <td data-label="Code only" className="a-num">{recent.codeOnly}</td>
+                  <td data-label="Held" className={`a-num ${recent.held ? "a-warn" : ""}`}>{recent.held || "—"}</td>
                   <td className="a-num">
                     {state === "disabled" ? (
                       <span className="a-dim" style={{ fontSize: 12 }}>off</span>

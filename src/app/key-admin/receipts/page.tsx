@@ -23,15 +23,8 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
   const tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as (typeof TABS)[number]) : "pending";
   const [budget, rows, minis] = await Promise.all([miniBudgetNow(), tab === "minis" ? Promise.resolve([]) : listReceipts(tab), tab === "minis" ? minisToShip() : Promise.resolve([])]);
   return (
-    <KeyAdminShell active="/key-admin/receipts" eyebrow="Ulta receipts" msg={sp.msg} title={<>Receipt <span className="k-it">Drops.</span></>}>
-      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24 }}>
-        <Stat label="Mini budget · this month" value={budget.capCents ? formatMoney(budget.leftCents, { whole: true }) : "No cap"} sub={budget.capCents ? `left of ${formatMoney(budget.capCents, { whole: true })} · ${formatMoney(KEY_CONFIG.receipts.miniCostCents)} per mini` : "set receipts.monthlyMiniBudgetCents"} />
-        <Stat label="Auto-approve" value={formatMoney(KEY_CONFIG.receipts.autoApproveMaxCents, { whole: true })} sub="complete receipts at or under this clear on their own" />
-        <Stat label="Rules" value="1 × 1" sub="one per receipt, one mini per person (by email)" />
-        <Stat label="Mini claim links" value={keyShopify().live ? "Live" : "On hold"} sub={keyShopify().live ? "approved receipts get a $0 Shopify link by email" : "Shopify is mocked: no link is made and no email goes out"} />
-        <Stat label="Creator earns" value={pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} sub={`of the receipt amount, credited when you approve · link and code sales stay ${pctLabel(KEY_CONFIG.commissionRate)}`} />
-      </section>
-      <nav aria-label="Receipt lists" className="flex flex-wrap" style={{ gap: 6 }}>
+    <KeyAdminShell active="/key-admin/receipts" eyebrow="Review" msg={sp.msg} title={<>Ulta <span className="k-it">receipts.</span></>}>
+      <nav aria-label="Receipt lists" className="b-subs">
         {TABS.map((t) => (
           <Link key={t} href={`/key-admin/receipts?tab=${t}`} className="a-chip" aria-current={tab === t ? "true" : undefined}>
             {t === "pending" ? "To review" : t === "minis" ? "Minis" : t[0].toUpperCase() + t.slice(1)}
@@ -43,7 +36,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
           <Empty>No minis waiting.</Empty>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ minWidth: 760 }}>
+            <table className="b-stack" style={{ minWidth: 760 }}>
               <thead><tr><th>Mini</th><th>How it reaches them</th><th>Email</th><th>Approved</th><th className="a-num">Action</th></tr></thead>
               <tbody>
                 {minis.map((r) => {
@@ -51,7 +44,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                   return (
                     <tr key={r.id}>
                       <td>{r.miniPick ?? "—"}</td>
-                      <td style={{ fontSize: 13 }}>
+                      <td data-label="How it reaches them" style={{ fontSize: 13 }}>
                         {handShip ? (
                           <>Ship by hand · {addr(r.shipTo as Record<string, string | null> | null)}</>
                         ) : (
@@ -61,8 +54,8 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                           </span>
                         )}
                       </td>
-                      <td className="a-mute" style={{ fontSize: 13 }}>{r.shopperEmail}</td>
-                      <td className="a-mute" style={{ fontSize: 13 }}>{day(r.reviewedAt)}</td>
+                      <td data-label="Email" className="a-mute" style={{ fontSize: 13 }}>{r.shopperEmail}</td>
+                      <td data-label="Approved" className="a-mute" style={{ fontSize: 13 }}>{day(r.reviewedAt)}</td>
                       <td className="a-num">
                         <span className="flex flex-wrap justify-end" style={{ gap: 6 }}>
                           {!handShip && !r.miniEmailedAt && (
@@ -93,7 +86,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
             return (
               <li key={r.id} className="a-card flex flex-wrap" style={{ gap: "14px 24px", overflowWrap: "anywhere" }}>
                 <div className="flex flex-col" style={{ gap: 6, flex: "1 1 260px", minWidth: 0 }}>
-                  <b style={{ fontSize: 15 }}>For {handle}</b>
+                  <b className="b-who">For {handle}</b>
                   <span className="a-mute" style={{ fontSize: 13 }}>
                     Receipt {r.receiptNumber ?? "?"} · store {r.storeNumber ?? "?"} · {r.purchaseDate ?? "no date"}
                   </span>
@@ -146,8 +139,10 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                         <option value="none">No mini</option>
                       </select>
                     </label>
-                    <button className="a-btn a-btn-gold" name="decision" value="approve" type="submit">Approve</button>
-                    <button className="a-btn a-btn-warn" name="decision" value="reject" type="submit">Reject</button>
+                    <span className="b-actions" style={{ flex: "1 1 100%" }}>
+                      <button className="b-btn b-btn-yes" name="decision" value="approve" type="submit">Approve</button>
+                      <button className="b-btn" name="decision" value="reject" type="submit">Reject</button>
+                    </span>
                   </form>
                 )}
               </li>
@@ -155,6 +150,16 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
           })}
         </ul>
       )}
+      <details className="b-more">
+        <summary>Receipt rules and mini budget</summary>
+        <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24 }}>
+          <Stat label="Mini budget · this month" value={budget.capCents ? formatMoney(budget.leftCents, { whole: true }) : "No cap"} sub={budget.capCents ? `left of ${formatMoney(budget.capCents, { whole: true })} · ${formatMoney(KEY_CONFIG.receipts.miniCostCents)} per mini` : "set receipts.monthlyMiniBudgetCents"} />
+          <Stat label="Auto-approve" value={formatMoney(KEY_CONFIG.receipts.autoApproveMaxCents, { whole: true })} sub="complete receipts at or under this clear on their own" />
+          <Stat label="Rules" value="1 × 1" sub="one per receipt, one mini per person (by email)" />
+          <Stat label="Mini claim links" value={keyShopify().live ? "Live" : "On hold"} sub={keyShopify().live ? "approved receipts get a $0 Shopify link by email" : "Shopify is mocked: no link is made and no email goes out"} />
+          <Stat label="Creator earns" value={pctLabel(KEY_CONFIG.ultaReceiptCommissionRate)} sub={`of the receipt amount, credited when you approve · link and code sales stay ${pctLabel(KEY_CONFIG.commissionRate)}`} />
+        </section>
+      </details>
     </KeyAdminShell>
   );
 }
