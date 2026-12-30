@@ -1,7 +1,8 @@
 /**
  * THE KEY — owner alerts (David, Dec 28 2026): one short plain-text email to the owner when
  *  1. someone joins through an endcap fast-pass link, and
- *  2. someone sends in an in-store video (a file or a post link).
+ *  2. someone sends in an in-store video (a file or a post link), and
+ *  3. (Dec 29 2026) a creator sets or changes how they are paid.
  *
  * Pure: the text, and the send flow with everything outside injected. Who gets it and whether
  * email can go out at all is the SAME gate as the quarter-end alert (quarter-alert.ts:
@@ -48,6 +49,31 @@ export function buildInStoreVideoAlert(a: { handle: string; store: string; endca
       `Sent: ${when(a.at)}`,
       "",
       a.reviewUrl ? `Review it: ${a.reviewUrl}` : "Review it in the Back Room, under Posts.",
+    ].join("\n"),
+  };
+}
+
+/**
+ * "The Key: @handle set their payout: PayPal" (David, Dec 29 2026): a creator set or changed how
+ * they are paid themselves (the payout page or My Card), so money that was waiting on them is ready
+ * to pay. `destination` is already masked (payout-choice.ts maskPayoutHandle): never the full
+ * PayPal email or phone. Not sent when the team sets it for them in the Back Room.
+ */
+export function buildPayoutSetAlert(a: { handle: string; methodName: string; destination: string | null; waiting: string | null; at: Date; payUrl: string | null }): OwnerMail {
+  const handle = line(a.handle, 60) || "@member";
+  const method = line(a.methodName, 40) || "Store credit";
+  return {
+    subject: `The Key: ${handle} set their payout: ${method}`,
+    body: [
+      `${handle} just set how they want to be paid.`,
+      "",
+      `Handle: ${handle}`,
+      `Method: ${method}`,
+      `To: ${line(a.destination, 120) || "nothing on file"}`,
+      `Waiting for them now: ${line(a.waiting, 40) || "nothing payable yet"}`,
+      `When: ${when(a.at)}`,
+      "",
+      a.waiting ? (a.payUrl ? `Ready to pay: ${a.payUrl}` : "Ready to pay: the Back Room, under Payouts.") : a.payUrl ? `Payouts: ${a.payUrl}` : "Nothing to pay them yet.",
     ].join("\n"),
   };
 }

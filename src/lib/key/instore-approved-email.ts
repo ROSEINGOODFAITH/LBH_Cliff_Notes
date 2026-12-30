@@ -54,8 +54,10 @@ export function approvedPayLine(a: Pick<InStoreApprovedEmailInput, "payDaysAfter
   return from ? `You're paid within ${days(KEY_CONFIG.inStoreVideo.payDaysAfterRequest)} of sending it in.${from}` : "It goes out with our next payout.";
 }
 
-/** The three ways to be paid, with what this video is worth each way. */
-export function approvedPayoutOptions(bonusCents: number, origin: string): Array<{ method: PayoutMethod; name: string; worth: string; note: string; url: string }> {
+export type PayoutOption = { method: PayoutMethod; name: string; worth: string; note: string; url: string };
+
+/** The three ways to be paid, with what this video (or any cash amount) is worth each way. */
+export function approvedPayoutOptions(bonusCents: number, origin: string): PayoutOption[] {
   const cash = money(bonusCents);
   const pct = Math.round(KEY_CONFIG.payouts.storeCreditBonus * 100);
   return [
@@ -63,6 +65,18 @@ export function approvedPayoutOptions(bonusCents: number, origin: string): Array
     { method: "venmo", name: "Venmo", worth: cash, note: "cash, to your phone or @handle", url: payoutPageUrl(origin, "venmo") },
     { method: "store_credit", name: "Laurel Bath House store credit", worth: money(storeCreditValue(bonusCents)), note: `+${pct}% more than cash`, url: payoutPageUrl(origin, "store_credit") },
   ];
+}
+
+/**
+ * One payout option as an email button (a link into /key/payout with the option picked). Shared by
+ * the "your video is approved" email and the "one thing before we can pay you" reminder
+ * (payout-reminder-email.ts), so both show the same three buttons.
+ */
+export function payoutOptionButtonHtml(o: PayoutOption, mine = false): string {
+  const gold = o.method === "store_credit";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 10px;"><tr><td bgcolor="${gold ? "#e6c780" : "#0b0a09"}" style="border-radius:16px;background:${gold ? "#e6c780" : "#0b0a09"};">
+<a href="${esc(o.url)}" style="display:block;padding:14px 18px;font-family:${SANS};text-decoration:none;border-radius:16px;color:${gold ? "#2a1e08" : "#e6c780"};"><span style="font-size:17px;line-height:22px;font-weight:700;">${typo(gold ? "Store credit" : o.name)} &nbsp;&middot;&nbsp; ${typo(o.worth)}</span><br><span style="font-size:13px;line-height:18px;color:${gold ? "#4a3a16" : "#cfc5b4"};">${typo(gold ? `${o.note.split(" ")[0]} in Laurel Bath House credit` : o.note)}${mine ? " &nbsp;&middot;&nbsp; your pick now" : ""}</span></a>
+</td></tr></table>`;
 }
 
 /** The reply-instead line (David, Dec 29 2026). */
@@ -115,13 +129,7 @@ export function buildInStoreApprovedEmail(a: InStoreApprovedEmailInput): { subje
   ].join("\n");
 
   const p = (t: string, style: string) => `<p style="margin:0;font-family:${SANS};${style}">${typo(t)}</p>`;
-  const button = (o: (typeof options)[number]) => {
-    const mine = Boolean(set) && state.method === o.method;
-    const gold = o.method === "store_credit";
-    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 10px;"><tr><td bgcolor="${gold ? "#e6c780" : "#0b0a09"}" style="border-radius:16px;background:${gold ? "#e6c780" : "#0b0a09"};">
-<a href="${esc(o.url)}" style="display:block;padding:14px 18px;font-family:${SANS};text-decoration:none;border-radius:16px;color:${gold ? "#2a1e08" : "#e6c780"};"><span style="font-size:17px;line-height:22px;font-weight:700;">${typo(gold ? "Store credit" : o.name)} &nbsp;&middot;&nbsp; ${typo(o.worth)}</span><br><span style="font-size:13px;line-height:18px;color:${gold ? "#4a3a16" : "#cfc5b4"};">${typo(gold ? `${o.note.split(" ")[0]} in Laurel Bath House credit` : o.note)}${mine ? " &nbsp;&middot;&nbsp; your pick now" : ""}</span></a>
-</td></tr></table>`;
-  };
+  const button = (o: PayoutOption) => payoutOptionButtonHtml(o, Boolean(set) && state.method === o.method);
   const html = `<!doctype html>
 <html lang="en">
 <head>

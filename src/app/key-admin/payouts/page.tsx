@@ -4,6 +4,7 @@ import { pctLabel } from "@/lib/key/bigwin";
 import { formatMoney } from "@/lib/key/money";
 import { payoutsLive } from "@/lib/key/adapters";
 import { listBatchItems, listBatches, payoutPreview } from "@/lib/key/payout-service";
+import { lastPayoutReminders } from "@/lib/key/payout-reminder-service";
 import { earningsBreakdown } from "@/lib/key/instore-service";
 import { membersWithOwnRates } from "@/lib/key/prebuilt-store";
 import { ratesSummary } from "@/lib/key/rates";
@@ -20,8 +21,13 @@ const STATUS: Record<string, string> = { sent: "Sent", ready: "Ready — pay by 
 export default async function PayoutsPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireTeamMember(); // gate before any data loads
   const sp = await searchParams;
-  const [rows, batches] = await Promise.all([payoutPreview(), listBatches()]);
-  const [items, split, ownRates] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds)), membersWithOwnRates(rows.map((r) => r.memberId))]);
+  const [all, batches] = await Promise.all([payoutPreview(), listBatches()]);
+  // Nothing usable on file (never chose, or PayPal/Venmo with no working destination): "Approve & pay all" skips them and their money waits.
+  const waiting = all.filter((r) => r.hold && r.cashCents > 0);
+  // The batch: everyone payable. A held member is only in it for an older invite bonus (flat store credit, no choice needed); their cash is not.
+  const rows = all.filter((r) => !r.hold || r.inviteCreditCents > 0).map((r) => (r.hold ? { ...r, commissionCents: 0, bonusCents: 0, inviteCashCents: 0, cashCents: 0, creditCents: r.inviteCreditCents, orderIds: [], bonusItems: [] } : r));
+  const waitingCash = waiting.reduce((s, r) => s + r.cashCents, 0);
+  const [items, split, ownRates, reminded] = await Promise.all([listBatchItems(batches.map((b) => b.id)), earningsBreakdown(rows.flatMap((r) => r.orderIds)), membersWithOwnRates(rows.map((r) => r.memberId)), lastPayoutReminders(waiting.map((r) => r.memberId))]);
   const cash = rows.reduce((s, r) => s + r.cashCents, 0);
   const inviteCash = rows.reduce((s, r) => s + r.inviteCashCents, 0);
   const inviteCount = rows.reduce((s, r) => s + r.bonusItems.filter((b) => b.kind === "invite_bonus").length, 0);
@@ -38,36 +44,43 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   ];
   const inviteCredit = rows.reduce((s, r) => s + r.inviteCreditCents, 0);
   const live = payoutsLive();
-  // Store credit only because they never picked anything (the default), and cash with nowhere to send it.
-  const neverChose = rows.filter((r) => r.neverChose);
-  const noHandle = rows.filter((r) => r.method !== "store_credit" && !r.payoutHandle);
   return (
     <KeyAdminShell active="/key-admin/payouts" eyebrow="Payouts" msg={sp.msg} title={<>Approve &amp; <span className="k-it">pay.</span></>}>
       <section className="a-card flex flex-wrap items-center justify-between" style={{ gap: 16, padding: "20px 22px" }}>
         <div className="flex flex-col" style={{ gap: 4 }}>
           <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
           <span style={{ fontSize: 18 }}>
-            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} older invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit").length} cash, {rows.filter((r) => r.method === "store_credit").length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
+            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} older invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit" && !r.hold).length} cash, {rows.filter((r) => r.method === "store_credit" || r.hold).length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
           </span>
           <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
             {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
           </span>
-          {neverChose.length || noHandle.length ? (
+          {waiting.length ? (
             <span className="a-warn" style={{ fontSize: 13, fontWeight: 600 }}>
-              {[
-                neverChose.length ? `${neverChose.length} ${neverChose.length === 1 ? "member has" : "members have"} not chosen how to be paid: approving now pays them in store credit by default` : "",
-                noHandle.length ? `${noHandle.length} picked cash with nothing on file: pay by hand` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              . Set it below first if they told you.
+              {waiting.length} {waiting.length === 1 ? "creator is" : "creators are"} waiting on payout info ({formatMoney(waitingCash)}): approving skips them, keeps their money waiting and emails them a reminder. Set it below first if they told you.
             </span>
           ) : null}
         </div>
         <form action={approvePayAllAction}>
-          <button type="submit" className="k-pill k-gold k-pill-gold" style={{ padding: "0 28px", width: "auto" }} disabled={!rows.length}>Approve &amp; pay all</button>
+          <button type="submit" className="k-pill k-gold k-pill-gold" style={{ padding: "0 28px", width: "auto" }} disabled={!rows.length && !waiting.length}>Approve &amp; pay all</button>
         </form>
       </section>
+      {waiting.length ? (
+        <section className="flex flex-col" style={{ gap: 12 }}>
+          <H2 sub="Not in the batch. Their money stays unpaid and goes out with the next batch once they pick, reply, or you set it here. Reminded by email at most once a day when you approve.">Waiting on <span className="k-it">payout info</span></H2>
+          {waiting.map((r) => (
+            <Card key={r.memberId}>
+              <div className="flex flex-wrap items-start justify-between" style={{ gap: 12 }}>
+                <span style={{ fontSize: 15 }}>
+                  Waiting on payout info: <b>{r.handle}</b> · <b>{formatMoney(r.cashCents)}</b> · {reminded.get(r.memberId) ? `reminder sent ${day(reminded.get(r.memberId)!)}` : r.email ? "no reminder sent yet" : "no email on file: no reminder can go"}
+                  {r.inviteCreditCents ? <span className="a-dim" style={{ fontSize: 12 }}> · their {formatMoney(r.inviteCreditCents)} older invite bonus (store credit) still goes out</span> : null}
+                </span>
+                <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
+              </div>
+            </Card>
+          ))}
+        </section>
+      ) : null}
       <section className="flex flex-col" style={{ gap: 12 }}>
         <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · approved in-store video bonuses · approved quarterly and invite bonuses · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
         {!rows.length ? (
@@ -84,10 +97,10 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                       {ownRates.has(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</div> : null}
                     </td>
                     <td>
-                      {r.neverChose ? "Store credit (default)" : METHOD[r.method] ?? r.method}
+                      {r.hold ? "Older invite bonus only" : METHOD[r.method] ?? r.method}
                       <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
                     </td>
-                    <td className={r.method !== "store_credit" && !r.payoutHandle ? "a-warn" : "a-mute"} style={{ fontSize: 13 }}>{r.method === "store_credit" ? r.email ?? "no email" : r.payoutHandle ?? "nothing on file — will be pay by hand"}</td>
+                    <td className="a-mute" style={{ fontSize: 13 }}>{r.method === "store_credit" || r.hold ? r.email ?? "no email" : r.payoutHandle}</td>
                     <td className="a-num">
                       {formatMoney(r.commissionCents)}
                       {split.videoByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</div> : null}

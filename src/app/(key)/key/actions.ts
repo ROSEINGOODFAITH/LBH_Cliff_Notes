@@ -3,9 +3,10 @@
 import { cookies, headers } from "next/headers";
 import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { KEY_CONFIG } from "@/lib/key/config";
 import { judgePayoutChoice } from "@/lib/key/payout-choice";
-import { savePayoutChoice } from "@/lib/key/payout-choice-service";
+import { savePayoutChoiceByCreator } from "@/lib/key/payout-choice-service";
 import { isWellFormedToken, needsRequest } from "@/lib/key/invites";
 import { requestKeyFromInvite } from "@/lib/key/invite-request-service";
 import { parseHandleInput } from "@/lib/key/handles";
@@ -310,7 +311,7 @@ export async function saveCardAction(fd: FormData) {
     // One set of rules for every place the payout choice is saved (payout-choice.ts); the save also marks it as chosen.
     const verdict = judgePayoutChoice({ method: s(fd, "payoutMethod"), handle: s(fd, "payoutHandle"), current: member });
     if (!verdict.ok) redirect(`/key/card?err=${verdict.error === "venmo" ? "venmo" : "paypal"}`);
-    await savePayoutChoice(member.id, verdict);
+    await savePayoutChoiceByCreator(member, verdict, { defer: (task) => after(task) });
   } else if (section === "handles") {
     const tiktok = handle(s(fd, "tiktok"));
     const ig = handle(s(fd, "instagram"));

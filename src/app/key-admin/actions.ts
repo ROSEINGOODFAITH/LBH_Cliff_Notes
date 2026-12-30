@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireTeamMember } from "@/lib/auth";
 import { appOrigin } from "@/lib/key/session";
 import { KEY_CONFIG } from "@/lib/key/config";
@@ -10,13 +11,14 @@ import { endOfKeyDay, pacificTime } from "@/lib/key/time";
 import { changeScentRequest, closeDrop, createGiftBoxDraft, disableCode, getDrop, grantKeys, insertDrop, inviteFromWaitlist, markGiftBoxSent, reviewPost, rotateCode, saveMonthScents } from "@/lib/key/service";
 import { changeMemberWord } from "@/lib/key/change-word-service";
 import { setMemberPayoutByTeam } from "@/lib/key/payout-choice-service";
+import { approvePayAllAndRemind } from "@/lib/key/payout-hold-service";
 import { changeMemberStatus, setVip, trialFromWaitlist } from "@/lib/key/filter-service";
 import { notNowMessage } from "@/lib/key/filter";
 import { fixApplicantEmail, fixEmailMessage } from "@/lib/key/fix-email-service";
 import { approveFromTrial, trialApproveMessage } from "@/lib/key/trial-approve-service";
 import { archiveSpam, markSpamMessage, markTrialSpam, spamToTrial, spamToWaitlist } from "@/lib/key/spam-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
-import { approveAndPayAll, approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
+import { approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
 import { makeCodesReal, makeRealSummary } from "@/lib/key/shopify-check-service";
 import { announceDrop, cancelScheduled, createLbhPost, createReply, pinPost, reschedule, resolveFlagged, setPostHidden, unpinPost } from "@/lib/key/lounge-service";
@@ -176,7 +178,8 @@ export async function sendTestAlertAction(fd: FormData) {
 /** The ONLY entry point that can move money — and only when KEY_PAYOUTS_LIVE=true. */
 export async function approvePayAllAction() {
   const by = await who();
-  const res = await approveAndPayAll(by);
+  // Members with nothing usable on file are skipped (their money waits) and reminded by email after the response.
+  const res = await approvePayAllAndRemind(by, { defer: (task) => after(task) });
   revalidatePath("/key-admin/payouts");
   go("/key-admin/payouts", res.message);
 }

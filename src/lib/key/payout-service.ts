@@ -17,7 +17,7 @@ import { KEY_CONFIG, type PayoutMethod } from "./config";
 import { formatMoney, isPending, payableNow, settleMemberPayout, storeCreditValue } from "./money";
 import { bonusTiming, creditedSellers, eligibleSellers, parseQuarter, potBreakdown, potFillLevel, potStanding, previousQuarter, quarterOf, rankSellers, splitTopSellers, type BonusAllocation, type PotBreakdown, type PotStanding, type Quarter, type SellerBottles } from "./bonus";
 import { bigWinLedger, bigWinStatus } from "./bigwin";
-import { payouts as payoutAdapter, type PayoutItem } from "./adapters";
+import { payouts as payoutAdapter, type PayoutAdapter, type PayoutItem } from "./adapters";
 import { activeMemberCount, armyTotals, bottlesByMember, handleOf, handlesFor, n, waitlistCount } from "./service";
 import { keyDay, keyIsoDay, pacificTime, startOfKeyMonth } from "./time";
 import { heldSalesCount, pendingReceiptCount, unpaidCreditedRows } from "./sales-service";
@@ -271,6 +271,13 @@ export interface PayoutPreviewRow {
   payoutHandle: string | null;
   /** Store credit only because they never chose (the untouched default), not because they picked it. See payout-choice.ts. */
   neverChose: boolean;
+  /**
+   * Nothing usable on file for paying them: "never_chose" (the untouched store-credit default) or
+   * "no_handle" (PayPal/Venmo with no working email / phone / @handle). "Approve & pay all" SKIPS a
+   * held member: their earnings and bonuses stay unpaid and unclaimed and roll into the next batch
+   * once they choose (David, Dec 29 2026). Null = payable.
+   */
+  hold: "never_chose" | "no_handle" | null;
   /** key_members.verified as stored (carries the "payout chosen" stamp), for the Back Room's payout form. */
   verified: unknown;
   commissionCents: number;
@@ -293,6 +300,8 @@ export interface PayoutPreviewRow {
  * every unpaid reversal netted in (so a refund after a payout comes out of
  * new earnings), plus approved bonus payouts whose pay date has come.
  * Members under the minimum — or in the red — roll over.
+ * Every member with something payable is listed, including the ones "Approve & pay all" will skip
+ * (`hold`): the Payouts page shows those as "Waiting on payout info".
  */
 export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[]> {
   const [sales, bonus, invite] = await Promise.all([
@@ -307,7 +316,7 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
   const get = (id: string) => {
     let r = acc.get(id);
     if (!r) {
-      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, neverChose: false, verified: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [], inviteCashCents: 0, inviteCreditCents: 0, inviteItems: [] };
+      r = { memberId: id, handle: "", email: null, name: null, method: "store_credit", payoutHandle: null, neverChose: false, hold: null, verified: null, commissionCents: 0, salesNetCents: 0, bonusCents: 0, cashCents: 0, creditCents: 0, orderIds: [], bonusItems: [], inviteCashCents: 0, inviteCreditCents: 0, inviteItems: [] };
       acc.set(id, r);
     }
     return r;
@@ -340,7 +349,9 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     r.method = m.payoutMethod as PayoutMethod;
     r.payoutHandle = m.payoutHandle;
     r.verified = m.verified;
-    r.neverChose = payoutState(m).why === "never_chose";
+    const state = payoutState(m);
+    r.neverChose = state.why === "never_chose";
+    r.hold = state.why;
   }
   return [...acc.values()]
     .map((r) => {
@@ -353,19 +364,59 @@ export async function payoutPreview(now = new Date()): Promise<PayoutPreviewRow[
     .sort((a, b) => b.cashCents - a.cashCents);
 }
 
+/** A member "Approve & pay all" skipped: nothing usable on file for paying them. Their money was not touched. */
+export interface SkippedPayout {
+  memberId: string;
+  handle: string;
+  email: string | null;
+  /** The cash that stays waiting for them. */
+  waitingCents: number;
+  why: "never_chose" | "no_handle";
+  method: PayoutMethod;
+}
+
+export interface ApprovePayAllResult {
+  ok: boolean;
+  message: string;
+  batchId?: string;
+  /** Members with at least one item in this batch. */
+  paidMembers: number;
+  /** Members left out because nothing usable is on file. Their earnings stay unpaid and unclaimed. */
+  skipped: SkippedPayout[];
+}
+
+/** "2 skipped: no payout info on file, their $500 stays waiting." Empty when nobody was skipped. */
+function skippedNote(skipped: SkippedPayout[]): string {
+  if (!skipped.length) return "";
+  return ` ${skipped.length} skipped: no payout info on file, so their ${formatMoney(skipped.reduce((s, r) => s + r.waitingCents, 0))} stays waiting and goes out with the next batch once they choose.`;
+}
+
 /**
  * "Approve & pay all": creates the batch + payout rows, marks the ledger rows
  * paid, then hands the batch to the payouts adapter. With KEY_PAYOUTS_LIVE=true
  * (and PayPal keys) cash goes out through PayPal Payouts and store credit
  * through Shopify; otherwise every item is recorded "ready — pay by hand".
+ *
+ * A member with nothing usable on file (`hold`: never chose, or PayPal/Venmo with no working
+ * destination) is SKIPPED in both modes (David, Dec 29 2026): none of their sales or bonus rows is
+ * claimed, nothing is marked paid and no store credit is issued for their earnings, so the same
+ * rows are payable again in the next batch once they (or the team) set how they are paid. A member
+ * who chose store credit on purpose is paid in store credit as before. The one thing a held member
+ * still gets is an OLDER invite bonus (approved before Dec 8 2026): that was always flat store
+ * credit to their email whatever their method, so no choice is needed for it and no cash moves.
+ * Reminding the skipped members is the caller's job (payout-hold-service.ts).
  */
-export async function approveAndPayAll(approvedBy: string, now: Date = new Date()): Promise<{ ok: boolean; message: string; batchId?: string }> {
-  const rows = await payoutPreview(now);
-  if (!rows.length) return { ok: false, message: "Nothing payable right now." };
-  const adapter = payoutAdapter();
+export async function approveAndPayAll(approvedBy: string, now: Date = new Date(), opts: { adapter?: PayoutAdapter } = {}): Promise<ApprovePayAllResult> {
+  const all = await payoutPreview(now);
+  const skipped: SkippedPayout[] = all.filter((r) => r.hold && r.cashCents > 0).map((r) => ({ memberId: r.memberId, handle: r.handle, email: r.email, waitingCents: r.cashCents, why: r.hold!, method: r.method }));
+  // In the batch: everyone payable, plus a held member who has an older store-credit invite bonus (only that part goes out).
+  const rows = all.filter((r) => !r.hold || r.inviteItems.length > 0);
+  if (!rows.length) return { ok: false, paidMembers: 0, skipped, message: skipped.length ? `Nobody was paid.${skippedNote(skipped)}` : "Nothing payable right now." };
+  const adapter = opts.adapter ?? payoutAdapter();
+  const paying = rows.filter((r) => !r.hold);
   const [batch] = await db
     .insert(keyPayoutBatches)
-    .values({ approvedBy, itemCount: rows.length, live: adapter.live, totalCashCents: rows.reduce((s, r) => s + r.cashCents, 0), totalCreditCents: rows.reduce((s, r) => s + r.creditCents, 0) })
+    .values({ approvedBy, itemCount: rows.length, live: adapter.live, totalCashCents: paying.reduce((s, r) => s + r.cashCents, 0), totalCreditCents: paying.reduce((s, r) => s + r.creditCents, 0) + rows.filter((r) => r.hold).reduce((s, r) => s + r.inviteCreditCents, 0) })
     .returning();
   const items: PayoutItem[] = [];
   /**
@@ -386,9 +437,11 @@ export async function approveAndPayAll(approvedBy: string, now: Date = new Date(
     const credit = (cents: number) => (r.method === "store_credit" ? storeCreditValue(cents) : 0);
     // Bonus payouts keep their own rows. They are claimed first (guarded), then sales.
     // A member who is here only for an invite bonus (cash under the minimum, or in the red) keeps rolling their cash over, as before.
-    const orderIds = r.cashCents > 0 ? r.orderIds : [];
+    // A held member (nothing usable on file) keeps every sale and bonus row untouched: nothing below claims them.
+    const payable = r.cashCents > 0 && !r.hold;
+    const orderIds = payable ? r.orderIds : [];
     const bonusClaimed: Array<{ id: string; cents: number; period: string | null; kind: string }> = [];
-    for (const b of r.cashCents > 0 ? r.bonusItems : []) {
+    for (const b of payable ? r.bonusItems : []) {
       const [mine] = await db
         .update(keyPayouts)
         .set({ batchId: batch.id, status: "approved", method: r.method, handle: r.payoutHandle })
@@ -433,7 +486,7 @@ export async function approveAndPayAll(approvedBy: string, now: Date = new Date(
   }
   if (!items.length) {
     await db.update(keyPayoutBatches).set({ status: "sent", itemCount: 0, totalCashCents: 0, totalCreditCents: 0 }).where(eq(keyPayoutBatches.id, batch.id));
-    return { ok: false, batchId: batch.id, message: "Nothing left to pay — this batch was already approved a moment ago." };
+    return { ok: false, batchId: batch.id, paidMembers: 0, skipped, message: `Nothing left to pay — this batch was already approved a moment ago.${skippedNote(skipped)}` };
   }
   const paidMembers = new Set(items.map((i) => i.memberId)).size;
   await db
@@ -448,10 +501,12 @@ export async function approveAndPayAll(approvedBy: string, now: Date = new Date(
   const failed = run.results.filter((r) => r.status === "failed").length;
   const status = !run.live ? "manual" : failed === 0 && sent === run.results.length ? "sent" : failed === run.results.length ? "failed" : "partial";
   await db.update(keyPayoutBatches).set({ status, live: run.live, senderBatchId: run.senderBatchId, providerBatchId: run.providerBatchId, providerResult: run.results }).where(eq(keyPayoutBatches.id, batch.id));
-  const message = run.live
-    ? `Batch approved: ${sent} sent${failed ? `, ${failed} failed` : ""}${run.results.length - sent - failed ? `, ${run.results.length - sent - failed} to pay by hand` : ""}.`
-    : `Batch approved: ${paidMembers} ${paidMembers === 1 ? "member" : "members"}. Live payouts are off, so every item is ready to pay by hand.`;
-  return { ok: true, batchId: batch.id, message };
+  const people = `${paidMembers} ${paidMembers === 1 ? "member" : "members"}`;
+  const message =
+    (run.live
+      ? `Batch approved: ${people} paid (${sent} sent${failed ? `, ${failed} failed` : ""}${run.results.length - sent - failed ? `, ${run.results.length - sent - failed} to pay by hand` : ""}).`
+      : `Batch approved: ${people}. Live payouts are off, so every item is ready to pay by hand.`) + skippedNote(skipped);
+  return { ok: true, batchId: batch.id, paidMembers, skipped, message };
 }
 
 /** Admin: mark a pay-by-hand item as paid. */

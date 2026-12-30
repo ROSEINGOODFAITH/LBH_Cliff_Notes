@@ -222,6 +222,9 @@ test("approve → cash with the inviter's payout, on the way on Home, in the sam
   const after = await svc.memberEarnings(ids.jules);
   assert.equal(after.inviteOnTheWayCents, 0);
   assert.equal(after.inviteCashCents, 5_000);
-  // Nothing left to pay.
-  assert.equal((await payouts.payoutPreview()).length, 0);
+  // Nothing left to pay. (Since Dec 29 2026 a member who never chose how to be paid is held, not paid by default:
+  // they stay listed as waiting on payout info, see tests/key-payout-hold-db.test.ts.)
+  const left = await payouts.payoutPreview();
+  assert.equal(left.filter((r) => !r.hold).length, 0);
+  assert.ok(left.every((r) => r.hold === "never_chose"));
 });

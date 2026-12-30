@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { PAYOUT_CHOICE_ERROR, judgePayoutChoice, payoutMethodName } from "@/lib/key/payout-choice";
-import { savePayoutChoice } from "@/lib/key/payout-choice-service";
+import { savePayoutChoiceByCreator } from "@/lib/key/payout-choice-service";
 import { requireKeyMember } from "@/lib/key/session";
 
 export type SavePayoutResult = { ok: true; method: string; name: string; to: string | null } | { ok: false; message: string };
@@ -22,7 +23,8 @@ export async function savePayoutAction(fd: FormData): Promise<SavePayoutResult> 
   if (!method) return { ok: false, message: "Pick one first." };
   const verdict = judgePayoutChoice({ method, handle: str("payoutHandle"), current: member, requireHandle: true });
   if (!verdict.ok) return { ok: false, message: PAYOUT_CHOICE_ERROR[verdict.error] };
-  await savePayoutChoice(member.id, verdict);
+  // Saved first; the owner is told after the response ("@handle set their payout"), and only when it is new or changed.
+  await savePayoutChoiceByCreator(member, verdict, { defer: (task) => after(task) });
   for (const p of ["/key/payout", "/key/card", "/key/endcaps", "/key"]) revalidatePath(p);
   return { ok: true, method: verdict.method, name: payoutMethodName(verdict.method), to: verdict.method === "store_credit" ? member.email ?? null : verdict.handle };
 }
