@@ -9,6 +9,7 @@ export const ADMIN_TABS = [
   { href: "/key-admin/held", label: "Held sales" },
   { href: "/key-admin/receipts", label: "Receipts" },
   { href: "/key-admin/payouts", label: "Payouts" },
+  { href: "/key-admin/refunds", label: "Refunds" },
   { href: "/key-admin/drops", label: "Drop Builder" },
   { href: "/key-admin/lounge", label: "The Lounge" },
   { href: "/key-admin/gift-boxes", label: "Ship list" },

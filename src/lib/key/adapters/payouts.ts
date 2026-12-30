@@ -96,14 +96,30 @@ export interface PaypalBatchBody {
   }>;
 }
 
+/** What a PayPal line needs. Creator payouts pass a full PayoutItem; end cap refunds (refund-payouts.ts) have no member. */
+export type PaypalPayable = Pick<PayoutItem, "payoutId" | "method" | "handle" | "cents" | "note">;
+
+/** The words PayPal puts in its email, and the batch id prefix. The default is the creator payout. */
+export interface PaypalBatchHeader {
+  senderBatchId: (batchId: string) => string;
+  emailSubject: string;
+  emailMessage: string;
+}
+
+export const CREATOR_BATCH_HEADER: PaypalBatchHeader = {
+  senderBatchId,
+  emailSubject: "You got paid by Laurel Bath House",
+  emailMessage: "Your creator army payout from Laurel Bath House. Thank you.",
+};
+
 /**
  * Build the PayPal Payouts request from an approved batch. Only cash items
  * with a usable destination and a positive amount go in; everything else is
  * returned in `skipped` with the reason, to be paid by hand.
  */
-export function buildPaypalBatch(batchId: string, items: PayoutItem[]): { body: PaypalBatchBody; included: PayoutItem[]; skipped: Array<{ item: PayoutItem; reason: string }> } {
-  const included: PayoutItem[] = [];
-  const skipped: Array<{ item: PayoutItem; reason: string }> = [];
+export function buildPaypalBatch<T extends PaypalPayable>(batchId: string, items: T[], header: PaypalBatchHeader = CREATOR_BATCH_HEADER): { body: PaypalBatchBody; included: T[]; skipped: Array<{ item: T; reason: string }> } {
+  const included: T[] = [];
+  const skipped: Array<{ item: T; reason: string }> = [];
   const out: PaypalBatchBody["items"] = [];
   for (const item of items) {
     if (item.method === "store_credit") continue; // handled by the Shopify adapter
@@ -129,9 +145,9 @@ export function buildPaypalBatch(batchId: string, items: PayoutItem[]): { body: 
   return {
     body: {
       sender_batch_header: {
-        sender_batch_id: senderBatchId(batchId),
-        email_subject: "You got paid by Laurel Bath House",
-        email_message: "Your creator army payout from Laurel Bath House. Thank you.",
+        sender_batch_id: header.senderBatchId(batchId),
+        email_subject: header.emailSubject,
+        email_message: header.emailMessage,
       },
       items: out,
     },
@@ -263,9 +279,14 @@ async function paypalToken(): Promise<string> {
   return j.access_token;
 }
 
+/** The PayPal sign-in failed, so the payment request itself was never made: certain that nothing was sent. */
+export class PaypalNotSentError extends Error {}
+
 export const realPaypal: PaypalClient = {
   async createBatch(body) {
-    const token = await paypalToken();
+    const token = await paypalToken().catch((e: unknown) => {
+      throw new PaypalNotSentError(e instanceof Error ? e.message : "PayPal call failed");
+    });
     const res = await timedFetch(`${paypalBase()}/v1/payments/payouts`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "paypal-request-id": body.sender_batch_header.sender_batch_id },

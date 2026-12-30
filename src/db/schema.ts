@@ -12,6 +12,7 @@ import {
   jsonb,
   index,
   uniqueIndex,
+  check,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
@@ -896,6 +897,69 @@ export const keyPayouts = pgTable(
     memberIdx: index("key_payouts_member_idx").on(t.memberId),
     batchIdx: index("key_payouts_batch_idx").on(t.batchId),
     kindPeriodUnique: uniqueIndex("key_payouts_pool_unique").on(t.memberId, t.kind, t.period),
+  }),
+);
+
+/**
+ * End cap photo refunds (Dec 30 2026): customers, NOT Key members, refunded by PayPal or Venmo.
+ * Separate from creator payouts on purpose: own batches, own rows, nothing here points at a member.
+ */
+export const keyRefundBatches = pgTable(
+  "key_refund_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    status: text("status").notNull().default("sending"), // sending | sent | check (outcome unknown) | failed (PayPal refused it) | released (put back in Ready)
+    totalCents: integer("total_cents").notNull(),
+    itemCount: integer("item_count").notNull(),
+    senderBatchId: text("sender_batch_id").notNull(), // idempotency key sent to PayPal: lbh-refund-<id>
+    providerBatchId: text("provider_batch_id"),
+    providerStatus: text("provider_status"),
+    items: jsonb("items").notNull(), // what was confirmed: id, amount, method, handle
+    providerResult: jsonb("provider_result"),
+    message: text("message"),
+    approvedBy: text("approved_by").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    senderUnique: uniqueIndex("key_refund_batches_sender_unique").on(t.senderBatchId),
+    statusCheck: check("key_refund_batches_status_check", sql`${t.status} in ('sending', 'sent', 'check', 'failed', 'released')`),
+  }),
+);
+
+export const keyRefunds = pgTable(
+  "key_refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    amountCents: integer("amount_cents").notNull(), // as typed in; no tax math anywhere
+    items: text("items"),
+    store: text("store"),
+    receivedOn: date("received_on"), // YYYY-MM-DD
+    externalId: text("external_id"), // the email thread: unique, so the same refund can't be added twice
+    photoApprovedOn: date("photo_approved_on"),
+    method: text("method"), // paypal | venmo | null
+    handle: text("handle"),
+    // waiting | ready | sending | check (ask PayPal; can't be paid again) | sent | unclaimed | returned | failed | paid_by_hand
+    status: text("status").notNull().default("waiting"),
+    batchId: uuid("batch_id").references(() => keyRefundBatches.id),
+    providerRef: text("provider_ref"),
+    message: text("message"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    approvedBy: text("approved_by"), // who pressed pay (or paid by hand)
+    addedBy: text("added_by"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }), // "removed": hidden, never deleted
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    externalUnique: uniqueIndex("key_refunds_external_id_unique").on(t.externalId),
+    statusIdx: index("key_refunds_status_idx").on(t.status),
+    batchIdx: index("key_refunds_batch_idx").on(t.batchId),
+    amountCheck: check("key_refunds_amount_check", sql`${t.amountCents} > 0`),
+    methodCheck: check("key_refunds_method_check", sql`${t.method} is null or ${t.method} in ('paypal', 'venmo')`),
+    statusCheck: check("key_refunds_status_check", sql`${t.status} in ('waiting', 'ready', 'sending', 'check', 'sent', 'unclaimed', 'returned', 'failed', 'paid_by_hand')`),
+    inFlightHasBatch: check("key_refunds_in_flight_has_batch", sql`${t.status} not in ('sending', 'check', 'sent', 'unclaimed') or ${t.batchId} is not null`),
   }),
 );
 

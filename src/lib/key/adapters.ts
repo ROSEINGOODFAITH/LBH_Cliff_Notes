@@ -6,6 +6,7 @@
  *  storage  → Vercel Blob (BLOB_READ_WRITE_TOKEN)                    | in-memory mock
  *  shopify  → Admin GraphQL (SHOPIFY_STORE_DOMAIN + _CLIENT_ID/_SECRET or _ADMIN_TOKEN) | mock
  *  payouts  → PayPal Payouts (KEY_PAYOUTS_LIVE=true + PAYPAL_CLIENT_*) | "ready — pay by hand"
+ *             End cap refunds (customers) use the same PayPal client and flag: adapters/refund-payouts.ts
  *  ocr      → Claude vision (ANTHROPIC_API_KEY)                      | manual fields
  *  adcheck  → TikTok oEmbed (public) / Instagram (token)             | manual
  *  email    → Gmail (GMAIL_CLIENT_ID + _SECRET + _REFRESH_TOKEN)      | "copy the link and send it yourself"
@@ -18,6 +19,7 @@ export * from "./adapters/mode";
 export * from "./adapters/storage";
 export * from "./adapters/shopify";
 export * from "./adapters/payouts";
+export * from "./adapters/refund-payouts";
 export * from "./adapters/ocr";
 export * from "./adapters/adcheck";
 export * from "./adapters/email";

@@ -586,3 +586,26 @@ they sign in with that email and are straight in.
   the terms text, version, time and the creator's own link (for the ad's URL) are saved.
 - **Migration**: `drizzle/0025_key_endcap_week.sql` adds six empty, nullable columns to
   `key_instore_videos`. Only adds, can run twice, changes no existing row.
+
+## 15. End cap refunds (Dec 30 2026)
+
+Back Room → **Refunds**: customers (not Key members) who sent a photo of the Ulta end cap and get
+their money back by PayPal or Venmo. Kept apart from creator payouts: own tables, own PayPal
+batches, no link to members, sales or commissions. Amounts are paid exactly as typed (no tax math).
+
+- **Add**: one person, or paste rows (tabs or commas). Columns: name, amount, items, store, date
+  received, photo approved, PayPal or Venmo, email / phone / @handle, email thread ID. The thread ID
+  is unique: the same one is skipped, even if it was removed. One refund can be at most $1,000
+  (`REFUND_MAX_CENTS`, a typo guard).
+- **Ready** = photo approved date + working PayPal/Venmo details. Anything missing = it waits.
+- **Pay**: the gold button opens a list of every name, amount and destination; the second press sends
+  Venmo and PayPal together in one batch, from the PayPal balance. If anything on that list changed since, nothing is sent. Same switch as creator
+  payouts (`KEY_PAYOUTS_LIVE=true` + PayPal keys): if payouts are live, **this page is live too**.
+- **Check PayPal** = PayPal gave no clear answer, so it may or may not have gone out. Nobody in it can be
+  paid again until you type the PayPal batch number (it is checked against ours), or tick that it is
+  not there (10 minutes later at the earliest). Nothing goes back to Ready by itself.
+- **Not claimed yet** can't be paid another way: they may still claim it. PayPal returns it after 30 days.
+- Wording: `REFUND_BATCH_HEADER` and `REFUND_NOTE` in `src/lib/key/adapters/refund-payouts.ts`.
+- Rules `refunds.ts`, database and paying `refund-service.ts`, tests `tests/key-refunds*.test.ts`.
+- **Migration**: `drizzle/0027_key_refunds.sql` creates two new, empty tables, `key_refund_batches` and
+  `key_refunds`. Only adds, can run twice, changes no existing row.
