@@ -53,7 +53,9 @@ async function Body({ now }: { now: Date }) {
   if (c.joins) todos.push({ href: "/key-admin/waitlist", n: c.joins, title: `${plural(c.joins, "person", "people")} waiting to join`, sub: "Approve them or send the trial" });
   if (c.payReady) todos.push({ href: "/key-admin/payouts", n: formatMoney(c.payReadyCents, { whole: true }), money: true, title: "ready to pay", sub: `${c.payReady} ${plural(c.payReady, "creator", "creators")}${c.payNoInfo ? ` · ${c.payNoInfo} more waiting on payout info` : ""}` });
   else if (c.payNoInfo) todos.push({ href: "/key-admin/payouts", n: c.payNoInfo, title: `${plural(c.payNoInfo, "creator", "creators")} waiting on payout info`, sub: `${formatMoney(c.payNoInfoCents, { whole: true })} can't go out until it's set` });
-  if (refunds?.ready.length) todos.push({ href: "/key-admin/refunds", n: formatMoney(refunds.readyCents, { whole: true }), money: true, title: "refunds ready to pay", sub: `${refunds.ready.length} end cap ${plural(refunds.ready.length, "customer", "customers")}, PayPal and Venmo together` });
+  const stuck = refunds ? refunds.inFlight.filter((r) => r.status === "check").length + refunds.problems.length : 0;
+  if (stuck) todos.push({ href: "/key-admin/refunds", n: stuck, title: `${plural(stuck, "refund", "refunds")} to look at`, sub: "Did not go through, or needs a check in PayPal", urgent: true });
+  if (refunds?.ready.length) todos.push({ href: "/key-admin/refunds", n: formatMoney(refunds.readyCents, { whole: refunds.readyCents % 100 === 0 }), money: true, title: "refunds ready to pay", sub: `${refunds.ready.length} end cap ${plural(refunds.ready.length, "customer", "customers")}, PayPal and Venmo together` });
   if (c.receipts) todos.push({ href: "/key-admin/receipts", n: c.receipts, title: `${plural(c.receipts, "receipt", "receipts")} to check`, sub: "Ulta receipts that need a look" });
   if (c.held) todos.push({ href: "/key-admin/held", n: c.held, title: `held ${plural(c.held, "sale", "sales")}`, sub: "Possible leaked code. Count it or not" });
   if (c.inviteBonuses) todos.push({ href: "/key-admin/posts#invite-bonuses", n: c.inviteBonuses, title: `invite ${plural(c.inviteBonuses, "bonus", "bonuses")} to check`, sub: "A creator they invited made a first sale" });
@@ -66,7 +68,7 @@ async function Body({ now }: { now: Date }) {
       {todos.length ? (
         <ul className="b-list" aria-label="Needs you">
           {todos.map((t) => (
-            <li key={t.href}>
+            <li key={`${t.href} ${t.title}`}>
               <Link href={t.href} className={t.urgent ? "b-todo b-urgent" : "b-todo"}>
                 <span className={t.money ? "k-ser b-todo-n b-money" : "k-ser b-todo-n"}>{t.n}</span>
                 <span style={{ minWidth: 0 }}>
