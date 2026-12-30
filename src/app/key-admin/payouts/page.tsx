@@ -9,7 +9,7 @@ import { earningsBreakdown } from "@/lib/key/instore-service";
 import { membersWithOwnRates } from "@/lib/key/prebuilt-store";
 import { ratesSummary } from "@/lib/key/rates";
 import { approvePayAllAction, markPaidAction, refreshBatchAction } from "../actions";
-import { Card, Empty, H2, KeyAdminShell, day } from "../admin-shell";
+import { Card, Empty, Info, KeyAdminShell, day } from "../admin-shell";
 import { PayoutEditor } from "../payout-editor";
 
 export const dynamic = "force-dynamic";
@@ -44,86 +44,105 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   ];
   const inviteCredit = rows.reduce((s, r) => s + r.inviteCreditCents, 0);
   const live = payoutsLive();
+  const cashCount = rows.filter((r) => r.method !== "store_credit" && !r.hold).length;
+  const creditCount = rows.filter((r) => r.method === "store_credit" || r.hold).length;
   return (
-    <KeyAdminShell active="/key-admin/payouts" eyebrow="Payouts" msg={sp.msg} title={<>Approve &amp; <span className="k-it">pay.</span></>}>
-      <section className="a-card flex flex-wrap items-center justify-between" style={{ gap: 16, padding: "20px 22px" }}>
-        <div className="flex flex-col" style={{ gap: 4 }}>
-          <span className="a-mute" style={{ fontSize: 13 }}>Batch payout · needs your sign-off</span>
-          <span style={{ fontSize: 18 }}>
-            <b>{rows.length} {rows.length === 1 ? "member" : "members"} · {formatMoney(cash)}</b> · {parts.join(" + ")}{inviteCredit ? ` · plus ${formatMoney(inviteCredit)} older invite bonus store credit` : ""} · {rows.filter((r) => r.method !== "store_credit" && !r.hold).length} cash, {rows.filter((r) => r.method === "store_credit" || r.hold).length} store credit (+{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)})
-          </span>
-          <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 12 }}>
-            {live ? "LIVE: approving sends cash through PayPal Payouts (PayPal + Venmo) and store credit through Shopify." : "Live payouts are off (KEY_PAYOUTS_LIVE is not “true”): approving records each item as “ready — pay by hand”. No money moves."}
+    <KeyAdminShell active="/key-admin/payouts" eyebrow="Pay" msg={sp.msg} title={<>Pay <span className="k-it">creators.</span></>}>
+      <section className="b-item" aria-label="Ready to pay">
+        <div className="flex flex-col" style={{ gap: 6 }}>
+          <span className="b-h">Ready to pay</span>
+          <span className="b-big" style={{ fontSize: 56 }}>{formatMoney(cash)}</span>
+          <span className="b-ctx">
+            {rows.length ? `${rows.length} ${rows.length === 1 ? "creator" : "creators"} · ${cashCount} by PayPal or Venmo, ${creditCount} as store credit` : "Nothing to pay right now."}
           </span>
           {waiting.length ? (
-            <span className="a-warn" style={{ fontSize: 13, fontWeight: 600 }}>
-              {waiting.length} {waiting.length === 1 ? "creator is" : "creators are"} waiting on payout info ({formatMoney(waitingCash)}): approving skips them, keeps their money waiting and emails them a reminder. Set it below first if they told you.
+            <span className="a-warn" style={{ fontSize: 15, fontWeight: 600 }}>
+              {waiting.length} more {waiting.length === 1 ? "is" : "are"} waiting on payout info ({formatMoney(waitingCash)}). They are skipped and get a reminder email.
             </span>
           ) : null}
         </div>
         <form action={approvePayAllAction}>
-          <button type="submit" className="k-pill k-gold k-pill-gold" style={{ padding: "0 28px", width: "auto" }} disabled={!rows.length && !waiting.length}>Approve &amp; pay all</button>
+          <button type="submit" className="b-btn b-btn-yes" style={{ minHeight: 60, fontSize: 17 }} disabled={!rows.length && !waiting.length}>Approve &amp; pay all</button>
         </form>
+        <span className={live ? "a-gold" : "a-dim"} style={{ fontSize: 13 }}>
+          {live ? "Live: this sends real money through PayPal (PayPal + Venmo) and store credit through Shopify." : "Test mode: no money moves. Each one is marked “ready — pay by hand”."}
+        </span>
+        <Info label="What's in this total">
+          {parts.join(" + ")}
+          {inviteCredit ? ` · plus ${formatMoney(inviteCredit)} older invite bonus store credit` : ""}. Store credit gets +{pctLabel(KEY_CONFIG.payouts.storeCreditBonus)}. Counted: sales past the {KEY_CONFIG.pendingHoldDays}-day hold, approved in-store video bonuses, approved quarterly and invite bonuses, refunds already netted out. Under {formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over.
+        </Info>
       </section>
       {waiting.length ? (
         <section className="flex flex-col" style={{ gap: 12 }}>
-          <H2 sub="Not in the batch. Their money stays unpaid and goes out with the next batch once they pick, reply, or you set it here. Reminded by email at most once a day when you approve.">Waiting on <span className="k-it">payout info</span></H2>
+          <h2 className="b-h">Waiting on payout info</h2>
           {waiting.map((r) => (
-            <Card key={r.memberId}>
-              <div className="flex flex-wrap items-start justify-between" style={{ gap: 12 }}>
-                <span style={{ fontSize: 15 }}>
-                  Waiting on payout info: <b>{r.handle}</b> · <b>{formatMoney(r.cashCents)}</b> · {reminded.get(r.memberId) ? `reminder sent ${day(reminded.get(r.memberId)!)}` : r.email ? "no reminder sent yet" : "no email on file: no reminder can go"}
-                  {r.inviteCreditCents ? <span className="a-dim" style={{ fontSize: 12 }}> · their {formatMoney(r.inviteCreditCents)} older invite bonus (store credit) still goes out</span> : null}
-                </span>
-                <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
+            <div key={r.memberId} className="b-item b-urgent">
+              <div className="flex flex-wrap items-baseline justify-between" style={{ gap: "4px 12px" }}>
+                <span className="b-who">{r.handle}</span>
+                <span className="k-ser" style={{ fontSize: 30, lineHeight: 1 }}>{formatMoney(r.cashCents)}</span>
               </div>
-            </Card>
+              <span className="b-ctx">
+                {/* Waiting on payout info: their money stays unpaid until they pick, reply, or you set it here. */}
+                {reminded.get(r.memberId) ? `Reminder sent ${day(reminded.get(r.memberId)!)}` : r.email ? "No reminder sent yet" : "No email on file: no reminder can go"}
+                {r.inviteCreditCents ? <span className="a-dim" style={{ fontSize: 13 }}> · their {formatMoney(r.inviteCreditCents)} older invite bonus (store credit) still goes out</span> : null}
+              </span>
+              <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
+            </div>
           ))}
+          <Info label="What happens to their money">Not in the batch. Their money stays unpaid and goes out with the next batch once they pick, reply, or you set it here. Reminded by email at most once a day when you approve.</Info>
         </section>
       ) : null}
       <section className="flex flex-col" style={{ gap: 12 }}>
-        <H2 sub={`Sales past the ${KEY_CONFIG.pendingHoldDays}-day hold · approved in-store video bonuses · approved quarterly and invite bonuses · refunds already netted out · under ${formatMoney(KEY_CONFIG.payouts.minPayoutCents)} rolls over`}>In this <span className="k-it">batch</span></H2>
+        <h2 className="b-h">In this batch</h2>
         {!rows.length ? (
           <Empty>Nothing payable right now.</Empty>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ minWidth: 980 }}>
-              <thead><tr><th>Member</th><th>How</th><th>To</th><th className="a-num">Earnings</th><th className="a-num">Bonuses</th><th className="a-num">Cash</th><th className="a-num">As credit</th></tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.memberId}>
-                    <td>
-                      {r.handle}
-                      {ownRates.has(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</div> : null}
-                    </td>
-                    <td>
-                      {r.hold ? "Older invite bonus only" : METHOD[r.method] ?? r.method}
-                      <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
-                    </td>
-                    <td className="a-mute" style={{ fontSize: 13 }}>{r.method === "store_credit" || r.hold ? r.email ?? "no email" : r.payoutHandle}</td>
-                    <td className="a-num">
-                      {formatMoney(r.commissionCents)}
-                      {split.videoByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</div> : null}
-                      {split.rightsByMember.get(r.memberId) ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.rightsByMember.get(r.memberId)!)} ad rights</div> : null}
-                    </td>
-                    <td className="a-num">
-                      {r.bonusCents ? formatMoney(r.bonusCents) : "—"}
-                      {r.inviteCashCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCashCents)} invite bonus</div> : null}
-                    </td>
-                    <td className="a-num" style={{ fontWeight: 600 }}>{formatMoney(r.cashCents)}</td>
-                    <td className="a-num">
-                      {r.creditCents ? formatMoney(r.creditCents) : "—"}
-                      {r.inviteCreditCents ? <div className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCreditCents)} older invite bonus, store credit</div> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 10 }}>
+            {rows.map((r) => (
+              <li key={r.memberId} className="b-item" style={{ gap: 8 }}>
+                <div className="flex flex-wrap items-baseline justify-between" style={{ gap: "4px 12px" }}>
+                  <b style={{ fontSize: 18 }}>{r.handle}</b>
+                  <span className="k-ser a-gold" style={{ fontSize: 30, lineHeight: 1 }}>{(r.method === "store_credit" || r.hold) && r.creditCents ? `${formatMoney(r.creditCents)} credit` : formatMoney(r.cashCents)}</span>
+                </div>
+                <span className="b-ctx" style={{ fontSize: 14 }}>
+                  {r.hold ? "Older invite bonus only" : METHOD[r.method] ?? r.method} · {r.method === "store_credit" || r.hold ? r.email ?? "no email" : r.payoutHandle}
+                </span>
+                {ownRates.has(r.memberId) ? <span className="a-gold" style={{ fontSize: 13 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</span> : null}
+                <details className="b-more">
+                  <summary>Details</summary>
+                  <div className="b-more-body">
+                    <div className="b-kv">
+                      <div>
+                        <span>Earnings</span>
+                        {formatMoney(r.commissionCents)}
+                        {split.videoByMember.get(r.memberId) ? <span className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.videoByMember.get(r.memberId)!)} in-store video</span> : null}
+                        {split.rightsByMember.get(r.memberId) ? <span className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(split.rightsByMember.get(r.memberId)!)} ad rights</span> : null}
+                      </div>
+                      <div>
+                        <span>Bonuses</span>
+                        {r.bonusCents ? formatMoney(r.bonusCents) : "—"}
+                        {r.inviteCashCents ? <span className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCashCents)} invite bonus</span> : null}
+                      </div>
+                      <div>
+                        <span>Cash</span>
+                        <b>{formatMoney(r.cashCents)}</b>
+                      </div>
+                      <div>
+                        <span>As credit</span>
+                        {r.creditCents ? formatMoney(r.creditCents) : "—"}
+                        {r.inviteCreditCents ? <span className="a-gold" style={{ fontSize: 12 }}>incl. {formatMoney(r.inviteCreditCents)} older invite bonus, store credit</span> : null}
+                      </div>
+                    </div>
+                    <PayoutEditor key={sp.msg ?? ""} memberId={r.memberId} handle={r.handle} member={{ payoutMethod: r.method, payoutHandle: r.payoutHandle, verified: r.verified }} back="/key-admin/payouts" />
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
       <section className="flex flex-col" style={{ gap: 16 }}>
-        <H2>Past <span className="k-it">batches</span></H2>
+        <h2 className="b-h">Past batches</h2>
         {!batches.length && <Empty>No batches yet.</Empty>}
         {batches.map((b) => {
           const mine = items.filter((i) => i.p.batchId === b.id);
@@ -142,16 +161,16 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                 )}
               </div>
               <div style={{ overflowX: "auto" }}>
-                <table style={{ minWidth: 760 }}>
+                <table className="b-stack" style={{ minWidth: 760 }}>
                   <thead><tr><th>Member</th><th>What</th><th>How</th><th className="a-num">Amount</th><th>Status</th><th className="a-num">Action</th></tr></thead>
                   <tbody>
                     {mine.map(({ p, tiktokHandle, igHandle, vanity }) => (
                       <tr key={p.id}>
-                        <td>@{tiktokHandle ?? igHandle ?? vanity}</td>
-                        <td className="a-mute" style={{ fontSize: 13 }}>{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : p.kind === "invite_bonus" ? (p.cashCents > 0 ? "Invite bonus" : "Invite bonus · store credit") : "Earnings"}</td>
-                        <td style={{ fontSize: 13 }}>{METHOD[p.method] ?? p.method}{p.handle && p.method !== "store_credit" ? ` · ${p.handle}` : ""}</td>
-                        <td className="a-num">{p.method === "store_credit" ? `${formatMoney(p.creditCents)} credit` : formatMoney(p.cashCents)}</td>
-                        <td className={p.status === "failed" ? "a-warn" : p.status === "sent" ? "a-gold" : ""} style={{ fontSize: 13 }}>
+                        <td style={{ fontWeight: 600 }}>@{tiktokHandle ?? igHandle ?? vanity}</td>
+                        <td className="a-mute" style={{ fontSize: 13 }} data-label="What">{p.kind === "quarterly_bonus" ? `Quarterly bonus ${p.period ?? ""}` : p.kind === "invite_bonus" ? (p.cashCents > 0 ? "Invite bonus" : "Invite bonus · store credit") : "Earnings"}</td>
+                        <td style={{ fontSize: 13 }} data-label="How">{METHOD[p.method] ?? p.method}{p.handle && p.method !== "store_credit" ? ` · ${p.handle}` : ""}</td>
+                        <td className="a-num" data-label="Amount">{p.method === "store_credit" ? `${formatMoney(p.creditCents)} credit` : formatMoney(p.cashCents)}</td>
+                        <td className={p.status === "failed" ? "a-warn" : p.status === "sent" ? "a-gold" : ""} style={{ fontSize: 13 }} data-label="Status">
                           {STATUS[p.status] ?? p.status}
                           {p.message && <div className="a-dim" style={{ fontSize: 12 }}>{p.message}</div>}
                         </td>

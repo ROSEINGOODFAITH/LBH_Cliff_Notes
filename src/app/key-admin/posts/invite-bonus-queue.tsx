@@ -2,7 +2,7 @@ import { KEY_CONFIG } from "@/lib/key/config";
 import { formatMoney } from "@/lib/key/money";
 import { inviteBonusLabel, inviteOfferLive } from "@/lib/key/invite-bonus";
 import { listInviteBonuses, syncInviteBonuses } from "@/lib/key/invite-bonus-service";
-import { H2, day, no4 } from "../admin-shell";
+import { Info, day, no4 } from "../admin-shell";
 import { reviewInviteBonusAction } from "./invite-bonus-actions";
 
 const chip = { display: "inline-flex", alignItems: "center", height: 26, padding: "0 10px", borderRadius: 9999, border: "1px solid #e6c780", color: "#e6c780", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" } as const;
@@ -24,10 +24,13 @@ export async function InviteBonusQueue() {
   const c = KEY_CONFIG.inviteBonus;
   return (
     <section id="invite-bonuses" aria-label="Invite bonuses" className="flex flex-col" style={{ gap: 14 }}>
-      <H2 sub={`${inviteBonusLabel()} cash to the inviter, with their payout, when their invite sells 1 bottle to a new customer · one per invited creator · ${live ? (c.endsOn ? `offer ends ${c.endsOn} (Pacific)` : "no end date") : c.enabled ? "offer is not on right now" : "offer is switched off"} · you approve each one`}>
-        Invite <span className="k-it">bonuses</span>
-        {waiting.length ? <span className="a-warn" style={{ fontFamily: "Geist, sans-serif", fontSize: 14, marginLeft: 10 }}>{waiting.length} waiting</span> : null}
-      </H2>
+      <h2 className="b-h">
+        <span>
+          Invite bonuses
+          {waiting.length ? <span className="a-gold"> · {waiting.length} waiting</span> : null}
+        </span>
+      </h2>
+      <Info label="How invite bonuses work">{`${inviteBonusLabel()} cash to the inviter, with their payout, when their invite sells 1 bottle to a new customer · one per invited creator · ${live ? (c.endsOn ? `offer ends ${c.endsOn} (Pacific)` : "no end date") : c.enabled ? "offer is not on right now" : "offer is switched off"} · you approve each one`}</Info>
       {!rows.length && <p className="a-mute" style={{ fontSize: 14 }}>None yet. A row appears here once an invited creator&apos;s first sale to a new customer has passed its {KEY_CONFIG.pendingHoldDays}-day check. Ulta receipts do not count: they do not say who the buyer is.</p>}
       <ul className="flex flex-col" style={{ margin: 0, padding: 0, listStyle: "none", gap: 12 }}>
         {[...waiting, ...decided].map(({ b, inviter, invited, sale, signals, credit, legacyCredit }) => (

@@ -35,7 +35,7 @@ export function PendingSignups({ rows }: { rows: PendingRow[] }) {
         <span className="a-dim" style={{ fontSize: 12 }}>They have their Key or trial. They move into the table below once they sign up.</span>
       </summary>
       <div style={{ overflowX: "auto", paddingTop: 10 }}>
-        <table style={{ minWidth: 900 }}>
+        <table className="b-stack" style={{ minWidth: 900 }}>
           <thead><tr><th>Handle</th><th>Email</th><th>Asked</th><th>What they got</th><th className="a-num">Action</th></tr></thead>
           <tbody>
             {rows.map((w) => {
@@ -47,7 +47,7 @@ export function PendingSignups({ rows }: { rows: PendingRow[] }) {
                     {w.igHandle && <a href={`https://www.instagram.com/${w.igHandle}/`} target="_blank" rel="noreferrer">Instagram @{w.igHandle}</a>}
                     {!w.tiktokHandle && !w.igHandle && "—"}
                   </td>
-                  <td className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
+                  <td data-label="Email" className="a-mute" style={{ fontSize: 13, overflowWrap: "anywhere" }}>
                     {w.email}
                     <details style={{ marginTop: 4 }}>
                       <summary className="a-dim" style={{ fontSize: 12, cursor: "pointer" }}>Edit email</summary>
@@ -60,8 +60,8 @@ export function PendingSignups({ rows }: { rows: PendingRow[] }) {
                       </form>
                     </details>
                   </td>
-                  <td className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
-                  <td style={{ fontSize: 13 }}>
+                  <td data-label="Asked" className="a-mute" style={{ fontSize: 13 }}>{day(w.createdAt)}</td>
+                  <td data-label="What they got" style={{ fontSize: 13 }}>
                     {w.status === "trial" ? (
                       <>
                         <span className="a-tag">{w.notNowTrial ? "Trial · from Not now" : "Trial"}</span>{" "}

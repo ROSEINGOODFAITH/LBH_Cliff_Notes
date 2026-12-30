@@ -12,15 +12,15 @@ export function PayoutEditor({ memberId, handle, member, back }: { memberId: str
   const label = payoutAdminLabel(member);
   const state = payoutState(member);
   return (
-    <div className="flex flex-col" style={{ gap: 4 }}>
-      <span className={label.warn ? "a-warn" : ""} style={{ fontSize: 13, fontWeight: label.warn ? 600 : 400, overflowWrap: "anywhere" }}>
+    <div className="flex flex-col" style={{ gap: 8 }}>
+      <span className={label.warn ? "a-warn" : "a-mute"} style={{ fontSize: 14, fontWeight: label.warn ? 600 : 400, overflowWrap: "anywhere" }}>
         Paid by: {label.text}
       </span>
       <details>
-        <summary style={{ cursor: "pointer", fontSize: 12 }} aria-label={`Set payout for ${handle}`}>
-          {state.needsChoice ? "Set it for them" : "Change"}
+        <summary className={state.needsChoice ? "a-btn a-btn-gold" : "a-btn a-btn-sm"} style={{ display: "inline-flex" }} aria-label={`Set payout for ${handle}`}>
+          {state.needsChoice ? "Set payout info" : "Change payout"}
         </summary>
-        <form action={setMemberPayoutAction} className="flex flex-col" style={{ gap: 8, paddingTop: 8, maxWidth: 260 }}>
+        <form action={setMemberPayoutAction} className="flex flex-col" style={{ gap: 8, paddingTop: 10, maxWidth: 340 }}>
           <input type="hidden" name="rowId" value={memberId} />
           <input type="hidden" name="back" value={back} />
           <select name="payoutMethod" className="a-input a-input-sm" defaultValue={state.needsChoice && state.method === "store_credit" ? "paypal" : state.method} aria-label={`Payout method for ${handle}`}>
