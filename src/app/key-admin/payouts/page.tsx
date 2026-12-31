@@ -8,14 +8,15 @@ import { lastPayoutReminders } from "@/lib/key/payout-reminder-service";
 import { earningsBreakdown } from "@/lib/key/instore-service";
 import { membersWithOwnRates } from "@/lib/key/prebuilt-store";
 import { ratesSummary } from "@/lib/key/rates";
-import { approvePayAllAction, markPaidAction, refreshBatchAction } from "../actions";
+import { SubmitOnce } from "@/components/key/key-client";
+import { approvePayAllAction, markPaidAction, memberPaidByHandAction, refreshBatchAction, undoPaidByHandAction } from "../actions";
 import { Card, Empty, Info, KeyAdminShell, day } from "../admin-shell";
 import { PayoutEditor } from "../payout-editor";
 
 export const dynamic = "force-dynamic";
 
 const METHOD: Record<string, string> = { paypal: "PayPal", venmo: "Venmo", store_credit: "Store credit" };
-const STATUS: Record<string, string> = { sent: "Sent", ready: "Ready — pay by hand", failed: "Failed", approved: "Approved", pending: "Waiting" };
+const STATUS: Record<string, string> = { sent: "Sent", ready: "Ready — pay by hand", failed: "Failed", approved: "Approved", pending: "Waiting", undone: "Undone" };
 
 /** Payouts: the batch waiting for sign-off, then every batch with its per-item status. */
 export default async function PayoutsPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
@@ -108,6 +109,14 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                   {r.hold ? "Older invite bonus only" : METHOD[r.method] ?? r.method} · {r.method === "store_credit" || r.hold ? r.email ?? "no email" : r.payoutHandle}
                 </span>
                 {ownRates.has(r.memberId) ? <span className="a-gold" style={{ fontSize: 13 }}>Own rate: {ratesSummary(ownRates.get(r.memberId))}</span> : null}
+                {!r.hold && (
+                  <form action={memberPaidByHandAction}>
+                    <input type="hidden" name="rowId" value={r.memberId} />
+                    <input type="hidden" name="cashCents" value={r.cashCents} />
+                    <input type="hidden" name="creditCents" value={r.creditCents} />
+                    <SubmitOnce className="a-btn">I already paid this</SubmitOnce>
+                  </form>
+                )}
                 <details className="b-more">
                   <summary>Details</summary>
                   <div className="b-more-body">
@@ -179,6 +188,11 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                             <form action={markPaidAction}>
                               <input type="hidden" name="rowId" value={p.id} />
                               <button type="submit" className="a-btn a-btn-gold">I paid this</button>
+                            </form>
+                          ) : p.status === "sent" && p.kind === "earnings" && p.message?.startsWith("Paid by hand · ") ? (
+                            <form action={undoPaidByHandAction}>
+                              <input type="hidden" name="rowId" value={p.id} />
+                              <SubmitOnce className="a-btn">Undo: I didn&apos;t pay this</SubmitOnce>
                             </form>
                           ) : null}
                         </td>

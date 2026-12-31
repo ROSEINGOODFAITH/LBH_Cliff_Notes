@@ -18,7 +18,8 @@ import { fixApplicantEmail, fixEmailMessage } from "@/lib/key/fix-email-service"
 import { approveFromTrial, trialApproveMessage } from "@/lib/key/trial-approve-service";
 import { archiveSpam, markSpamMessage, markTrialSpam, spamToTrial, spamToWaitlist } from "@/lib/key/spam-service";
 import { approveReceipt, rejectReceipt, reviewHeldSale, sendMiniClaim, setMiniStatus } from "@/lib/key/sales-service";
-import { approveBonus, clearBonusTopup, markPayoutPaid, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
+import { markVideoPaidByHand, undoPaidByHand } from "@/lib/key/payout-by-hand-service";
+import { approveBonus, clearBonusTopup, markPayoutPaid, payMemberByHand, refreshBatch, setBonusAmount } from "@/lib/key/payout-service";
 import { sendQuarterAlert } from "@/lib/key/quarter-alert-service";
 import { makeCodesReal, makeRealSummary } from "@/lib/key/shopify-check-service";
 import { announceDrop, cancelScheduled, createLbhPost, createReply, pinPost, reschedule, resolveFlagged, setPostHidden, unpinPost } from "@/lib/key/lounge-service";
@@ -190,6 +191,36 @@ export async function markPaidAction(fd: FormData) {
   if (id) await markPayoutPaid(id, by);
   revalidatePath("/key-admin/payouts");
   go("/key-admin/payouts");
+}
+
+/** "I already paid this" on a creator in the next batch. Records it; no money moves. */
+export async function memberPaidByHandAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const cents = (k: string) => Number(s(fd, k) ?? NaN);
+  const res = id ? await payMemberByHand(id, { cashCents: cents("cashCents"), creditCents: cents("creditCents") }, by) : { message: "Missing creator." };
+  revalidatePath("/key-admin/payouts");
+  revalidatePath("/key-admin/posts");
+  go("/key-admin/payouts", res.message);
+}
+
+/** "I already paid this" on one approved in-store video. Records it; no money moves. */
+export async function videoPaidByHandAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const res = id ? await markVideoPaidByHand(id, by) : { message: "Missing video." };
+  revalidatePath("/key-admin/payouts");
+  revalidatePath("/key-admin/posts");
+  go("/key-admin/posts", res.message);
+}
+
+export async function undoPaidByHandAction(fd: FormData) {
+  const by = await who();
+  const id = rowId(fd);
+  const res = id ? await undoPaidByHand(id, by) : { message: "Missing payment." };
+  revalidatePath("/key-admin/payouts");
+  revalidatePath("/key-admin/posts");
+  go("/key-admin/payouts", res.message);
 }
 
 export async function refreshBatchAction(fd: FormData) {

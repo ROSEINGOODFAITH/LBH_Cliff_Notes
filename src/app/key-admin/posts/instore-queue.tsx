@@ -6,6 +6,9 @@ import { isEndcapStore } from "@/lib/key/endcap-doors";
 import { KEY_VIDEO_PREFIX } from "@/lib/key/instore-upload";
 import { approvedEmailStatus } from "@/lib/key/instore-approved-email-service";
 import { Info, day, no4 } from "../admin-shell";
+import { payoutState } from "@/lib/key/payout-choice";
+import { SubmitOnce } from "@/components/key/key-client";
+import { videoPaidByHandAction } from "../actions";
 import { PayoutEditor } from "../payout-editor";
 import { reviewInStoreVideoAction } from "./instore-actions";
 
@@ -179,6 +182,12 @@ export async function InStoreQueue() {
                       <button type="submit" name="decision" value="approve" className="a-btn a-btn-gold">
                         Add the bonus line
                       </button>
+                    </form>
+                  )}
+                  {v.status === "approved" && (money === "pending" || money === "ready") && !payoutState(payout).why && (
+                    <form action={videoPaidByHandAction}>
+                      <input type="hidden" name="rowId" value={v.id} />
+                      <SubmitOnce className="a-btn">I already paid this</SubmitOnce>
                     </form>
                   )}
                   {v.status !== "declined" && <PayoutEditor memberId={v.memberId} handle={handle} member={payout} back="/key-admin/posts" />}

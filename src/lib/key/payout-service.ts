@@ -405,9 +405,11 @@ function skippedNote(skipped: SkippedPayout[]): string {
  * still gets is an OLDER invite bonus (approved before Dec 8 2026): that was always flat store
  * credit to their email whatever their method, so no choice is needed for it and no cash moves.
  * Reminding the skipped members is the caller's job (payout-hold-service.ts).
+ *
+ * `only` limits the batch to one member (used by payMemberByHand); everyone else's rows stay untouched.
  */
-export async function approveAndPayAll(approvedBy: string, now: Date = new Date(), opts: { adapter?: PayoutAdapter } = {}): Promise<ApprovePayAllResult> {
-  const all = await payoutPreview(now);
+export async function approveAndPayAll(approvedBy: string, now: Date = new Date(), opts: { adapter?: PayoutAdapter; only?: string } = {}): Promise<ApprovePayAllResult> {
+  const all = (await payoutPreview(now)).filter((r) => !opts.only || r.memberId === opts.only);
   const skipped: SkippedPayout[] = all.filter((r) => r.hold && r.cashCents > 0).map((r) => ({ memberId: r.memberId, handle: r.handle, email: r.email, waitingCents: r.cashCents, why: r.hold!, method: r.method }));
   // In the batch: everyone payable, plus a held member who has an older store-credit invite bonus (only that part goes out).
   const rows = all.filter((r) => !r.hold || r.inviteItems.length > 0);
@@ -507,6 +509,40 @@ export async function approveAndPayAll(approvedBy: string, now: Date = new Date(
       ? `Batch approved: ${people} paid (${sent} sent${failed ? `, ${failed} failed` : ""}${run.results.length - sent - failed ? `, ${run.results.length - sent - failed} to pay by hand` : ""}).`
       : `Batch approved: ${people}. Live payouts are off, so every item is ready to pay by hand.`) + skippedNote(skipped);
   return { ok: true, batchId: batch.id, paidMembers, skipped, message };
+}
+
+/**
+ * The adapter for money David already sent himself: it contacts nobody (no PayPal, no Shopify) and
+ * reports every item as sent, so the rows are recorded as paid and never join another batch.
+ */
+export function byHandAdapter(by: string, now: Date = new Date()): PayoutAdapter {
+  return {
+    live: false,
+    async send(batchId, items) {
+      return { live: false, senderBatchId: `hand-${batchId}`, providerBatchId: null, results: items.map((i) => ({ payoutId: i.payoutId, status: "sent" as const, providerRef: null, message: byHandNote(by, now) })) };
+    },
+    async refresh() {
+      return null;
+    },
+  };
+}
+
+export const byHandNote = (by: string, now: Date) => `Paid by hand · marked by ${by} ${keyIsoDay(now)}`;
+
+/**
+ * "I already paid this" on one creator in the next batch: records everything payable to them as paid.
+ * NO MONEY MOVES. `shown` is what the page said when the button was pressed; if it changed since
+ * (a new sale, a refund, or someone else paid it) nothing is recorded.
+ */
+export async function payMemberByHand(memberId: string, shown: { cashCents: number; creditCents: number }, by: string, now: Date = new Date()): Promise<{ ok: boolean; message: string }> {
+  const row = (await payoutPreview(now)).find((r) => r.memberId === memberId);
+  if (!row) return { ok: false, message: "Nothing changed: there is nothing to pay this creator right now." };
+  if (row.hold) return { ok: false, message: `Nothing changed: set how ${row.handle} is paid first.` };
+  if (row.cashCents !== shown.cashCents || row.creditCents !== shown.creditCents) return { ok: false, message: `Nothing changed: the amount for ${row.handle} is different now. Check it below.` };
+  const res = await approveAndPayAll(by, now, { adapter: byHandAdapter(by, now), only: memberId });
+  if (!res.ok || !res.batchId) return { ok: false, message: "Nothing changed: this was already paid a moment ago." };
+  await db.update(keyPayoutBatches).set({ status: "sent" }).where(eq(keyPayoutBatches.id, res.batchId));
+  return { ok: true, message: `Marked as paid: ${row.handle}, ${row.method === "store_credit" ? `${formatMoney(row.creditCents)} credit` : formatMoney(row.cashCents)}. It will not be paid again.` };
 }
 
 /** Admin: mark a pay-by-hand item as paid. */
